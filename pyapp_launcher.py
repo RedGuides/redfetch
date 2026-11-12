@@ -20,8 +20,7 @@ def _import_entrypoint():
 # delete the install dir while our python.exe is still running from inside it.
 _REPAIR_BAT = r"""@echo off
 title redfetch - finishing setup
-rem Guard first: if any "<EXE>" call below ends up importing redfetch and failing,
-rem the launcher must not open yet another repair window.
+rem Set first so a failing EXE below can't open another repair window.
 set "REDFETCH_SELFHEAL=1"
 echo.
 echo   redfetch setup didn't finish!
