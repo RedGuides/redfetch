@@ -8,6 +8,7 @@ import shutil
 import subprocess
 import sys
 import textwrap
+import tomllib
 from pathlib import Path
 from typing import NoReturn
 
@@ -25,6 +26,7 @@ from rich.prompt import Confirm
 from redfetch.__about__ import __version__
 from redfetch import cache
 from redfetch import config
+from redfetch import download
 
 
 def _get_pypi_url() -> str:
@@ -79,27 +81,18 @@ def fetch_latest_version_from_pypi():
     return data["info"]["version"]
 
 
+def _uv_receipt() -> Path:
+    """uv leaves a receipt at the tool root, e.g. tools/redfetch/uv-receipt.toml."""
+    return Path(sys.prefix) / "uv-receipt.toml"
+
+
 def detect_installation_method():
     """Detect how the package was installed: 'pipx', 'uv', or 'pip' (callers handle PyApp first)."""
-    try:
-        # Get the package location
-        package_location = Path(__file__).parent.absolute()
-
-        location_str = str(package_location)
-        parts_lower = {part.lower() for part in package_location.parts}
-
-        # Check for pipx
-        if 'pipx' in location_str:
-            return 'pipx'
-
-        # uv paths contain ".../uv/.../tools/..."
-        if 'uv' in parts_lower and 'tools' in parts_lower:
-            return 'uv'
-
-        # Default to pip
-        return 'pip'
-    except Exception:
-        return 'pip'
+    if _uv_receipt().exists():
+        return 'uv'
+    if 'pipx' in str(Path(__file__).parent.absolute()):
+        return 'pipx'
+    return 'pip'
 
 
 def get_update_command():
@@ -127,6 +120,31 @@ def _sweep_pip_stash_debris():
         tail = entry.name.lstrip('-~.=%0123456789')
         if tail and 'redfetch'.endswith(tail):
             shutil.rmtree(entry, ignore_errors=True)
+
+
+def _uv_launchers() -> list[Path]:
+    """The redfetch.exe on PATH."""
+    # only Windows locks a running launcher
+    if os.name != "nt" or not _uv_receipt().exists():
+        return []
+    receipt = tomllib.loads(_uv_receipt().read_text(encoding="utf-8"))
+    return [Path(entry["install-path"]) for entry in receipt["tool"]["entrypoints"]]
+
+
+def _sweep_uv_launcher_debris() -> None:
+    # launchers set aside by _free_uv_launcher (redfetch.exe.rfold)
+    for bin_dir in {launcher.parent for launcher in _uv_launchers()}:
+        download.sweep_stale_swap_files(str(bin_dir))
+
+
+def _free_uv_launcher() -> None:
+    """Let `uv tool upgrade` replace redfetch.exe while it's running."""
+    for launcher in _uv_launchers():
+        fresh = f"{launcher}.rfnew"
+        # copy first, so a failed copy leaves the install untouched
+        shutil.copy2(launcher, fresh)
+        # the running exe can't be overwritten, so this sets it aside
+        download._swap_into_place(fresh, str(launcher))
 
 
 def check_for_update():
@@ -177,6 +195,9 @@ def check_for_update():
                 return pip_update_redfetch(update_command, latest_version)
             else:
                 console.print("[yellow]Update skipped. You can manually update later.[/yellow]")
+
+        # the launcher set aside by the last update is no longer in use
+        _sweep_uv_launcher_debris()
     except Exception as e:
         console.print(f"[bold red]Error checking for updates:[/bold red] {e}")
     return False
@@ -188,6 +209,7 @@ def pip_update_redfetch(update_command, latest_version):
         console.print(f"\n[bold]Updating redfetch to version {latest_version}...[/bold]\n")
 
         _sweep_pip_stash_debris()
+        _free_uv_launcher()
 
         # Run the update command and let it print directly to console
         returncode = subprocess.run(update_command).returncode
@@ -227,6 +249,7 @@ def spawn_silent_self_update() -> bool:
             if not update_command:
                 return False
             _sweep_pip_stash_debris()
+            _free_uv_launcher()
 
         # CREATE_NO_WINDOW because a hidden run must not flash a console.
         subprocess.Popen(
@@ -351,6 +374,8 @@ def uninstall() -> NoReturn:
     console.print("Logged out successfully.")
 
     config.remove_breadcrumb()
+    # before `uv tool uninstall` deletes the receipt that says where they are
+    _sweep_uv_launcher_debris()
     _remove_desktop_shortcut()
 
     console.print("\n[bold]Manual Cleanup Instructions:[/bold]\n")
@@ -509,12 +534,22 @@ def write_commands_to_file(commands: list[str], paths: set[Path]) -> None:
         console.print(f"Please open the file manually: [cyan]{file_path}[/cyan]")
 
 
+def keyrings_alt_install_command() -> str:
+    """The command that adds keyrings.alt to this install, e.g. `pipx inject redfetch keyrings.alt`."""
+    commands = {
+        'pipx': 'pipx inject redfetch keyrings.alt',
+        'uv': 'uv tool install redfetch --with keyrings.alt',
+        'pip': 'pip install keyrings.alt',
+    }
+    return commands[detect_installation_method()]
+
+
 def _print_package_uninstall_hint() -> None:
     commands = {
         'pipx': 'pipx uninstall redfetch',
         'uv': 'uv tool uninstall redfetch',
         'pip': 'pip uninstall redfetch',
     }
-    command = commands.get(detect_installation_method(), commands['pip'])
+    command = commands[detect_installation_method()]
     console.print("\n[bold]To uninstall redfetch, please run the following command:[/bold]")
     console.print(f"  [cyan]{command}[/cyan]")

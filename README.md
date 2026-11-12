@@ -10,6 +10,28 @@ On Windows the easiest way to install redfetch is to [download](https://www.redg
 <summary>Terminal / Python / Linux</summary>
 
 
+1) **Install [uv](https://docs.astral.sh/uv/)**
+
+Windows (PowerShell):
+```bash
+powershell -ExecutionPolicy ByPass -c "irm https://astral.sh/uv/install.ps1 | iex"
+```
+
+Linux / macOS:
+```bash
+curl -LsSf https://astral.sh/uv/install.sh | sh
+```
+
+2) **Open a new terminal window and install redfetch**
+```bash
+uv tool install redfetch
+```
+
+Now you can run redfetch by typing `redfetch` from the command line.
+
+<details>
+<summary>Prefer pipx?</summary>
+
 Make sure you have a recent version of [Python](https://www.python.org/downloads/)
 
 1) **Install pipx**
@@ -24,10 +46,10 @@ python -m pipx ensurepath
 
 3) **Install redfetch**
 ```bash
-pipx install redfetch
+pipx install --python 3.14 redfetch
 ```
 
-When you open a new terminal window you'll be able to run redfetch by typing `redfetch` from the command line. 
+</details>
 
 </details>
 

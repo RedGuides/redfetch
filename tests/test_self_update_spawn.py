@@ -117,6 +117,62 @@ def test_pipx_spawns_upgrade_command(spawn_env):
     assert call.kwargs["creationflags"] == _HIDDEN_FLAGS
 
 
+@pytest.fixture
+def uv_tool_install(tmp_path, monkeypatch):
+    """A `uv tool install`: uv's receipt at the environment root, naming the launcher it put on PATH."""
+    launcher = tmp_path / "bin" / "redfetch.exe"
+    launcher.parent.mkdir()
+    launcher.write_bytes(b"launcher")
+    env = tmp_path / "custom-tool-dir" / "redfetch"
+    env.mkdir(parents=True)
+    (env / "uv-receipt.toml").write_text(
+        "[tool]\n"
+        f'entrypoints = [{{ name = "redfetch", install-path = "{launcher.as_posix()}", from = "redfetch" }}]\n'
+    )
+    monkeypatch.setattr(meta.sys, "prefix", str(env))
+    return launcher
+
+
+def test_uv_frees_launcher_before_spawning_upgrade(spawn_env, uv_tool_install):
+    events = []
+    commands = []
+    spawn_env.monkeypatch.setattr(meta, "_free_uv_launcher", lambda: events.append("free"))
+
+    def _popen(command, **kwargs):
+        events.append("spawn")
+        commands.append(command)
+        return SimpleNamespace(pid=4242)
+
+    spawn_env.monkeypatch.setattr(meta.subprocess, "Popen", _popen)
+
+    assert meta.spawn_silent_self_update() is True
+    # Order matters: uv can't replace a launcher that redfetch is still running from.
+    assert events == ["free", "spawn"]
+    assert commands == [["uv", "tool", "upgrade", "redfetch"]]
+
+
+@pytest.mark.skipif(os.name != "nt", reason="the launcher is only set aside on Windows")
+def test_uv_launcher_is_set_aside_with_a_copy_left_in_place(uv_tool_install, monkeypatch):
+    real_replace = os.replace
+    running = {"locked": True}
+
+    def replace(src, dst):
+        # Windows can rename the running launcher but not overwrite it
+        if running["locked"] and os.fspath(dst) == str(uv_tool_install):
+            running["locked"] = False
+            raise PermissionError("running image")
+        return real_replace(src, dst)
+
+    monkeypatch.setattr(os, "replace", replace)
+
+    meta._free_uv_launcher()
+
+    assert uv_tool_install.read_bytes() == b"launcher"
+    set_aside = uv_tool_install.with_name("redfetch.exe.rfold")
+    assert set_aside.read_bytes() == b"launcher"
+    assert sorted(uv_tool_install.parent.iterdir()) == sorted([uv_tool_install, set_aside])
+
+
 def test_pip_sweeps_stash_debris_before_spawn(spawn_env):
     events = []
     commands = []

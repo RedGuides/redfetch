@@ -25,6 +25,7 @@ from keyring.errors import NoKeyringError, PasswordDeleteError
 # Local
 from redfetch import cache
 from redfetch import config
+from redfetch import meta
 from redfetch import net
 
 # Constants
@@ -480,7 +481,7 @@ def initialize_keyring():
         raise RuntimeError(
             "No suitable keyring backend found, probably because you're not on Windows.\n\n"
             "Please install `keyrings.alt` by running:\n"
-            "    pipx inject redfetch keyrings.alt\n\n"
+            f"    {meta.keyrings_alt_install_command()}\n\n"
             "Then restart the application."
         )
     except Exception as e:
