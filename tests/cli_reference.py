@@ -44,7 +44,7 @@ def _markdown(text: str | None) -> str:
 
 
 def _arg_metavar(param) -> str:
-    return param.metavar or param.human_readable_name
+    return param.metavar or param.name.upper()
 
 
 def _is_argument(param) -> bool:

@@ -70,13 +70,13 @@ def _client_choices(conjunction: str = "or") -> str:
     return f"{', '.join(colored[:-1])}, {conjunction} {colored[-1]}"
 
 
-def _parse_client(value: str) -> str:
-    """Turn a label or token the user typed for a client ("emu", "RoF2", ...) into its token ("EMU")."""
+def _parse_client(value: str) -> Env:
+    """Turn a label or token the user typed for a client ("emu", "RoF2", ...) into its Env (Env.EMU)."""
     token = config.env_token(value)
     if token is None:
         choices = Text.from_markup(_client_choices()).plain  # typer's error box prints markup literally
         raise typer.BadParameter(f"'{value}' is not a client. Try: {choices}")
-    return token
+    return Env(token)
 
 
 def _client_option(help_text: str = "Use this client for this run only, without changing your active client"):
