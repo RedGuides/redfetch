@@ -12,20 +12,20 @@ On Windows the easiest way to install redfetch is to [download](https://www.redg
 
 1) **Install [uv](https://docs.astral.sh/uv/)**
 
-Windows (PowerShell):
-```bash
-powershell -ExecutionPolicy ByPass -c "irm https://astral.sh/uv/install.ps1 | iex"
-```
+   Windows (PowerShell):
+   ```powershell
+   powershell -ExecutionPolicy ByPass -c "irm https://astral.sh/uv/install.ps1 | iex"
+   ```
 
-Linux / macOS:
-```bash
-curl -LsSf https://astral.sh/uv/install.sh | sh
-```
+   Linux / macOS:
+   ```bash
+   curl -LsSf https://astral.sh/uv/install.sh | sh
+   ```
 
 2) **Open a new terminal window and install redfetch**
-```bash
-uv tool install redfetch
-```
+   ```bash
+   uv tool install redfetch
+   ```
 
 Now you can run redfetch by typing `redfetch` from the command line.
 
