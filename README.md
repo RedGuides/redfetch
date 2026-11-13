@@ -24,7 +24,7 @@ On Windows the easiest way to install redfetch is to [download](https://www.redg
 
 2) **Open a new terminal window and install redfetch**
    ```bash
-   uv tool install redfetch
+   uv tool install redfetch --python 3.14
    ```
 
 Now you can run redfetch by typing `redfetch` from the command line.
