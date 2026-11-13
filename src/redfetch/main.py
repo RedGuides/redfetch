@@ -117,9 +117,9 @@ def _require_eq_folder(folder: str) -> None:
         raise typer.BadParameter(f"No eqgame.exe in {folder}, so it isn't an EverQuest folder.")
 
 
-def _apply_server_override(server: Env | None = None) -> None:
-    if server is not None and server.value != config.settings.ENV:
-        config.select_environment_in_memory(server.value)
+def _apply_client_override(client: Env | None = None) -> None:
+    if client is not None and client.value != config.settings.ENV:
+        config.select_environment_in_memory(client.value)
 
 
 def _initialize_auth():
@@ -131,10 +131,10 @@ def _initialize_auth():
     auth.authorize()
 
 
-def initialize_db_only(server: Env | None = None):
+def initialize_db_only(client: Env | None = None):
     """Initialize configuration, auth, and local cache database (no network)."""
     _initialize_auth()
-    _apply_server_override(server)
+    _apply_client_override(client)
     db_name = store.db_name(config.settings.ENV)
     store.initialize_db(db_name)
     db_path = store.get_db_path(db_name)
@@ -234,15 +234,15 @@ async def download_command_async(db_name: str, db_path: str, id_or_url: str, for
 )
 def update_command(
     force: Annotated[bool, typer.Option("--force", "-f", help="Force re-download of all watched resources.")] = False,
-    server: _Client = None,
+    client: _Client = None,
     headless: Annotated[bool, typer.Option("--headless", hidden=True, help="MQ silent update: no prompts, no browser, no dialogs. writes update_status.json.")] = False,
     old_client_flag: _OldClientFlag = None,
 ):
-    server = server or old_client_flag
+    client = client or old_client_flag
     if headless:
-        _headless_update(server=server, force=force)
+        _headless_update(client=client, force=force)
         return
-    db_name, db_path = initialize_db_only(server=server)
+    db_name, db_path = initialize_db_only(client=client)
     asyncio.run(update_command_async(db_name=db_name, db_path=db_path, force=force))
 
 
@@ -272,11 +272,11 @@ class _HeadlessSession:
         )
 
 
-def _headless_session(server: Env | None, *, require_auto_update: bool = False) -> _HeadlessSession:
+def _headless_session(client: Env | None, *, require_auto_update: bool = False) -> _HeadlessSession:
     """Settle the env and open the DB. With no config or no login, write status and exit 0."""
     from redfetch.config_firstrun import is_configured
 
-    requested_env = server.value if server else None
+    requested_env = client.value if client else None
     if not is_configured():
         update_status.write_update_status(
             env=requested_env or config.DEFAULT_ENV, auth_state="not_configured",
@@ -304,9 +304,9 @@ def _headless_session(server: Env | None, *, require_auto_update: bool = False) 
     return _HeadlessSession(env, managed_path, auto_update, db_name, store.get_db_path(db_name))
 
 
-def _headless_update(server: Env | None, force: bool) -> None:
+def _headless_update(client: Env | None, force: bool) -> None:
     with _exit_silently_on_error():
-        session = _headless_session(server, require_auto_update=True)
+        session = _headless_session(client, require_auto_update=True)
         if force:
             with store.get_db_connection(session.db_name) as conn:
                 store.reset_download_dates(conn.cursor())
@@ -367,11 +367,11 @@ def parse_resource_id_or_fail(value: str) -> str:
 def download(
     id_or_url: Annotated[str, typer.Argument(metavar="ID_OR_URL", help="RedGuides resource ID or URL")],
     force: Annotated[bool, typer.Option("--force", "-f", help="Force re-download by resetting this resource's download date.")] = False,
-    server: _Client = None,
+    client: _Client = None,
     old_client_flag: _OldClientFlag = None,
 ):
-    server = server or old_client_flag
-    db_name, db_path = initialize_db_only(server=server)
+    client = client or old_client_flag
+    db_name, db_path = initialize_db_only(client=client)
     asyncio.run(download_command_async(db_name=db_name, db_path=db_path, id_or_url=id_or_url, force=force))
 
 
@@ -382,10 +382,10 @@ def download(
     ),
     rich_help_panel="📦 Resource Management",
 )
-def check_command(server: _Client = None, old_client_flag: _OldClientFlag = None):
-    server = server or old_client_flag
+def check_command(client: _Client = None, old_client_flag: _OldClientFlag = None):
+    client = client or old_client_flag
     with _exit_silently_on_error():
-        session = _headless_session(server)
+        session = _headless_session(client)
         auth_state, items = asyncio.run(_check_command_async(session.db_path))
         session.write_status(auth_state=auth_state, items=items)
         raise typer.Exit(0)
@@ -439,11 +439,11 @@ def _print_shortcut_table(entries, available, describe) -> None:
 )
 def run_shortcut_command(
     target: Annotated[str | None, typer.Argument(metavar="SHORTCUT", help="Shortcut to run: vvmq, eqbcs, eq, eqgame, etc.")] = None,
-    server: _Client = None,
+    client: _Client = None,
     old_client_flag: _OldClientFlag = None,
 ):
     config.initialize_config()
-    _apply_server_override(server or old_client_flag)
+    _apply_client_override(client or old_client_flag)
     if target is None:
         _print_shortcut_table(shortcuts.RUNNABLES, shortcuts.runnable_available,
                               shortcuts.runnable_tooltip)
@@ -478,11 +478,11 @@ def run_shortcut_command(
 )
 def open_shortcut_command(
     target: Annotated[str | None, typer.Argument(metavar="SHORTCUT", help="Folder/file to open: downloads, vvmq, eq, etc.")] = None,
-    server: _Client = None,
+    client: _Client = None,
     old_client_flag: _OldClientFlag = None,
 ):
     config.initialize_config()
-    _apply_server_override(server or old_client_flag)
+    _apply_client_override(client or old_client_flag)
     if target is None:
         _print_shortcut_table(shortcuts.OPENABLES, shortcuts.openable_available,
                               shortcuts.openable_tooltip)
@@ -560,15 +560,15 @@ def config_command(
     values: Annotated[list[str], typer.Argument(help="New value. List settings take multiple values (e.g. a.ini b.ini). Omit to print the current value.")] = [],
     add_entries: Annotated[list[str], typer.Option("--add", metavar="ENTRY", help="Append an entry to a list setting (e.g. a protected file).")] = [],
     remove_entries: Annotated[list[str], typer.Option("--remove", metavar="ENTRY", help="Remove an entry from a list setting.")] = [],
-    server: Annotated[Env | None, _client_option("Client to apply the change in.")] = None,
+    client: Annotated[Env | None, _client_option("Client to apply the change in.")] = None,
     old_client_flag: _OldClientFlag = None,
 ):
-    server = server or old_client_flag
+    client = client or old_client_flag
     list_edits = bool(add_entries or remove_entries)
 
     config.initialize_config()
     setting_path = path.split('.')
-    env = server.value if server else None
+    env = client.value if client else None
 
     # Three modes, same order as the help text: read, set, edit a list.
     if values and list_edits:
@@ -853,14 +853,14 @@ def _resolve_known_emu_server(server: str) -> tuple[str, str]:
     rich_help_panel="🍔 Configuration"
 )
 def config_show_command(
-    server: Annotated[Env | None, _client_option("Client to show (defaults to current)")] = None,
+    client: Annotated[Env | None, _client_option("Client to show (defaults to current)")] = None,
     old_client_flag: _OldClientFlag = None,
 ):
     from rich.panel import Panel
 
-    server = server or old_client_flag
+    client = client or old_client_flag
     config.initialize_config()
-    current_env = server.value if server else getattr(config.settings, "ENV", "UNKNOWN")
+    current_env = client.value if client else getattr(config.settings, "ENV", "UNKNOWN")
     env_settings = config.settings.from_env(current_env)
 
     # Core paths for this environment

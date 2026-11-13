@@ -57,9 +57,9 @@ def _read_status(tmp_path):
     )
 
 
-def _run_headless(server=None, force=False):
+def _run_headless(client=None, force=False):
     with pytest.raises(typer.Exit) as exc_info:
-        main.update_command(force=force, server=server, headless=True)
+        main.update_command(force=force, client=client, headless=True)
     return exc_info.value.exit_code
 
 
@@ -137,7 +137,7 @@ def test_not_configured_writes_verdict_never_wizard(monkeypatch, tmp_path):
         lambda: pytest.fail("not-configured headless must not initialize config (first-run wizard)"),
     )
 
-    assert _run_headless(server=Env.EMU) == 0
+    assert _run_headless(client=Env.EMU) == 0
     on_disk = _read_status(tmp_path)
     assert on_disk["auth_state"] == "not_configured"
     assert on_disk["env"] == "EMU"
@@ -268,17 +268,17 @@ def test_auto_update_accessor_fails_closed(monkeypatch):
 
 
 def test_server_composes_with_headless(headless_env):
-    """--server must select the env in memory for the run (db + status) and never persist it."""
+    """--client must select the env in memory for the run (db + status) and never persist it."""
     for fn in ("switch_environment", "write_env_to_file"):
         headless_env.monkeypatch.setattr(
             config, fn,
-            lambda *a, **k: pytest.fail("--server must not persist the environment"),
+            lambda *a, **k: pytest.fail("--client must not persist the environment"),
         )
     db_names = []
     headless_env.monkeypatch.setattr(main.store, "initialize_db", db_names.append)
     _set_run_sync(headless_env, _outcome([], []))
 
-    assert _run_headless(server=Env.TEST) == 0
+    assert _run_headless(client=Env.TEST) == 0
     assert db_names == ["TEST_resources.db"]
     assert _read_status(headless_env.tmp_path)["env"] == "TEST"
 

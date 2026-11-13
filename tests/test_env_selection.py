@@ -1,11 +1,11 @@
-"""Tests for environment selection via --server."""
+"""Tests for environment selection via --client."""
 import json
 from types import SimpleNamespace
 
 import pytest
 import typer
 
-from redfetch.main import Env, _apply_server_override
+from redfetch.main import Env, _apply_client_override
 from redfetch import config, main, update_status
 
 
@@ -23,23 +23,23 @@ def fake_config(monkeypatch):
     monkeypatch.setattr(config, "select_environment_in_memory", fake_select)
     monkeypatch.setattr(
         config, "switch_environment",
-        lambda *a, **k: pytest.fail("--server must not persist the environment"),
+        lambda *a, **k: pytest.fail("--client must not persist the environment"),
     )
     return fake, selected
 
 
 def test_server_flag_selects_environment_in_memory(fake_config):
-    """--server EMU while on LIVE selects EMU for this run only, without persisting."""
+    """--client EMU while on LIVE selects EMU for this run only, without persisting."""
     settings, selected = fake_config
-    _apply_server_override(server=Env.EMU)
+    _apply_client_override(client=Env.EMU)
     assert selected == ["EMU"]
     assert settings.ENV == "EMU"
 
 
 def test_server_flag_noop_when_omitted(fake_config):
-    """No --server at all must leave the environment untouched."""
+    """No --client at all must leave the environment untouched."""
     settings, selected = fake_config
-    _apply_server_override(server=None)
+    _apply_client_override(client=None)
     assert selected == []
     assert settings.ENV == "LIVE"
 
@@ -84,7 +84,7 @@ def test_select_environment_in_memory_does_not_persist(monkeypatch):
 
 
 def test_check_command_uses_ephemeral_env(monkeypatch, tmp_path):
-    """`check --server TEST` must report env=TEST in the file without persisting the switch."""
+    """`check --client TEST` must report env=TEST in the file without persisting the switch."""
     settings, _ = _fake_settings("LIVE")
     monkeypatch.setattr(config, "settings", settings)
     monkeypatch.setattr(config, "DEFAULT_CONFIG_DIR", str(tmp_path))
@@ -108,7 +108,7 @@ def test_check_command_uses_ephemeral_env(monkeypatch, tmp_path):
     monkeypatch.setattr(main, "_check_command_async", fake_check)
 
     with pytest.raises(typer.Exit) as exc_info:
-        main.check_command(server=Env.TEST)
+        main.check_command(client=Env.TEST)
     assert exc_info.value.exit_code == 0
 
     on_disk = _read_status(tmp_path)
@@ -130,7 +130,7 @@ def test_check_command_not_configured_writes_verdict(monkeypatch, tmp_path):
     )
 
     with pytest.raises(typer.Exit) as exc_info:
-        main.check_command(server=Env.EMU)
+        main.check_command(client=Env.EMU)
     assert exc_info.value.exit_code == 0
 
     on_disk = _read_status(tmp_path)
@@ -158,7 +158,7 @@ def test_check_command_needs_login_writes_verdict(monkeypatch, tmp_path):
     monkeypatch.setattr(main, "_check_command_async", _must_not_run)
 
     with pytest.raises(typer.Exit) as exc_info:
-        main.check_command(server=None)
+        main.check_command(client=None)
     assert exc_info.value.exit_code == 0
 
     on_disk = _read_status(tmp_path)

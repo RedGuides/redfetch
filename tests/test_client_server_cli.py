@@ -260,7 +260,7 @@ def _cli_calls(monkeypatch):
     calls = []
     monkeypatch.setattr(config, "initialize_config", lambda: None)
     monkeypatch.setattr(main, "_switch_client", lambda token: calls.append(("client", token)))
-    monkeypatch.setattr(main, "initialize_db_only", lambda server=None: (calls.append(("db", server)), ("db", "path"))[1])
+    monkeypatch.setattr(main, "initialize_db_only", lambda client=None: (calls.append(("db", client)), ("db", "path"))[1])
     monkeypatch.setattr(main.asyncio, "run", lambda coro: coro.close())
     return calls
 
@@ -284,7 +284,7 @@ def test_server_command_accepts_client_label(monkeypatch):
 @pytest.mark.parametrize("typed", ["rof2", "EMU"])
 def test_per_run_override_accepts_token_or_label(monkeypatch, typed):
     calls = _cli_calls(monkeypatch)
-    result = runner.invoke(main.app, ["update", "-s", typed])
+    result = runner.invoke(main.app, ["update", "--client", typed])
     assert result.exit_code == 0, result.output
     assert calls == [("db", Env.EMU)]
 
@@ -296,14 +296,14 @@ def test_legacy_switch_env_accepts_label(monkeypatch):
     assert calls == [("client", "EMU")]
 
 
-@pytest.mark.parametrize("argv", [["client", "titanium"], ["update", "-s", "titanium"]])
+@pytest.mark.parametrize("argv", [["client", "titanium"], ["update", "--client", "titanium"]])
 def test_unknown_client_is_a_usage_error_listing_choices(monkeypatch, argv):
     calls = _cli_calls(monkeypatch)
     result = runner.invoke(main.app, argv)
     assert result.exit_code == 2
     out = flat_output(result)
     assert "'titanium' is not a client" in out
-    assert "LIVE, TEST, or EMU (RoF2)" in out  # plain: typer's error box doesn't render markup
+    assert "LIVE, TEST, or RoF2" in out  # plain: typer's error box doesn't render markup
     assert calls == []
 
 
@@ -311,19 +311,27 @@ def test_unknown_client_is_a_usage_error_listing_choices(monkeypatch, argv):
 def test_help_lists_clients_with_labels(command):
     result = runner.invoke(main.app, [command, "--help"])
     assert result.exit_code == 0
-    assert "EMU (RoF2)" in flat_output(result)
+    assert "TEST, or RoF2" in flat_output(result)
 
 
 # Per-run override flags
 
-def test_server_flags_carry_client_alias():
-    """--client is accepted everywhere --server is, so callers can migrate."""
-    flagged = [
-        (name, param.opts)
-        for name, command in typer.main.get_command(main.app).commands.items()
-        for param in command.params
-        if "--server" in param.opts
-    ]
-    assert flagged
-    for name, opts in flagged:
-        assert "--client" in opts, f"{name}'s --server lacks the --client alias"
+def test_old_client_flags_are_hidden_wherever_client_is():
+    """Every command with --client still accepts --server and -s, hidden from help."""
+    commands = typer.main.get_command(main.app).commands
+    with_client = [c for c in commands.values() if any("--client" in p.opts for p in c.params)]
+    assert with_client
+    for command in with_client:
+        legacy = [p for p in command.params if p.hidden and {"--server", "-s"} <= set(p.opts)]
+        assert len(legacy) == 1, f"{command.name} lacks a hidden --server/-s"
+
+
+@pytest.mark.parametrize("flag", ["--server", "-s"])
+def test_old_client_flags_work_with_a_warning(monkeypatch, flag):
+    """The old flags still pick the client, and the warning stays off stdout."""
+    calls = _cli_calls(monkeypatch)
+    result = runner.invoke(main.app, ["update", flag, "rof2"])
+    assert result.exit_code == 0, result.output
+    assert calls == [("db", Env.EMU)]
+    assert "are deprecated" in result.stderr
+    assert "are deprecated" not in result.stdout

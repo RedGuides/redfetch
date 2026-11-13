@@ -22,7 +22,7 @@ class FakeSettings:
 
 
 def test_special_resource_ids_follow_runtime_env(monkeypatch):
-    """GET /special-resource-ids returns opted-in ids as ints and tracks runtime ENV swaps (--server)."""
+    """GET /special-resource-ids returns opted-in ids as ints and tracks runtime ENV swaps (--client)."""
     fake = FakeSettings()
     monkeypatch.setattr(config, "settings", fake)
 

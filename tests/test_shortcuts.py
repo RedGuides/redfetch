@@ -194,7 +194,7 @@ def test_patcher_entry_rejects_a_hostile_exe_name(monkeypatch):
 
 
 def test_patcher_entry_reads_the_global_env(monkeypatch):
-    """--server rewrites config.settings.ENV in memory; the shortcut has to follow it."""
+    """--client rewrites config.settings.ENV in memory; the shortcut has to follow it."""
     seen = []
     monkeypatch.setattr(config, "settings", SimpleNamespace(ENV="EMU"))
     monkeypatch.setattr(
@@ -751,13 +751,13 @@ def test_cli_run_bare_lists(stub_init):
     assert "vvmq" in result.output and "eqgame" in result.output
 
 
-def test_cli_server_override_is_applied(stub_init):
+def test_cli_client_override_is_applied(stub_init):
     from types import SimpleNamespace
     envs = []
     stub_init.setattr(config, "settings", SimpleNamespace(ENV="LIVE"))
     stub_init.setattr(config, "select_environment_in_memory", lambda env: envs.append(env))
     stub_init.setattr(shortcuts, "run", lambda r, extra=None: None)
-    result = runner.invoke(main.app, ["run", "eqbcs", "-s", "emu"])
+    result = runner.invoke(main.app, ["run", "eqbcs", "--client", "emu"])
     assert result.exit_code == 0, result.output
     assert envs == ["EMU"]
 
