@@ -90,13 +90,13 @@ To run redfetch from the command line:
 > ### 📦 Resource Management
 > - `update` - Update all *watched* and special resources.
 >   - `--force` / `-f` - Force re-download of all watched resources.
->   - `--client` / `--server` / `-s` - Use this client for this run only, without changing your active client.
+>   - `--client <CLIENT>` - Use this client for this run only, without changing your active client (LIVE, TEST, or RoF2).
 > - `download <ID_OR_URL>` - Download a specific resource by ID or URL.
 >   - `ID_OR_URL` - RedGuides resource ID or URL
 >   - `--force` / `-f` - Force re-download by resetting this resource's download date.
->   - `--client` / `--server` / `-s` - Use this client for this run only, without changing your active client.
+>   - `--client <CLIENT>` - Use this client for this run only, without changing your active client (LIVE, TEST, or RoF2).
 > - `check` - Non-interactive update check (for automation.)
->   - `--client` / `--server` / `-s` - Use this client for this run only, without changing your active client.
+>   - `--client <CLIENT>` - Use this client for this run only, without changing your active client (LIVE, TEST, or RoF2).
 > - `list` - List resources and dependencies in your local cache.
 > - `reset` - Reset download dates for *watched resources* in the database.
 >
@@ -104,10 +104,10 @@ To run redfetch from the command line:
 > - `ui` - Launch the *Terminal User Interface*.
 > - `run [SHORTCUT]` - Run a shortcut (e.g. **vvmq**, **eqbcs**, **myseq**). **run** by itself will show a full list.
 >   - `SHORTCUT` - Shortcut to run: vvmq, eqbcs, eq, eqgame, etc.
->   - `--client` / `--server` / `-s` - Use this client for this run only, without changing your active client.
+>   - `--client <CLIENT>` - Use this client for this run only, without changing your active client (LIVE, TEST, or RoF2).
 > - `open [SHORTCUT]` - Open a folder or file (e.g. **downloads**, **mqini**). **open** by itself will show a full list.
 >   - `SHORTCUT` - Folder/file to open: downloads, vvmq, eq, etc.
->   - `--client` / `--server` / `-s` - Use this client for this run only, without changing your active client.
+>   - `--client <CLIENT>` - Use this client for this run only, without changing your active client (LIVE, TEST, or RoF2).
 > - `web` - Launch the **RedGuides.com** web interface.
 > - `agent` - Print setup and configuration slop for llm agents.
 > - `version` - Show version and exit.
@@ -120,9 +120,9 @@ To run redfetch from the command line:
 >   - `VALUES` - New value. List settings take multiple values (e.g. a.ini b.ini). Omit to print the current value.
 >   - `--add <ENTRY>` - Append an entry to a list setting (e.g. a protected file).
 >   - `--remove <ENTRY>` - Remove an entry from a list setting.
->   - `--client` / `--server` / `-s` - Client to apply the change in.
-> - `client <CLIENT>` - Switch the game client: LIVE, TEST, or EMU (RoF2).
->   - `CLIENT` - LIVE, TEST, or EMU (RoF2)
+>   - `--client <CLIENT>` - Client to apply the change in. (LIVE, TEST, or RoF2).
+> - `client <CLIENT>` - Switch the game client: LIVE, TEST, or RoF2.
+>   - `CLIENT` - LIVE, TEST, or RoF2
 > - `server <SERVER> [NAME]` - Switch the active emu server: a name like lazarus, none to use any emu server, or add to add a new server.
 >   - `SERVER` - An emu server name (e.g. lazarus), none to use any emu server, or add to add a new server
 >   - `NAME` - With add: the new server's name (e.g. myserver)
@@ -137,7 +137,7 @@ To run redfetch from the command line:
 >   - `--source` - A clean RoF2 zip, iso, or folder.
 >   - `--destination` - Where to create the new EverQuest folder.
 > - `status` - Show the configuration for the current or specified client.
->   - `--client` / `--server` / `-s` - Client to show (defaults to current)
+>   - `--client <CLIENT>` - Client to show (defaults to current) (LIVE, TEST, or RoF2).
 >
 > ### 📤 Publishing
 > - `publish <RESOURCE_ID>` - Publish updates to a **RedGuides** resource.

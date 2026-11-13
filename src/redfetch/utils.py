@@ -286,7 +286,7 @@ class Preset(NamedTuple):
 
 def get_patcher_dir() -> str | None:
     """The active server's EQ folder, where its patcher lives."""
-    # ENV is the one global source of truth. --server rewrites it in memory for the run.
+    # ENV is the one global source of truth. --client rewrites it in memory for the run.
     from redfetch import servers
     return servers.active_server_context(config.settings.ENV).eqpath or None
 

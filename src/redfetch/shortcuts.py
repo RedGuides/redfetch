@@ -41,7 +41,7 @@ def read_login_server(eqpath: str | None) -> str:
 
 
 # ---- resolvers -------------------------------------------------------------
-# Resolve paths lazily so --server can switch environments before launch.
+# Resolve paths lazily so --client can switch environments before launch.
 
 def _eq_dir() -> str | None:
     # On a multi-server env this is the active server's path — servers.py swaps it.

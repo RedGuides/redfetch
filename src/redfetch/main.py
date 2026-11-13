@@ -63,8 +63,8 @@ _CLIENT_COLORS = ("green", "yellow", "cyan", "magenta", "blue")
 def _client_choices(conjunction: str = "or") -> str:
     """Help-text list of clients from config.ENVS."""
     colored = [
-        f"[{_CLIENT_COLORS[i % len(_CLIENT_COLORS)]}]{token}[/]"
-        + ("" if label.casefold() == token.casefold() else f" ({label})")
+        f"[{_CLIENT_COLORS[i % len(_CLIENT_COLORS)]}]"
+        f"{token if label.casefold() == token.casefold() else label}[/]"
         for i, (token, label) in enumerate(config.ENVS.items())
     ]
     return f"{', '.join(colored[:-1])}, {conjunction} {colored[-1]}"
@@ -80,11 +80,25 @@ def _parse_client(value: str) -> Env:
 
 
 def _client_option(help_text: str = "Use this client for this run only, without changing your active client"):
-    return typer.Option("--client", "--server", "-s", metavar="CLIENT", parser=_parse_client,
+    return typer.Option("--client", metavar="CLIENT", parser=_parse_client,
                         help=f"{help_text} ({_client_choices()}).")
 
 
 _Client = Annotated[Env | None, _client_option()]
+
+
+def _warn_old_client_flag(ctx: typer.Context, value: Env | None):
+    """Deprecated --server / -s handler: warns, then picks the client like --client does."""
+    if value is not None and not ctx.resilient_parsing:
+        Console(stderr=True).print("[yellow]Warning:[/yellow] --server and -s are deprecated. Use --client instead.")
+    return value
+
+
+# typer can't hide a single alias, so the old names get their own hidden option.
+_OldClientFlag = Annotated[Env | None, typer.Option(
+    "--server", "-s", hidden=True, parser=_parse_client, callback=_warn_old_client_flag,
+    metavar="CLIENT", help="(Deprecated) Use --client instead.",
+)]
 
 
 @contextmanager
@@ -222,7 +236,9 @@ def update_command(
     force: Annotated[bool, typer.Option("--force", "-f", help="Force re-download of all watched resources.")] = False,
     server: _Client = None,
     headless: Annotated[bool, typer.Option("--headless", hidden=True, help="MQ silent update: no prompts, no browser, no dialogs. writes update_status.json.")] = False,
+    old_client_flag: _OldClientFlag = None,
 ):
+    server = server or old_client_flag
     if headless:
         _headless_update(server=server, force=force)
         return
@@ -352,7 +368,9 @@ def download(
     id_or_url: Annotated[str, typer.Argument(metavar="ID_OR_URL", help="RedGuides resource ID or URL")],
     force: Annotated[bool, typer.Option("--force", "-f", help="Force re-download by resetting this resource's download date.")] = False,
     server: _Client = None,
+    old_client_flag: _OldClientFlag = None,
 ):
+    server = server or old_client_flag
     db_name, db_path = initialize_db_only(server=server)
     asyncio.run(download_command_async(db_name=db_name, db_path=db_path, id_or_url=id_or_url, force=force))
 
@@ -364,7 +382,8 @@ def download(
     ),
     rich_help_panel="📦 Resource Management",
 )
-def check_command(server: _Client = None):
+def check_command(server: _Client = None, old_client_flag: _OldClientFlag = None):
+    server = server or old_client_flag
     with _exit_silently_on_error():
         session = _headless_session(server)
         auth_state, items = asyncio.run(_check_command_async(session.db_path))
@@ -421,9 +440,10 @@ def _print_shortcut_table(entries, available, describe) -> None:
 def run_shortcut_command(
     target: Annotated[str | None, typer.Argument(metavar="SHORTCUT", help="Shortcut to run: vvmq, eqbcs, eq, eqgame, etc.")] = None,
     server: _Client = None,
+    old_client_flag: _OldClientFlag = None,
 ):
     config.initialize_config()
-    _apply_server_override(server)
+    _apply_server_override(server or old_client_flag)
     if target is None:
         _print_shortcut_table(shortcuts.RUNNABLES, shortcuts.runnable_available,
                               shortcuts.runnable_tooltip)
@@ -459,9 +479,10 @@ def run_shortcut_command(
 def open_shortcut_command(
     target: Annotated[str | None, typer.Argument(metavar="SHORTCUT", help="Folder/file to open: downloads, vvmq, eq, etc.")] = None,
     server: _Client = None,
+    old_client_flag: _OldClientFlag = None,
 ):
     config.initialize_config()
-    _apply_server_override(server)
+    _apply_server_override(server or old_client_flag)
     if target is None:
         _print_shortcut_table(shortcuts.OPENABLES, shortcuts.openable_available,
                               shortcuts.openable_tooltip)
@@ -540,7 +561,9 @@ def config_command(
     add_entries: Annotated[list[str], typer.Option("--add", metavar="ENTRY", help="Append an entry to a list setting (e.g. a protected file).")] = [],
     remove_entries: Annotated[list[str], typer.Option("--remove", metavar="ENTRY", help="Remove an entry from a list setting.")] = [],
     server: Annotated[Env | None, _client_option("Client to apply the change in.")] = None,
+    old_client_flag: _OldClientFlag = None,
 ):
+    server = server or old_client_flag
     list_edits = bool(add_entries or remove_entries)
 
     config.initialize_config()
@@ -829,9 +852,13 @@ def _resolve_known_emu_server(server: str) -> tuple[str, str]:
     help="Show the configuration for the current or specified client.",
     rich_help_panel="🍔 Configuration"
 )
-def config_show_command(server: Annotated[Env | None, _client_option("Client to show (defaults to current)")] = None):
+def config_show_command(
+    server: Annotated[Env | None, _client_option("Client to show (defaults to current)")] = None,
+    old_client_flag: _OldClientFlag = None,
+):
     from rich.panel import Panel
 
+    server = server or old_client_flag
     config.initialize_config()
     current_env = server.value if server else getattr(config.settings, "ENV", "UNKNOWN")
     env_settings = config.settings.from_env(current_env)
