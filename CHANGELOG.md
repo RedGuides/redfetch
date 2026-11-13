@@ -5,10 +5,14 @@ Most notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [1.7.2] - 2026-11-12
+
+### Changed
+- Our Python install instructions now recommend `uv`, and pipx users have an updated command. h/t wreck
+- Deprecated the use of "server" when referring to clients in all commands.
 
 ### Fixed
-- `redfetch client` and the `--client` option no longer crash on fresh installs, which a typer update had broken.
+- A crash on `redfetch client` and the `--client` option due to a loosely pinned dependency
 
 ## [1.7.1] - 2026-10-04
 
