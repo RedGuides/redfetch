@@ -387,3 +387,143 @@ def test_startup_debris_sweep_covers_install_dirs(tmp_path, monkeypatch):
     utils.sweep_stale_update_debris()
 
     assert not debris.exists()
+
+
+#
+# UI zips
+#
+
+UI, LUA = "uifiles", "lua"
+STOCK = {"EQUI.xml": b"stock"}
+
+
+@pytest.mark.parametrize("name, expected", [
+    ("cannon/EQUI.xml", (UI, "cannon/EQUI.xml")),
+    ("cannon/", (UI, "cannon")),
+    ("./cannon/sub/a.tga", (UI, "cannon/sub/a.tga")),
+    ("MacroQuest/Lua/x/init.lua", (LUA, "x/init.lua")),
+    ("README.txt", None),
+    ("default/EQUI.xml", None),
+    ("Default/EQUI.xml", None),
+    ("x/../default/EQUI.xml", None),
+    ("../uifiles/README.txt", None),
+    ("/default/EQUI.xml", None),
+    ("macroquest/", None),
+    ("macroquest/lua", None),
+    ("macroquest/lua/../config/x.ini", None),
+])
+def test_ui_route(name, expected):
+    assert download._ui_route(name, UI, LUA) == expected
+
+
+def test_ui_route_with_no_lua_folder_skips_the_script():
+    assert download._ui_route("macroquest/lua/x/init.lua", UI, "") is None
+
+
+@pytest.fixture
+def uifiles(tmp_path):
+    default = tmp_path / "eq" / "uifiles" / "default"
+    default.mkdir(parents=True)
+    (default / "EQUI.xml").write_bytes(b"stock")
+    return default.parent
+
+
+def _extract_ui(uifiles, files, protected=()):
+    with _open_zip(uifiles.parent, files) as zf:
+        download.extract_with_structure(zf, str(uifiles), list(protected), str(uifiles.parent / "lua"))
+
+
+def _default(uifiles):
+    return {p.name: p.read_bytes() for p in (uifiles / "default").iterdir()}
+
+
+def test_ui_download_splits_skin_and_script(uifiles, monkeypatch, capsys):
+    # resource 3386's target zip, through all three download functions
+    files = {
+        "Freq_di28889/EQUI.xml": b"skin",
+        "macroquest/": b"",
+        "macroquest/lua/": b"",
+        "macroquest/lua/noobs_layout/init.lua": b"script",
+        "macroquest/MQ2TargetInfo.ini": b"settings",
+    }
+
+    async def fake_download(client, url, file_path, md5):
+        _open_zip(uifiles, files).close()  # leaves uifiles/res.zip
+        return True
+
+    monkeypatch.setattr(download, "download_file_async", fake_download)
+    eq = uifiles.parent
+
+    assert asyncio.run(download.download_install_target_async(
+        client=None, resource_id="3386", download_url="http://x", filename="res.zip", file_hash=None,
+        folder_path=str(uifiles), protected_files=[], ui_lua_path=str(eq / "lua"),
+    ))
+
+    assert sorted(p.name for p in uifiles.iterdir()) == ["Freq_di28889", "default"]
+    assert (uifiles / "Freq_di28889" / "EQUI.xml").read_bytes() == b"skin"
+    assert (eq / "lua" / "noobs_layout" / "init.lua").read_bytes() == b"script"
+    assert not list(eq.rglob("*.ini"))
+    assert "Skipped macroquest (1 file)" in capsys.readouterr().out
+
+
+def test_ui_zip_skips_default_and_loose_files(uifiles, capsys):
+    _extract_ui(uifiles, {
+        "default/": b"",
+        "default/EQUI.xml": b"broken",
+        "default/sub/a.tga": b"broken",
+        "../uifiles/default/EQUI.xml": b"broken",
+        "README.txt": b"readme",
+        "LICENSE": b"license",
+        "cannon/EQUI.xml": b"cannon",
+    })
+
+    assert _default(uifiles) == STOCK
+    assert sorted(p.name for p in uifiles.iterdir()) == ["cannon", "default"]
+    out = capsys.readouterr().out
+    assert "Skipped default (2 files)" in out  # the folder entry isn't counted
+    assert "Skipped loose files (2 files)" in out
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="names Windows opens as default")
+def test_ui_zip_cannot_reach_default_by_another_name(uifiles):
+    names = ["default./EQUI.xml", "default::$INDEX_ALLOCATION/EQUI.xml", "Default./new.xml::$DATA"]
+    _extract_ui(uifiles, dict.fromkeys(names, b"broken"))
+
+    assert _default(uifiles) == STOCK
+
+
+def test_ui_zip_cannot_reach_default_through_a_link(uifiles):
+    (uifiles / "cannon").mkdir()
+    for link in (uifiles / "linked", uifiles / "cannon" / "nested"):
+        if sys.platform == "win32":
+            import _winapi
+            _winapi.CreateJunction(str(uifiles / "default"), str(link))  # needs no privilege, unlike a symlink
+        else:
+            link.symlink_to(uifiles / "default")
+
+    _extract_ui(uifiles, {"linked/EQUI.xml": b"broken", "cannon/nested/new.xml": b"broken"})
+
+    assert _default(uifiles) == STOCK
+
+
+def test_ui_zip_keeps_protected_file(uifiles):
+    mine = uifiles / "cannon" / "EQUI_Animations.xml"
+    mine.parent.mkdir()
+    mine.write_bytes(b"mine")
+
+    _extract_ui(uifiles, {"cannon/EQUI_Animations.xml": b"theirs", "cannon/EQUI.xml": b"new"}, ["equi_animations.xml"])
+
+    assert mine.read_bytes() == b"mine"
+    assert (uifiles / "cannon" / "EQUI.xml").read_bytes() == b"new"
+
+
+def test_plain_zip_keeps_default_and_loose_files(tmp_path, capsys):
+    dest = tmp_path / "dest"
+    dest.mkdir()
+    with _open_zip(tmp_path, {"default/a.txt": b"a", "macroquest/b.txt": b"b", "README.txt": b"c"}) as zf:
+        download.extract_with_structure(zf, str(dest), [])
+
+    assert sorted(p.relative_to(dest).as_posix() for p in dest.rglob("*.txt")) == [
+        "README.txt", "default/a.txt", "macroquest/b.txt",
+    ]
+    assert "Skipped" not in capsys.readouterr().out

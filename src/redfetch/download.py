@@ -1,11 +1,13 @@
 # standard
 import os
+import posixpath
 import shutil
 import hashlib
 import stat
 import sys
 import time
 import zlib
+from collections import Counter
 from contextlib import suppress
 from pathlib import Path
 from zipfile import BadZipFile, ZipFile, is_zipfile
@@ -40,6 +42,7 @@ async def download_install_target_async(
     folder_path: str,
     should_flatten: bool = False,
     protected_files: list[str] | None = None,
+    ui_lua_path: str | None = None,
 ) -> bool:
     try:
         print(f"Starting download: {filename} (ID: {resource_id})", flush=True)
@@ -56,6 +59,7 @@ async def download_install_target_async(
                 resource_id,
                 should_flatten,
                 protected_files,
+                ui_lua_path,
             )
             if not extracted:
                 print(f"Extraction failed for resource {resource_id}.")
@@ -199,7 +203,9 @@ def check_zip_limits(infos) -> str | None:
     return None
 
 
-def extract_and_discard_zip(zip_path, extract_to, resource_id, should_flatten=False, protected_files=None) -> bool:
+def extract_and_discard_zip(
+    zip_path, extract_to, resource_id, should_flatten=False, protected_files=None, ui_lua_path=None
+) -> bool:
     try:
         zip_size = os.path.getsize(zip_path)
         if zip_size > MAX_UNCOMPRESSED_SIZE:
@@ -229,7 +235,7 @@ def extract_and_discard_zip(zip_path, extract_to, resource_id, should_flatten=Fa
                 if should_flatten:
                     extract_flattened(zip_ref, extract_to, protected_files)
                 else:
-                    extract_with_structure(zip_ref, extract_to, protected_files)
+                    extract_with_structure(zip_ref, extract_to, protected_files, ui_lua_path)
             except (BadZipFile, zlib.error) as e:  # bad CRC raises BadZipFile; truncated deflate raises zlib.error
                 print(f"ZIP integrity check failed: {e}. Extraction aborted.")
                 return False
@@ -258,17 +264,44 @@ def extract_flattened(zip_ref, extract_to, protected_files):
     _extract_members_staged(zip_ref, pairs)
 
 
-def extract_with_structure(zip_ref, extract_to, protected_files):
+def _ui_route(name: str, uifiles: str, lua_path: str) -> tuple[str, str] | None:
+    """Picks the folder and path for one UI zip entry. None skips it, as for default/ and loose files."""
+    parts = posixpath.normpath(name).split("/")
+    top = parts[0].casefold()
+    loose = len(parts) == 1 and not name.endswith("/")
+    if loose or top in ("", "..", "default"):  # skip loose files and default dir
+        return None
+    if top == "macroquest":
+        if lua_path and len(parts) > 2 and parts[1].casefold() == "lua":
+            return lua_path, "/".join(parts[2:])
+        return None
+    path = "/".join(parts)
+    # asks the disk, because Windows also opens default as "Default."
+    if is_safe_path(os.path.join(uifiles, "default"), os.path.join(uifiles, path)):
+        return None
+    return uifiles, path
+
+
+def extract_with_structure(zip_ref, extract_to, protected_files, ui_lua_path=None):
     print(f"Extracting with structure to {extract_to}")
     protected_files_lower = {f.lower() for f in protected_files}
     pairs = []
+    skipped = Counter()
     for member in zip_ref.infolist():
-        target_path = os.path.join(extract_to, member.filename)
-        normalized_path = os.path.normpath(target_path)
-        if not is_safe_path(extract_to, normalized_path):
+        base, name = extract_to, member.filename
+        if ui_lua_path is not None:  # a UI zip; "" means it may not install a script
+            route = _ui_route(name, extract_to, ui_lua_path)
+            if route is None:
+                if not member.is_dir():
+                    top, nested, _ = name.partition("/")
+                    skipped[top if nested else "loose files"] += 1
+                continue
+            base, name = route
+        normalized_path = os.path.normpath(os.path.join(base, name))
+        if not is_safe_path(base, normalized_path):
             print(f"Skipping unsafe file {member.filename}")
             continue
-        if is_protected(os.path.basename(member.filename), normalized_path, protected_files, protected_files_lower):
+        if is_protected(os.path.basename(name), normalized_path, protected_files, protected_files_lower):
             print(f"Skipping protected file {member.filename}")
             continue
         if member.is_dir():
@@ -276,6 +309,8 @@ def extract_with_structure(zip_ref, extract_to, protected_files):
             continue
         pairs.append((member, normalized_path))
     _extract_members_staged(zip_ref, pairs)
+    for top, count in skipped.items():
+        print(f"Skipped {top} ({count} file{'s' if count != 1 else ''})")
 
 
 def _extract_members_staged(zip_ref, pairs) -> None:
