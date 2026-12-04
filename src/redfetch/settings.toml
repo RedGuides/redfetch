@@ -16,7 +16,7 @@ AUTO_UPDATE = true
 NAVMESH_DOWNLOADS = true
 
 # Install UIs into EverQuest's uifiles.
-UI_DOWNLOADS = false
+UI_DOWNLOADS = true
 
 # A server can override this in its SERVERS entry.
 NAVMESH_MANIFEST = "https://mqmesh.com/updater.json"

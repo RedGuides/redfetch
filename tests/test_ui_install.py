@@ -30,7 +30,7 @@ def _entry(category=29, prefix=14):
 
 
 def _settings(tmp_path, monkeypatch, eqpath, extra="", env="LIVE"):
-    _install_settings(tmp_path, monkeypatch, f"[{env}]\nUI_DOWNLOADS = true\nEQPATH = '{eqpath}'\n{extra}", env=env)
+    _install_settings(tmp_path, monkeypatch, f"[{env}]\nEQPATH = '{eqpath}'\n{extra}", env=env)
 
 
 def _prepare(resource_ids=FULL, entry=None, env="LIVE"):
@@ -101,8 +101,8 @@ def test_ui_without_an_everquest_folder_is_blocked(tmp_path, monkeypatch, capsys
     assert ("Set your EverQuest folder" in capsys.readouterr().out) is (resource_ids is SINGLE)
 
 
-def test_ui_downloads_is_off_by_default_and_only_governs_the_full_sync(tmp_path, monkeypatch):
-    _install_settings(tmp_path, monkeypatch, f"[LIVE]\nEQPATH = '{_eq_folder(tmp_path)}'\n", env="LIVE")
+def test_ui_downloads_turned_off_only_governs_the_full_sync(tmp_path, monkeypatch):
+    _settings(tmp_path, monkeypatch, _eq_folder(tmp_path), "UI_DOWNLOADS = false\n")
 
     assert _action(FULL) is None
     assert _action(SINGLE).action == "download"

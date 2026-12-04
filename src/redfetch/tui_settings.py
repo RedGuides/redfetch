@@ -207,6 +207,12 @@ class SettingsTab(ScrollableContainer):
                     "Download pre-made navigation meshes for the Nav plugin (h/t mqmesh.com). "
                 ),
             )
+            yield Label("EQ UIs:", classes="left_middle")
+            yield Switch(
+                id="ui_downloads",
+                value=config.settings.from_env(current_env).get("UI_DOWNLOADS"),
+                tooltip="Install the UI skins you watch into your EverQuest folder's uifiles.",
+            )
             yield Label("Staff Picks:", classes="left_middle")
             yield Switch(
                 id="staff_picks",
@@ -336,6 +342,9 @@ class SettingsTab(ScrollableContainer):
             navmesh_switch = self.query_one("#navmesh", Switch)
             navmesh_switch.value = navmesh.is_navmesh_enabled()
 
+            ui_downloads_switch = self.query_one("#ui_downloads", Switch)
+            ui_downloads_switch.value = settings_for_env.get("UI_DOWNLOADS")
+
             auto_update_switch = self.query_one("#auto_update", Switch)
             auto_update_switch.value = utils.is_auto_update_enabled()
 
@@ -455,6 +464,10 @@ class SettingsTab(ScrollableContainer):
     @on(Switch.Changed, "#navmesh")
     def handle_navmesh_changed(self, event: Switch.Changed) -> None:
         self.app.handle_toggle_navmesh(event.value)
+
+    @on(Switch.Changed, "#ui_downloads")
+    def handle_ui_downloads_changed(self, event: Switch.Changed) -> None:
+        self.app.handle_toggle_ui_downloads(event.value)
 
     @on(Switch.Changed, "#auto_update")
     def handle_auto_update_changed(self, event: Switch.Changed) -> None:

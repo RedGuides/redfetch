@@ -591,6 +591,13 @@ class Redfetch(App):
             state = "enabled" if value else "disabled"
             self.notify(f"navmesh downloads for {config.ENVS[self.current_env]} are now {state}")
 
+    def handle_toggle_ui_downloads(self, value: bool) -> None:
+        current = config.settings.from_env(self.current_env).get('UI_DOWNLOADS', None)
+        if current != value:
+            config.update_setting(['UI_DOWNLOADS'], value, env=self.current_env)
+            state = "enabled" if value else "disabled"
+            self.notify(f"UI downloads for {config.ENVS[self.current_env]} are now {state}")
+
     def handle_toggle_auto_update(self, value: bool) -> None:
         current = config.settings.from_env(self.current_env).get('AUTO_UPDATE', None)
         # a first toggle always saves
