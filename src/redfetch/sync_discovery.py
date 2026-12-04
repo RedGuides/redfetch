@@ -9,6 +9,7 @@ from typing import Any
 
 # local
 from redfetch import config
+from redfetch import detecteq
 from redfetch import utils
 from redfetch.sync_types import (
     DesiredInstallTarget,
@@ -18,6 +19,8 @@ from redfetch.sync_types import (
     make_root_target_key,
     parse_target_key,
 )
+
+UI_ADDON_PREFIX = 15
 
 
 # ---------------------------------------------------------------------------
@@ -49,7 +52,7 @@ def _get_protected_files(resource_id: str, settings_env: str) -> list[str]:
     return list(protected.get(str(resource_id), []))
 
 
-def resolve_root_path(resource_id: str, category_id: int | None, settings_env: str) -> str:
+def resolve_root_path(resource_id: str, category_id: int | None, settings_env: str) -> str | None:
     settings_for_env = config.settings.from_env(settings_env)
     download_folder = os.path.normpath(settings_for_env.DOWNLOAD_FOLDER) if settings_for_env.DOWNLOAD_FOLDER else ""
 
@@ -57,8 +60,13 @@ def resolve_root_path(resource_id: str, category_id: int | None, settings_env: s
     special_destination = utils.resolve_special_destination(special_resource, download_folder)
     if special_destination:
         return special_destination
+    return category_path(config.CATEGORY_MAP.get(category_id or -1, ""), settings_env)
 
-    category_name = config.CATEGORY_MAP.get(category_id or -1, "")
+
+def category_path(category_name: str, settings_env: str) -> str | None:
+    """The folder a category installs into, such as VanillaMQ_LIVE/lua. None for a UI without a valid EverQuest folder."""
+    settings_for_env = config.settings.from_env(settings_env)
+    download_folder = os.path.normpath(settings_for_env.DOWNLOAD_FOLDER) if settings_for_env.DOWNLOAD_FOLDER else ""
 
     if category_name:
         category_paths = getattr(settings_for_env, "CATEGORY_PATHS", None) or {}
@@ -67,6 +75,10 @@ def resolve_root_path(resource_id: str, category_id: int | None, settings_env: s
             if os.path.isabs(override):
                 return os.path.normpath(override)
             return os.path.normpath(os.path.join(download_folder, override))
+
+    if category_name == "uifiles":
+        eqpath = settings_for_env.get("EQPATH")
+        return os.path.normpath(os.path.join(eqpath, category_name)) if detecteq.is_valid_eq_dir(eqpath) else None
 
     base_path = download_folder
     vvmq_id = utils.get_current_vvmq_id(settings_env)
@@ -134,14 +146,24 @@ def payload_version_string(payload: dict | None) -> str | None:
     return str(raw) if raw is not None else None
 
 
+def _is_ui_addon(payload: dict | None) -> bool:
+    """True for a UI add-on such as a single replacement window. redfetch doesn't install those yet."""
+    return (
+        config.CATEGORY_MAP.get(payload_category_id(payload)) == "uifiles"
+        and payload.get("prefix_id") == UI_ADDON_PREFIX
+    )
+
+
 def _category_allowed_in_env(category_id: int | None, settings_env: str) -> bool:
-    """Category 11 (plugins) is excluded from TEST and EMU for now."""
+    """Category 11 (plugins) is excluded from TEST and EMU for now. UIs need UI_DOWNLOADS on."""
     if category_id is None:
         return False
     if category_id not in config.CATEGORY_MAP:
         return False
     if category_id == 11 and settings_env.upper() in {"TEST", "EMU"}:
         return False
+    if config.CATEGORY_MAP[category_id] == "uifiles":
+        return bool(config.settings.from_env(settings_env).get("UI_DOWNLOADS"))
     return True
 
 
@@ -300,8 +322,8 @@ def discover_desired_set(
     settings_env: str,
 ) -> DesiredSet:
     """Main entry point for discovery: figure out everything that needs to be installed and where it goes."""
+    manifest_resources = manifest.get("resources", {}) or {}
     if resource_ids is None:
-        manifest_resources = manifest.get("resources", {}) or {}
         root_specs = _root_sources_for_full_sync(sync_info, manifest_resources, settings_env)
         desired_set = DesiredSet(mode="full")
     else:
@@ -313,6 +335,8 @@ def discover_desired_set(
         )
 
     for resource_id, spec in root_specs.items():
+        if _is_ui_addon(manifest_resources.get(resource_id)):
+            continue
         root_target = _add_root_target(
             desired_set,
             resource_id=resource_id,

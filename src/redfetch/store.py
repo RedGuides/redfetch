@@ -227,9 +227,9 @@ def _decode_protected_files(raw: str | None) -> list[str]:
         return []
 
 
-def _row_server_slug(root_resource_id: str, server_slug: str) -> str:
-    """Only maps packs live under each server's eqpath, so only their rows key per server."""
-    if str(root_resource_id) in config.MAPS_MAP.values():
+def _row_server_slug(root_resource_id: str, category_id: int | None, server_slug: str) -> str:
+    """Only maps packs and UIs live under each server's eqpath, so only their rows key per server."""
+    if config.CATEGORY_MAP.get(category_id) == "uifiles" or str(root_resource_id) in config.MAPS_MAP.values():
         return server_slug
     return ""
 
@@ -317,7 +317,6 @@ async def _upsert_download_row(
     server_slug: str = "",
 ) -> None:
     """Save or overwrite a single download row with the best-known values from each source."""
-    row_slug = _row_server_slug(target.root_resource_id, server_slug)
     flags = _desired_flags(target)
     persisted_category_id = (
         action.category_id
@@ -325,6 +324,7 @@ async def _upsert_download_row(
         else remote_state.category_id if remote_state and remote_state.category_id is not None
         else target.category_id
     )
+    row_slug = _row_server_slug(target.root_resource_id, persisted_category_id, server_slug)
     persisted_title = (
         action.title
         if action and action.title is not None

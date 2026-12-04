@@ -23,7 +23,8 @@ from tenacity import retry, retry_if_exception_type, stop_after_attempt, wait_fi
 CATEGORY_MAP = {
     8: "macros",
     11: "plugins",
-    25: "lua"
+    25: "lua",
+    29: "uifiles"
 }
 
 # MQ Client environments (dynaconf envs)

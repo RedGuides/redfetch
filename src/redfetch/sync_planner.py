@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from redfetch import config
 from redfetch.sync_discovery import (
+    category_path,
     is_special_resource,
     resolve_dependency_path,
     resolve_root_path,
@@ -123,7 +124,7 @@ def _decide_action(
     if remote_state.status in BLOCKING_STATUSES:
         return "block", remote_state.status  # type: ignore[return-value]
     if resolved_path is None and target.target_kind == "root":
-        return "block", "unknown_category"
+        return "block", "no_eq_folder" if config.CATEGORY_MAP.get(remote_state.category_id) == "uifiles" else "unknown_category"
     if _install_context_changed(
         local_state, resolved_path=resolved_path, subfolder=subfolder, target=target,
     ):
@@ -169,6 +170,7 @@ def build_execution_plan(
             resolved_path=resolved_path,
             subfolder=subfolder,
         )
+        is_ui = action == "download" and config.CATEGORY_MAP.get(remote_state.category_id) == "uifiles"
         actions[target.target_key] = PlannedAction.from_desired(
             target,
             action=action,
@@ -180,6 +182,7 @@ def build_execution_plan(
             artifact=remote_state.artifact if remote_state and action == "download" else None,
             resolved_path=resolved_path,
             subfolder=subfolder,
+            ui_lua_path=category_path("lua", settings_env) if is_ui else None,
         )
 
     if desired_set.mode == "full":

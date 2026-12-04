@@ -43,6 +43,7 @@ PlanReason = Literal[
     "parent_failed",
     "dependency_cycle",
     "unknown_category",
+    "no_eq_folder",
 ]
 ResultOutcome = Literal["downloaded", "skipped", "blocked", "untracked", "error"]
 
@@ -64,6 +65,7 @@ PLAN_REASON_META: dict[PlanReason, ReasonInfo] = {
     "not_found":               ReasonInfo("This resource was not found."),
     "fetch_error":             ReasonInfo("Failed to retrieve this resource from the server."),
     "unknown_category":        ReasonInfo("This resource's category is not mapped to an install location, but you can specify one manually in settings.local.toml"),
+    "no_eq_folder":            ReasonInfo("Set your EverQuest folder to install UIs.", quiet=True),
     "parent_blocked":          ReasonInfo("Skipped because its parent resource is blocked.", quiet=True),
     "parent_failed":           ReasonInfo("Skipped because its parent resource failed to download."),
     "dependency_cycle":        ReasonInfo("Skipped due to a circular dependency."),
@@ -250,6 +252,7 @@ class PlannedAction(TargetIdentity):
     flatten: bool = False
     protected_files: list[str] = Field(default_factory=list)
     explicit_root: bool = False
+    ui_lua_path: str | None = None
 
     @classmethod
     def from_desired(
@@ -265,6 +268,7 @@ class PlannedAction(TargetIdentity):
         artifact: RemoteArtifact | None,
         resolved_path: str | None,
         subfolder: str | None,
+        ui_lua_path: str | None = None,
     ) -> PlannedAction:
         return cls(
             target_key=target.target_key,
@@ -285,6 +289,7 @@ class PlannedAction(TargetIdentity):
             flatten=target.flatten,
             protected_files=target.protected_files,
             explicit_root=target.explicit_root,
+            ui_lua_path=ui_lua_path,
         )
 
     @classmethod

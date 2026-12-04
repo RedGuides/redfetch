@@ -68,6 +68,7 @@ async def _do_download(
             folder_path=action.resolved_path,
             should_flatten=action.flatten,
             protected_files=action.protected_files,
+            ui_lua_path=action.ui_lua_path,
         )
     except asyncio.CancelledError:
         raise
