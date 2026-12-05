@@ -20,7 +20,6 @@ def _downloadable(resource_id: str) -> RemoteResourceState:
         version_id=100,
         status="downloadable",
         artifact=RemoteArtifact(
-            file_id=999,
             filename=f"{resource_id}.zip",
             download_url=f"https://example.com/{resource_id}.zip",
             file_hash=None,

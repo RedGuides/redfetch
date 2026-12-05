@@ -10,7 +10,7 @@ from collections.abc import Awaitable, Callable
 import httpx
 
 # local
-from redfetch import download
+from redfetch import download, net
 from redfetch.sync_types import (
     DesiredInstallTarget,
     DesiredSet,
@@ -27,6 +27,7 @@ from redfetch.sync_types import (
 )
 
 DOWNLOAD_CONCURRENCY = 6
+OFFSITE_GAP = 5.0  # seconds between downloads from a site that isn't RedGuides
 
 _INSTANT_OUTCOMES = {"skip": "skipped", "block": "blocked", "untrack": "untracked"}
 
@@ -69,6 +70,7 @@ async def _do_download(
             should_flatten=action.flatten,
             protected_files=action.protected_files,
             ui_lua_path=action.ui_lua_path,
+            require_zip=action.artifact.offsite,
         )
     except asyncio.CancelledError:
         raise
@@ -112,6 +114,12 @@ async def execute_plan(
 
     sem = asyncio.Semaphore(DOWNLOAD_CONCURRENCY)
     gate: dict[str, asyncio.Event] = {k: asyncio.Event() for k in download_actions}
+    # offsite links
+    link_keys = [
+        key
+        for key, action in download_actions.items()
+        if action.artifact is not None and action.artifact.offsite
+    ]
 
     async def run_one(key: str, client: httpx.AsyncClient) -> None:
         action = download_actions[key]
@@ -148,11 +156,23 @@ async def execute_plan(
                         remote_snapshot.resources[action.resource_id],
                     )
                 emit(("done", action.resource_id, "downloaded"))
+            elif action.artifact.offsite:
+                # the external site being down must not fail the sync
+                result.items[key] = _make_item(action, "blocked", reason="fetch_error", error=error_detail)
+                emit(("done", action.resource_id, "blocked"))
             else:
                 result.items[key] = _make_item(action, "error", error=error_detail)
                 emit(("done", action.resource_id, "error"))
         finally:
             gate[key].set()
+
+    async def run_links() -> None:
+        """Downloads external links one at a time with a gap for their puny servers"""
+        async with net.new_unauth_client() as offsite_client:
+            for n, key in enumerate(link_keys):
+                if n:
+                    await asyncio.sleep(OFFSITE_GAP)
+                await run_one(key, offsite_client)
 
     async with httpx.AsyncClient(
         headers=headers,
@@ -163,6 +183,9 @@ async def execute_plan(
             max_keepalive_connections=DOWNLOAD_CONCURRENCY,
         ),
     ) as client:
-        await asyncio.gather(*(run_one(k, client) for k in download_actions))
+        runs = [run_one(key, client) for key in download_actions if key not in link_keys]
+        if link_keys:
+            runs.append(run_links())
+        await asyncio.gather(*runs)
 
     return result

@@ -1,7 +1,9 @@
 """fetch_remote_snapshot builds RemoteResourceStates from the manifest + rgsync, no network."""
 
+import pytest
+
 from redfetch.sync_remote import fetch_remote_snapshot
-from redfetch.sync_types import DesiredSet, SyncInfo
+from redfetch.sync_types import DesiredSet, RemoteArtifact, SyncInfo
 
 HASH = "d41d8cd98f00b204e9800998ecf8427e"
 
@@ -87,3 +89,34 @@ def test_moderator_bypasses_every_access_gate():
     assert snap.resources["restricted"].status == "downloadable"
     assert snap.resources["licreq"].status == "downloadable"
     assert snap.resources["nofiles"].status == "no_files"   # access passes, file reality remains
+
+
+def _link_state(link):
+    """A resource with no file of its own, only a link."""
+    entry = {**_entry(files=0), "current_download_url": link}
+    return _snapshot({"link": entry}, _member()).resources["link"]
+
+
+def test_a_link_to_shakahr_is_downloadable():
+    link = "https://shakahr.com/download/37/integrated-series/25388/drakah_intg_krome"
+
+    state = _link_state(link)
+
+    assert state.status == "downloadable"
+    assert state.artifact == RemoteArtifact(filename="drakah_intg_krome.zip", download_url=link, offsite=True)
+
+
+@pytest.mark.parametrize("link", [
+    "http://shakahr.com/download/skin",
+    "https://shakahr.com.example.com/download/skin",
+], ids=["not https", "a lookalike host"])
+def test_any_other_link_is_still_no_files(link):
+    assert _link_state(link).status == "no_files"
+
+
+@pytest.mark.parametrize("last_part, filename", [
+    ("skin/", "skin.zip"),
+    ("..\\evil.exe", "..evil.exe.zip"),  # on Windows a backslash would climb out of the download folder
+], ids=["a trailing slash", "a backslash"])
+def test_a_link_file_name_is_its_last_part_made_safe(last_part, filename):
+    assert _link_state(f"https://shakahr.com/download/{last_part}").artifact.filename == filename

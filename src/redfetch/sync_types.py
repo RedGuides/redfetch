@@ -171,10 +171,10 @@ class DesiredSet(SyncModel):
 class RemoteArtifact(SyncModel):
     """What to actually download for a resource."""
 
-    file_id: int
     filename: str
     download_url: str
     file_hash: str | None = None
+    offsite: bool = False
 
 
 class RemoteResourceState(SyncModel):

@@ -416,10 +416,6 @@ def test_ui_route(name, expected):
     assert download._ui_route(name, UI, LUA) == expected
 
 
-def test_ui_route_with_no_lua_folder_skips_the_script():
-    assert download._ui_route("macroquest/lua/x/init.lua", UI, "") is None
-
-
 @pytest.fixture
 def uifiles(tmp_path):
     default = tmp_path / "eq" / "uifiles" / "default"

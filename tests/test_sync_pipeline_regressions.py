@@ -36,7 +36,6 @@ def _downloadable_state(resource_id: str, *, category_id: int = 8) -> RemoteReso
         version_id=1234,
         status="downloadable",
         artifact=RemoteArtifact(
-            file_id=9876,
             filename=f"{resource_id}.zip",
             download_url=f"https://example.com/{resource_id}.zip",
             file_hash="d41d8cd98f00b204e9800998ecf8427e",
@@ -327,7 +326,6 @@ def test_root_and_dependency_same_resource_id_but_only_dependency_is_outdated():
         version_id=10,
         status="downloadable",
         artifact=RemoteArtifact(
-            file_id=9876,
             filename="153.zip",
             download_url="https://example.com/153.zip",
             file_hash="d41d8cd98f00b204e9800998ecf8427e",
@@ -340,7 +338,6 @@ def test_root_and_dependency_same_resource_id_but_only_dependency_is_outdated():
         version_id=10,
         status="downloadable",
         artifact=RemoteArtifact(
-            file_id=9876,
             filename="151.zip",
             download_url="https://example.com/151.zip",
             file_hash="d41d8cd98f00b204e9800998ecf8427e",

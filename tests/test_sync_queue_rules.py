@@ -78,7 +78,6 @@ def downloadable_remote(resource_id: str, *, version_id: int = 101, title: str =
         version_id=version_id,
         status="downloadable",
         artifact=RemoteArtifact(
-            file_id=version_id * 10,
             filename=f"{resource_id}.zip",
             download_url=f"https://example.com/{resource_id}.zip",
             file_hash="d41d8cd98f00b204e9800998ecf8427e",

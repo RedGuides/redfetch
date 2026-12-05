@@ -43,6 +43,7 @@ async def download_install_target_async(
     should_flatten: bool = False,
     protected_files: list[str] | None = None,
     ui_lua_path: str | None = None,
+    require_zip: bool = False,
 ) -> bool:
     try:
         print(f"Starting download: {filename} (ID: {resource_id})", flush=True)
@@ -64,6 +65,10 @@ async def download_install_target_async(
             if not extracted:
                 print(f"Extraction failed for resource {resource_id}.")
                 return False
+        elif require_zip:  # a link has no hash, so an error page would otherwise count as installed
+            _remove_if_exists(file_path)
+            print(f"Download for resource {resource_id} isn't a zip file; nothing was installed.")
+            return False
         return True
     except httpx.HTTPError as e:
         print(f"Failed to fetch or download resource {resource_id}: {str(e)}")
@@ -103,7 +108,9 @@ async def download_file_async(
     tmp_path = None
 
     try:
-        async with client.stream("GET", download_url, timeout=60.0, follow_redirects=True) as resp:
+        async with client.stream(
+            "GET", download_url, timeout=httpx.Timeout(60.0, connect=10.0), follow_redirects=True,
+        ) as resp:
             resp.raise_for_status()
             _ensure_disk_space(resp, file_path)
 
@@ -272,7 +279,7 @@ def _ui_route(name: str, uifiles: str, lua_path: str) -> tuple[str, str] | None:
     if loose or top in ("", "..", "default"):  # skip loose files and default dir
         return None
     if top == "macroquest":
-        if lua_path and len(parts) > 2 and parts[1].casefold() == "lua":
+        if len(parts) > 2 and parts[1].casefold() == "lua":
             return lua_path, "/".join(parts[2:])
         return None
     path = "/".join(parts)
@@ -289,7 +296,7 @@ def extract_with_structure(zip_ref, extract_to, protected_files, ui_lua_path=Non
     skipped = Counter()
     for member in zip_ref.infolist():
         base, name = extract_to, member.filename
-        if ui_lua_path is not None:  # a UI zip; "" means it may not install a script
+        if ui_lua_path is not None:  # a UI zip
             route = _ui_route(name, extract_to, ui_lua_path)
             if route is None:
                 if not member.is_dir():

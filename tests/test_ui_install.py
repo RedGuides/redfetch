@@ -29,6 +29,11 @@ def _entry(category=29, prefix=14):
     }
 
 
+def _link_entry(name="drakah_intg_krome"):
+    """A UI that RedGuides lists and shakahr.com hosts."""
+    return {**_entry(), "current_files": [], "current_download_url": f"https://shakahr.com/download/{name}"}
+
+
 def _settings(tmp_path, monkeypatch, eqpath, extra="", env="LIVE"):
     _install_settings(tmp_path, monkeypatch, f"[{env}]\nEQPATH = '{eqpath}'\n{extra}", env=env)
 
@@ -131,23 +136,106 @@ def test_other_categories_are_not_sorted_as_uis(tmp_path, monkeypatch):
     assert _action(entry=_entry(category=25)).ui_lua_path is None
 
 
+def _download(monkeypatch, action, write):
+    """Runs one download, with `write(file_path)` standing in for the server."""
+    async def fake_download(client, url, file_path, md5):
+        os.makedirs(os.path.dirname(file_path))
+        write(file_path)
+        return True
+
+    monkeypatch.setattr(download, "download_file_async", fake_download)
+    return asyncio.run(sync_executor._do_download(None, action))
+
+
 def test_ui_download_splits_skin_and_script_on_disk(tmp_path, monkeypatch):
     eq = _eq_folder(tmp_path)
     _settings(tmp_path, monkeypatch, eq)
 
-    async def fake_download(client, url, file_path, md5):
-        os.makedirs(os.path.dirname(file_path))
+    def skin_zip(file_path):
         with zipfile.ZipFile(file_path, "w") as zf:
             for name in ("Graphite/EQUI.xml", "default/EQUI.xml", "macroquest/lua/graphite/init.lua"):
                 zf.writestr(name, name)
-        return True
 
-    monkeypatch.setattr(download, "download_file_async", fake_download)
-
-    assert asyncio.run(sync_executor._do_download(None, _action())) == (True, None)
+    assert _download(monkeypatch, _action(), skin_zip) == (True, None)
 
     assert os.listdir(eq / "uifiles") == ["Graphite"]
     assert os.listdir(_lua(tmp_path)) == ["graphite"]
+
+
+@pytest.mark.parametrize("entry, installed, left_in_uifiles", [
+    (_link_entry(), False, []),
+    (_entry(), True, ["skin.zip"]),  # a hosted file is kept as it is
+], ids=["link", "hosted"])
+def test_only_a_link_download_must_be_a_zip(tmp_path, monkeypatch, entry, installed, left_in_uifiles):
+    eq = _eq_folder(tmp_path)
+    _settings(tmp_path, monkeypatch, eq)
+
+    def error_page(file_path):
+        with open(file_path, "w") as page:
+            page.write("<html>Down for maintenance</html>")
+
+    ok, _ = _download(monkeypatch, _action(entry=entry), error_page)
+
+    assert ok is installed
+    assert os.listdir(eq / "uifiles") == left_in_uifiles
+
+
+LINKS = ("3367", "3368")  # two UIs that shakahr.com hosts; UI is one that RedGuides hosts
+
+
+def _execute(tmp_path, monkeypatch, failing=()):
+    """Runs the executor over the two links and the hosted UI, with the downloads and the wait faked.
+
+    Returns the result, the client each download got, and what the links did in order,
+    such as ["start", "end", "wait", "start", "end"].
+    """
+    _settings(tmp_path, monkeypatch, _eq_folder(tmp_path))
+    manifest = {"resources": {UI: _entry(), **{link: _link_entry(link) for link in LINKS}}}
+    info = SyncInfo(watched={UI, *LINKS})
+    desired = discover_desired_set(resource_ids=None, sync_info=info, manifest=manifest, settings_env="LIVE")
+    remote = fetch_remote_snapshot(desired_set=desired, manifest=manifest, sync_info=info)
+    plan = build_execution_plan(
+        desired_set=desired, remote_snapshot=remote, local_snapshot=LocalSnapshot(), settings_env="LIVE",
+    )
+    clients, link_steps = {}, []
+    real_sleep = asyncio.sleep
+
+    async def fake_download(*, client, resource_id, **_):
+        clients[resource_id] = client
+        if resource_id in LINKS:
+            link_steps.append("start")
+            await real_sleep(0)  # gives another link the chance to start before this one ends
+            link_steps.append("end")
+        return resource_id not in failing
+
+    async def fake_sleep(seconds):
+        link_steps.append("wait")
+
+    monkeypatch.setattr(download, "download_install_target_async", fake_download)
+    monkeypatch.setattr(asyncio, "sleep", fake_sleep)
+    result = asyncio.run(sync_executor.execute_plan(
+        headers={"XF-Api-Key": "secret"}, desired_set=desired, remote_snapshot=remote, execution_plan=plan,
+    ))
+    return result, clients, link_steps
+
+
+def test_links_download_without_credentials_one_at_a_time(tmp_path, monkeypatch):
+    result, clients, link_steps = _execute(tmp_path, monkeypatch)
+
+    assert "XF-Api-Key" in clients[UI].headers
+    for link in LINKS:
+        assert "XF-Api-Key" not in clients[link].headers
+        assert result.items[f"/{link}/"].outcome == "downloaded"
+    # one link ends before the next starts, and the only wait is between them
+    assert link_steps == ["start", "end", "wait", "start", "end"]
+
+
+def test_only_a_failed_link_is_blocked_instead_of_an_error(tmp_path, monkeypatch):
+    result, _, _ = _execute(tmp_path, monkeypatch, failing={LINKS[0], UI})
+
+    # blocked, unlike error, doesn't fail the sync
+    assert result.items[f"/{LINKS[0]}/"].outcome == "blocked"
+    assert result.items[KEY].outcome == "error"
 
 
 def test_rof2_keeps_a_ui_row_per_server(tmp_path, monkeypatch):
