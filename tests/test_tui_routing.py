@@ -333,7 +333,7 @@ def test_add_dialog_rejects_a_hostile_exe_name(monkeypatch, tmp_path):
     dismissed, errors = _confirm_custom(
         monkeypatch, tmp_path, url="https://myserver.example/patcher.zip", exe="..\\evil.exe")
     assert not dismissed
-    assert "bare" in errors[0]  # validate_patcher_exe's own message
+    assert "bare" in errors[0]  # validate_patcher_pair's own message
 
 
 # --- Shortcuts tab: the per-server patcher entry -----------------------------

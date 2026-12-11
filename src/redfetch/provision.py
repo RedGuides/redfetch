@@ -2,17 +2,16 @@
 # standard
 import asyncio
 import os
-import re
 import shutil
 import tempfile
 import time
 import zipfile
 import zlib
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from contextlib import contextmanager
 from dataclasses import dataclass
 from enum import Enum, auto
-from pathlib import Path
+from pathlib import Path, PureWindowsPath
 from zipfile import BadZipFile, ZipFile
 
 # third-party
@@ -23,23 +22,22 @@ from tenacity import retry, retry_if_exception_type, stop_after_attempt, wait_fi
 # local
 from redfetch import config
 from redfetch import detecteq
+from redfetch import download
 from redfetch import laa
 from redfetch import patcher
 from redfetch import servers
 from redfetch import utils
 
 
-# Work dirs need a name we recognize.
-TEMP_PREFIX = ".redfetch-provision-"
-_STALE_TEMP_AGE = 3600  # seconds
+TEMP_PREFIX = ".redfetch-provision-"  # a later run sweeps up leftovers with this prefix
 
 _COPY_CHUNK = 1024 * 1024
-_TICK_SECONDS = 0.1  # a depot copy is ~10k chunks; repainting every one would drown the TUI
+_TICK_SECONDS = 0.1  # report progress at most this often, not on every 1 MB chunk
 
-# Headroom on top of what the source actually holds.
+# Free space that must remain after the copy.
 FREE_SPACE_CUSHION = 1024 ** 3
 
-# The clean source is a client-level thing, not a per-server one
+# One clean source serves every emu server, so it's saved under EMU, not per server.
 SOURCE_ENV = "EMU"
 SOURCE_KEY = "CLEAN_SOURCE"
 
@@ -48,7 +46,7 @@ NO_SOURCE_MESSAGE = (
     "DVD or folder, is required for this feature."
 )
 
-# The finish chain below, disclosed before the user starts it.
+# Shown to the user before they start.
 STEPS_NOTE = (
     "Copies the source files into the new folder, downloads the server's "
     "patcher into it (if specified), then sets eqgame.exe to use 4GB of memory."
@@ -56,8 +54,6 @@ STEPS_NOTE = (
 
 # Reported once the folder has landed, so callers know cancelling is no longer possible.
 FINISHING_LABEL = "Finishing setup"
-
-EQGAME = "eqgame.exe"
 
 _DAMAGED_ISO = "{name} is damaged: it's shorter than it says it is."
 
@@ -67,8 +63,6 @@ _ZIP_METHODS = frozenset(
     for name in ("ZIP_STORED", "ZIP_DEFLATED", "ZIP_BZIP2", "ZIP_LZMA", "ZIP_ZSTANDARD")
     if hasattr(zipfile, name)
 )
-
-_SEPARATORS = re.compile(r"[/\\]")
 
 # fraction is None while a step can't be measured.
 ProgressCallback = Callable[[str, float | None], None]
@@ -92,7 +86,7 @@ class SourceKind(Enum):
 class SourcePlan:
     """What a scan of the source found, and what copying it would cost."""
     kind: SourceKind
-    root: tuple[str, ...] | Path  # path inside archive or the folder on disk that holds eqgame.exe
+    root: PureWindowsPath | Path  # the folder holding eqgame.exe: inside the zip or on disk
     total_bytes: int
     file_count: int
 
@@ -114,9 +108,10 @@ def clean_source() -> str:
 
 
 def set_clean_source(path: str | None) -> None:
-    """Remember a clean source, refusing one that's also serving a server."""
+    """Save the clean source, refusing a folder that overlaps a server's EverQuest folder."""
     value = str(path or "").strip()
     if value:
+        value = os.path.abspath(value)  # redfetch may run from another folder next time
         conflicts = clean_source_conflicts(value)
         if conflicts:
             raise ProvisionError(
@@ -127,13 +122,13 @@ def set_clean_source(path: str | None) -> None:
 
 
 def clean_source_conflicts(path: str) -> list[str]:
-    """Server folders that overlap *path*, described for a refusal message."""
+    """Describe each server folder that overlaps path, like "the EverQuest folder for Lazarus"."""
     conflicts = []
     for env in config.MULTI_SERVER_ENVS:
-        if utils.paths_overlap(path, str(config.settings.from_env(env).get("EQPATH") or "")):
+        if utils.paths_overlap(path, config.settings.from_env(env).get("EQPATH")):
             conflicts.append(f"the EverQuest folder in use on {config.ENVS[env]}")
         for slug, entry in servers.list_servers(env).items():
-            if utils.paths_overlap(path, str(entry.get("eqpath") or "")):
+            if utils.paths_overlap(path, entry.get("eqpath")):
                 conflicts.append(f"the EverQuest folder for {entry.get('label') or slug}")
         if utils.paths_overlap(path, servers.generic_eqpath(env)):
             conflicts.append(f"the EverQuest folder for {config.BARE_SERVER_LABEL}")
@@ -144,9 +139,8 @@ def clean_source_conflicts(path: str) -> list[str]:
 # reading the source
 #
 
-def classify_source(source: str) -> SourceKind:
-    """Decide by shape and extension, never by sniffing."""
-    path = str(source or "").strip()
+def classify_source(path: str) -> SourceKind:
+    """Tell whether the source is a folder, a .zip or an .iso, going by its extension."""
     if not path:
         raise ProvisionError(NO_SOURCE_MESSAGE)
     if os.path.isdir(path):
@@ -164,55 +158,48 @@ def classify_source(source: str) -> SourceKind:
     )
 
 
-def _member_parts(name: str) -> tuple[str, ...]:
-    """Split a zip member or a path on a disc, on either separator."""
-    return tuple(part for part in _SEPARATORS.split(name) if part and part != ".")
+def _member_path(name: str) -> PureWindowsPath:
+    """Read a zip or disc path as a Windows path, so "/RoF2\\EQGAME.EXE" and "RoF2/eqgame.exe" match."""
+    return PureWindowsPath(name.lstrip("/\\"))
 
 
-def _safe_parts(name: str) -> tuple[str, ...]:
-    """Member parts, refusing any that would write outside the destination."""
-    parts = _member_parts(name)
-    if any(part == ".." or ":" in part for part in parts):
+def _safe_relative(name: str, prefix: PureWindowsPath) -> PureWindowsPath:
+    """Strip the EQ folder from a path, so "RoF2/uifiles/a.xml" becomes "uifiles/a.xml", refusing ".." and drive letters."""
+    path = _member_path(name)
+    if any(part == ".." or ":" in part for part in path.parts):
         raise ProvisionError(
             f"This archive holds a file name that would write outside the new folder: {name}"
         )
-    return parts
+    return path.relative_to(prefix)
 
 
-def _fold(parts: tuple[str, ...]) -> tuple[str, ...]:
-    return tuple(part.lower() for part in parts)
+def _under(path: PureWindowsPath, prefix: PureWindowsPath) -> bool:
+    """True when the path sits inside the prefix folder, ignoring case."""
+    return path != prefix and path.is_relative_to(prefix)
 
 
-def _under(parts: tuple[str, ...], prefix: tuple[str, ...]) -> bool:
-    """True when a member sits inside the winning root, by Windows' naming rules."""
-    return len(parts) > len(prefix) and _fold(parts[:len(prefix)]) == _fold(prefix)
-
-
-def _require_one_root[Root](found: list[tuple[Root, str]], source) -> Root:
-    """Exactly one EverQuest folder."""
-    if not found:
+def _only_eq_folder(folders: Iterable[PureWindowsPath], source: Path, top_label: str) -> PureWindowsPath:
+    """Return the one folder in the source that holds eqgame.exe, like "RoF2/client"."""
+    roots = list(dict.fromkeys(folders))  # one per folder whatever its case, first spelling kept
+    if not roots:
         raise ProvisionError(
-            f"There's no {EQGAME} anywhere in {source}, so it isn't a RoF2 copy."
+            f"There's no {laa.EQGAME_EXE} anywhere in {source}, so it isn't a RoF2 copy."
         )
-    if len(found) > 1:
-        listed = "\n".join(f"  {label}" for _value, label in found)
+    if len(roots) > 1:
+        names = ["/".join(root.parts) or top_label for root in sorted(roots)]
+        listed = "\n".join(f"  {name}" for name in names)
         raise ProvisionError(
             f"{source} holds more than one EverQuest folder, so redfetch doesn't know "
             f"which one to copy:\n{listed}"
         )
-    return found[0][0]
+    return roots[0]
 
 
 def context_for(slug: str, env: str, *, eqpath: str, label: str = "",
                 patcher_url: str = "", patcher_exe: str = "") -> servers.ServerContext:
-    """A known server's own settings, or the ones the caller collected for a new custom one."""
+    """Return a known server's stored settings, or build them from the given values for a new one."""
     if slug in servers.list_servers(env):
         return servers.server_context(slug, env, eqpath=eqpath)
-    try:
-        # add_server checks this too, but only after the copy, and it raises ValueError.
-        servers.validate_server_slug(slug, must_be_new=True)
-    except ValueError as exc:
-        raise ProvisionError(str(exc)) from exc
     return servers.ServerContext(
         label=label or slug,
         eqpath=eqpath,
@@ -233,23 +220,18 @@ def scan_source(source: Path, kind: SourceKind) -> SourcePlan:
 def _scan_zip(source: Path) -> SourcePlan:
     try:
         with ZipFile(source) as archive:
-            members = [(_member_parts(info.filename), info) for info in archive.infolist()]
+            members = [(_member_path(info.filename), info) for info in archive.infolist()]
     except (BadZipFile, OSError) as exc:
         raise ProvisionError(f"Couldn't read {source.name}: {exc}") from exc
 
-    roots: dict[tuple[str, ...], tuple[str, ...]] = {}
-    for parts, info in members:
-        if info.is_dir() or not parts or parts[-1].lower() != EQGAME:
-            continue
-        roots.setdefault(_fold(parts[:-1]), parts[:-1])
-    found = [
-        (roots[key], "/".join(roots[key]) or "(the top level of the archive)")
-        for key in sorted(roots)
-    ]
-    prefix = _require_one_root(found, source)
+    eqgame_folders = (
+        path.parent for path, info in members
+        if not info.is_dir() and path.name.lower() == laa.EQGAME_EXE
+    )
+    prefix = _only_eq_folder(eqgame_folders, source, "(the top level of the archive)")
 
-    files = [info for parts, info in members if not info.is_dir() and _under(parts, prefix)]
-    for info in files:  # only what we'd copy
+    files = [info for path, info in members if not info.is_dir() and _under(path, prefix)]
+    for info in files:  # only the files we'd copy need to be readable
         if info.flag_bits & 0x1:
             raise ProvisionError(
                 f"{source.name} is password-protected, so redfetch can't copy from it."
@@ -263,7 +245,7 @@ def _scan_zip(source: Path) -> SourcePlan:
 
 
 def _iso_name(name: str) -> str:
-    """Strip the ISO9660 version suffix."""
+    """Strip the version a disc adds to file names, turning "EQGAME.EXE;1" into "EQGAME.EXE"."""
     stem = name.split(";", 1)[0]
     return stem.removesuffix(".") or stem
 
@@ -290,7 +272,7 @@ def _open_iso(source: Path):
 
 
 def _refuse_if_short(source: Path, image) -> None:
-    """Catch a truncated ISO."""
+    """Raise when the iso file is smaller than its own header says it should be."""
     declared = image.pvd.space_size * image.pvd.logical_block_size()
     if declared > source.stat().st_size:
         raise ProvisionError(_DAMAGED_ISO.format(name=source.name))
@@ -301,26 +283,20 @@ def _scan_iso(source: Path) -> SourcePlan:
         with _open_iso(source) as (image, facade):
             _refuse_if_short(source, image)
             walked = [(dirpath, filenames) for dirpath, _dirs, filenames in facade.walk("/")]
-            roots: dict[tuple[str, ...], tuple[str, ...]] = {}
-            for dirpath, filenames in walked:
-                if any(_iso_name(name).lower() == EQGAME for name in filenames):
-                    parts = _member_parts(dirpath)
-                    roots.setdefault(_fold(parts), parts)
-            found = [
-                (roots[key], "/".join(roots[key]) or "(the top level of the disc)")
-                for key in sorted(roots)
-            ]
-            prefix = _require_one_root(found, source)
+            eqgame_folders = (
+                _member_path(dirpath) for dirpath, filenames in walked
+                if any(_iso_name(name).lower() == laa.EQGAME_EXE for name in filenames)
+            )
+            prefix = _only_eq_folder(eqgame_folders, source, "(the top level of the disc)")
 
             total = 0
             count = 0
             for dirpath, filenames in walked:
-                base = _member_parts(dirpath)
+                if not _member_path(dirpath).is_relative_to(prefix):
+                    continue
                 for name in filenames:
-                    if not _under(base + (name,), prefix):
-                        continue
                     length = facade.get_record(_iso_path(dirpath, name)).get_data_length()
-                    if length < 0: 
+                    if length < 0:  # pycdlib's length for a file starting past the end of a cut-off iso
                         raise ProvisionError(_DAMAGED_ISO.format(name=source.name))
                     total += length
                     count += 1
@@ -332,11 +308,11 @@ def _scan_iso(source: Path) -> SourcePlan:
 
 
 def _scan_tree(source: Path) -> SourcePlan:
-    # Never hunt through subfolders if the user pointed at a folder
+    # Unlike a zip or disc, a folder isn't searched: eqgame.exe must be right in it.
     if not detecteq.is_valid_eq_dir(str(source)):
         raise ProvisionError(
-            f"There's no {EQGAME} in {source}, so it isn't a RoF2 copy. "
-            f"Point redfetch at the folder that holds {EQGAME} itself."
+            f"There's no {laa.EQGAME_EXE} in {source}, so it isn't a RoF2 copy. "
+            f"Point redfetch at the folder that holds {laa.EQGAME_EXE} itself."
         )
     total = 0
     count = 0
@@ -355,7 +331,7 @@ def _scan_tree(source: Path) -> SourcePlan:
 #
 
 def validate_destination(destination: Path, source: Path) -> None:
-    """Absent or empty only, and never tangled up with the clean source."""
+    """Refuse a destination that already has files in it or overlaps the clean source."""
     if utils.paths_overlap(str(source), str(destination)):
         raise ProvisionError(
             "The new folder can't be inside your clean RoF2 copy, or the other way "
@@ -379,8 +355,7 @@ def validate_destination(destination: Path, source: Path) -> None:
 def check_free_space(plan: SourcePlan, destination: Path) -> None:
     """Refuse before copying when the volume can't hold the result."""
     needed = plan.total_bytes + FREE_SPACE_CUSHION
-    # materialize creates the parent chain later; free space is a property of the
-    # volume, so ask the nearest folder that's actually there.
+    # The destination may not exist yet, so ask the nearest folder that does.
     parent = _nearest_existing(destination.parent)
     try:
         free = shutil.disk_usage(parent).free
@@ -407,10 +382,7 @@ def _nearest_existing(path: Path) -> Path:
 def materialize(source: Path, plan: SourcePlan, destination: Path, *,
                 progress: ProgressCallback | None = None,
                 cancelled: Callable[[], bool] | None = None) -> None:
-    """Copy the source's EverQuest folder into place, all or nothing.
-
-    Cleanup must stay in this thread.
-    """
+    """Copy the source's EverQuest folder to the destination, leaving nothing behind if it fails."""
     tick = _ticker(plan.total_bytes, progress)
     is_cancelled = cancelled or (lambda: False)
 
@@ -418,7 +390,7 @@ def materialize(source: Path, plan: SourcePlan, destination: Path, *,
         destination.parent.mkdir(parents=True, exist_ok=True)
     except OSError as exc:
         raise ProvisionError(f"Couldn't create {destination.parent}: {exc}") from exc
-    utils.sweep_stale_dirs(str(destination.parent), TEMP_PREFIX, _STALE_TEMP_AGE)
+    download.sweep_stale_dirs(destination.parent, TEMP_PREFIX)
     try:
         work_dir = Path(tempfile.mkdtemp(dir=destination.parent, prefix=TEMP_PREFIX))
     except OSError as exc:
@@ -437,7 +409,7 @@ def materialize(source: Path, plan: SourcePlan, destination: Path, *,
 
 
 def _ticker(total: int, progress: ProgressCallback | None):
-    """Byte-counting progress, shared by both copy routes."""
+    """Make the function each copy calls to count its bytes and report progress."""
     done = 0
     last = 0.0
 
@@ -473,10 +445,9 @@ def _copy_from_zip(source: Path, plan: SourcePlan, work_dir: Path, tick, is_canc
     try:
         with ZipFile(source) as archive:
             for info in archive.infolist():
-                parts = _member_parts(info.filename)
-                if not _under(parts, prefix):
-                    continue  # a self-packaged source can hold anything alongside the game
-                relative = _safe_parts(info.filename)[len(prefix):]
+                if not _under(_member_path(info.filename), prefix):
+                    continue  # a homemade zip can hold other things next to the game
+                relative = _safe_relative(info.filename, prefix).parts
                 target = work_dir.joinpath(*relative)
                 if info.is_dir():
                     target.mkdir(parents=True, exist_ok=True)
@@ -495,15 +466,13 @@ def _copy_from_iso(source: Path, plan: SourcePlan, work_dir: Path, tick, is_canc
     try:
         with _open_iso(source) as (_image, facade):
             for dirpath, _dirs, filenames in facade.walk("/"):
-                base = _member_parts(dirpath)
-                if not (_fold(base) == _fold(prefix) or _under(base, prefix)):
-                    continue  # a self-packaged disc can hold anything alongside the game
-                # Every directory is walked
-                target_dir = work_dir.joinpath(*_safe_parts(dirpath)[len(prefix):])
+                if not _member_path(dirpath).is_relative_to(prefix):
+                    continue  # a homemade disc can hold other things next to the game
+                target_dir = work_dir.joinpath(*_safe_relative(dirpath, prefix).parts)
                 target_dir.mkdir(parents=True, exist_ok=True)
                 for name in sorted(filenames):
                     full = _iso_path(dirpath, name)
-                    leaf = _iso_name(_safe_parts(full)[-1])
+                    leaf = _iso_name(_safe_relative(full, prefix).name)
                     length = facade.get_record(full).get_data_length()
                     with facade.open_file_from_iso(full) as reader, \
                             open(target_dir / leaf, "wb") as writer:
@@ -511,7 +480,7 @@ def _copy_from_iso(source: Path, plan: SourcePlan, work_dir: Path, tick, is_canc
                     if copied != length:
                         raise ProvisionError(_DAMAGED_ISO.format(name=source.name))
     except ProvisionError:
-        raise # including user-cancelled
+        raise  # cancelling included
     except Exception as exc:
         raise ProvisionError(f"Couldn't copy from {source.name}: {exc}") from exc
 
@@ -538,12 +507,12 @@ def _copy_from_tree(plan: SourcePlan, work_dir: Path, tick, is_cancelled) -> Non
     reraise=True,
 )
 def _rename_with_retry(work_dir: Path, destination: Path) -> None:
-    # Windows refuses a directory rename sometimes, so retry a few times before giving up.
+    # Windows sometimes refuses a folder rename for a moment.
     os.rename(work_dir, destination)
 
 
 def _swap_into_place(work_dir: Path, destination: Path) -> None:
-    """The one moment the destination exists: an empty folder gives way to a rename."""
+    """Rename the finished work folder to the destination, replacing an empty folder if one is there."""
     try:
         if destination.exists():
             os.rmdir(destination)
@@ -560,19 +529,17 @@ async def provision(slug: str, *, env: str, source: str, destination: str,
                     label: str = "", patcher_url: str = "", patcher_exe: str = "",
                     progress: ProgressCallback | None = None,
                     cancelled: Callable[[], bool] | None = None) -> ProvisionResult:
-    """Materialize a server's folder from a clean source, set it up, and register it.
+    """Build a new server's EverQuest folder from the clean RoF2 source, then add the server.
 
-    Failure before the folder lands leaves nothing. Failure after the folder lands
-    are just warnings, since user can always run each step via the TUI or CLI.
+    A failure before the folder is in place leaves nothing behind. After that, patcher and
+    4GB failures come back as notices, since the user can redo both from the TUI.
     """
-    raw_source = str(source or "").strip()
-    raw_dest = str(destination or "").strip()
-    dest_path = Path(raw_dest)
-    if not raw_dest or str(dest_path) == ".":  # "." would provision over the working directory
+    dest_path = Path(destination)
+    if str(dest_path) == ".":  # Path("") is "." too: both mean the current folder
         raise ProvisionError("The new EverQuest folder needs a destination.")
 
-    kind = classify_source(raw_source)  # refuses an empty source before any path is walked
-    source_path = Path(raw_source)
+    kind = classify_source(source)
+    source_path = Path(source)
     ctx = context_for(
         slug, env, eqpath=str(dest_path), label=label, patcher_url=patcher_url,
         patcher_exe=patcher_exe,
@@ -580,15 +547,12 @@ async def provision(slug: str, *, env: str, source: str, destination: str,
     validate_destination(dest_path, source_path)
 
     _report(progress, f"Reading {source_path.name or source_path}")
-    # Off the event loop: a DVD-drive source stats thousands of files, slowly.
     plan = await asyncio.to_thread(scan_source, source_path, kind)
     check_free_space(plan, dest_path)
 
     await asyncio.to_thread(
         materialize, source_path, plan, dest_path, progress=progress, cancelled=cancelled
     )
-    # The folder has landed: from here every failure is a warning, and there's
-    # nothing left to cancel.
     _report(progress, FINISHING_LABEL)
 
     notices: list[str] = []
@@ -599,7 +563,7 @@ async def provision(slug: str, *, env: str, source: str, destination: str,
         except patcher.PatcherError as exc:
             notices.append(f"Couldn't install the {ctx.label} patcher: {exc}")
 
-    # After the patcher, not before, since it may contain its own eqgame.exe 
+    # After the patcher, which may bring its own eqgame.exe.
     _report(progress, "Turning on the 4GB allowance")
     try:
         await asyncio.to_thread(laa.enable, str(dest_path))
@@ -612,11 +576,6 @@ async def provision(slug: str, *, env: str, source: str, destination: str,
             f"Get it from Microsoft: {utils.DX9_INSTALLER_URL}"
         )
 
-    if not detecteq.is_valid_eq_dir(str(dest_path)):
-        # Should be impossible, but you never know.
-        raise ProvisionError(
-            f"{dest_path} has no {EQGAME} after copying, so it wasn't added as a server."
-        )
     servers.add_server(
         slug, env=env, eqpath=str(dest_path), label=label, patcher_url=patcher_url,
         patcher_exe=patcher_exe,
@@ -630,6 +589,6 @@ def _report(progress: ProgressCallback | None, label: str) -> None:
 
 
 def default_destination(slug: str) -> str:
-    """Where a provision lands unless the user says otherwise."""
+    """The folder a new server gets unless the user picks one, like "<download folder>\\EverQuest_<slug>"."""
     download_folder = str(config.settings.from_env(SOURCE_ENV).get("DOWNLOAD_FOLDER") or "")
     return os.path.normpath(os.path.join(download_folder, f"EverQuest_{slug}"))

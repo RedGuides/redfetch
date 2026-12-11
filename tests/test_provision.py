@@ -6,7 +6,7 @@ import os
 import stat
 import zipfile
 from collections import namedtuple
-from pathlib import Path
+from pathlib import Path, PureWindowsPath
 
 import pycdlib
 import pytest
@@ -14,7 +14,7 @@ import typer
 from rich.filesize import decimal
 
 from conftest import _install_settings
-from redfetch import config, detecteq, laa, main, patcher, provision, servers, utils
+from redfetch import config, laa, main, patcher, provision, servers, utils
 
 
 shutil_usage = namedtuple("usage", "total used free")
@@ -176,21 +176,21 @@ def test_no_source_asks_for_one_without_saying_where(tmp_path):
 
 def test_zip_discovery_finds_the_nested_root(tmp_path):
     plan = _plan(_zip(tmp_path))
-    assert plan.root == ("clientfolder",)
+    assert plan.root == PureWindowsPath("clientfolder")
     assert plan.file_count == len(FIXTURE)
     assert plan.total_bytes == sum(len(data) for data in FIXTURE.values())
 
 
 def test_zip_discovery_handles_a_root_level_eqgame(tmp_path):
     plan = _plan(_zip(tmp_path, {"eqgame.exe": EQGAME, "eqclient.ini": b"x"}))
-    assert plan.root == ()
+    assert plan.root == PureWindowsPath()
     assert plan.file_count == 2
 
 
 def test_zip_discovery_ignores_members_outside_the_root(tmp_path):
     source = _zip(tmp_path, {**FIXTURE, "readme.txt": b"packaged by me", "notes/todo.md": b"x"})
     plan = _plan(source)
-    assert plan.root == ("clientfolder",)
+    assert plan.root == PureWindowsPath("clientfolder")
     assert plan.file_count == len(FIXTURE)  # the strays aren't copied, so they aren't measured
 
 
@@ -213,6 +213,20 @@ def test_discovery_refuses_two_roots_and_lists_them(tmp_path, make):
     assert sorted(line.strip() for line in listed) == ["a", "b"]
 
 
+@pytest.mark.parametrize(
+    "make, top",
+    [(_zip, "(the top level of the archive)"), (_iso, "(the top level of the disc)")],
+    ids=["zip", "iso"],
+)
+def test_two_roots_name_the_top_level_when_eqgame_sits_there(tmp_path, make, top):
+    """A root-level eqgame.exe has no folder name to list, so the refusal names the top level."""
+    source = make(tmp_path, {"eqgame.exe": EQGAME, "backup/eqgame.exe": EQGAME})
+    with pytest.raises(provision.ProvisionError) as caught:
+        _plan(source)
+    listed = str(caught.value).splitlines()[-2:]
+    assert [line.strip() for line in listed] == [top, "backup"]
+
+
 def test_zip_discovery_reads_backslash_members(tmp_path):
     """ZipFile doesn't normalize separators on read; discovery and the copy must agree."""
     source = _zip(tmp_path, {
@@ -220,7 +234,7 @@ def test_zip_discovery_reads_backslash_members(tmp_path):
         "clientfolder\\uifiles\\window.xml": b"<XML/>",
     })
     plan = _plan(source)
-    assert plan.root == ("clientfolder",)
+    assert plan.root == PureWindowsPath("clientfolder")
     assert plan.file_count == 2
 
 
@@ -263,7 +277,7 @@ def test_tree_discovery_never_searches_subfolders(tmp_path):
 
 def test_iso_discovery_finds_the_nested_root(tmp_path):
     plan = _plan(_iso(tmp_path))
-    assert plan.root == ("clientfolder",)
+    assert plan.root == PureWindowsPath("clientfolder")
     assert plan.file_count == len(FIXTURE)
     assert plan.total_bytes == sum(len(data) for data in FIXTURE.values())
 
@@ -272,7 +286,7 @@ def test_iso_discovery_ignores_files_outside_the_root(tmp_path):
     """The real depot disc carries the tool it was downloaded with, beside the game."""
     source = _iso(tmp_path, {**FIXTURE, "downloader/readme.txt": b"packaged by me"})
     plan = _plan(source)
-    assert plan.root == ("clientfolder",)
+    assert plan.root == PureWindowsPath("clientfolder")
     assert plan.file_count == len(FIXTURE)
 
 
@@ -346,6 +360,14 @@ def test_the_clean_source_lands_in_emu_whatever_env_is_active(tmp_path, monkeypa
     source = str(tmp_path / "rof2.zip")
     provision.set_clean_source(source)
     assert provision.clean_source() == source
+
+
+def test_a_relative_clean_source_is_saved_as_absolute(tmp_path, monkeypatch):
+    """A relative path would go missing once redfetch runs from another folder."""
+    _install_settings(tmp_path, monkeypatch)
+    monkeypatch.chdir(tmp_path)
+    provision.set_clean_source("rof2.zip")
+    assert Path(provision.clean_source()) == tmp_path / "rof2.zip"
 
 
 # --- free space --------------------------------------------------------------
@@ -688,8 +710,6 @@ def test_a_custom_server_provisions_from_the_values_the_caller_collected(tmp_pat
     """The dialog's custom mode has no bundle entry to read a patcher from."""
     calls = []
     monkeypatch.setattr(servers, "list_servers", lambda env: {})
-    monkeypatch.setattr(servers, "validate_server_slug",
-                        lambda slug, must_be_new=False: slug)
     monkeypatch.setattr(laa, "enable", lambda path: None)
     monkeypatch.setattr(utils, "dx9_missing", lambda: False)
     monkeypatch.setattr(servers, "add_server", lambda slug, **kw: calls.append(("add", kw)))
@@ -710,22 +730,6 @@ def test_a_custom_server_provisions_from_the_values_the_caller_collected(tmp_pat
     added = dict(calls[-1][1])
     assert added["label"] == "The Grind"
     assert added["patcher_exe"] == "GrindPatcher.exe"
-
-
-def test_a_taken_custom_slug_is_refused_before_anything_is_copied(tmp_path, monkeypatch):
-    """add_server would only catch it after the copy, and as a ValueError."""
-    monkeypatch.setattr(servers, "list_servers", lambda env: {})
-
-    def taken(slug, must_be_new=False):
-        raise ValueError(f"Server name '{slug}' is already in use on Live.")
-
-    monkeypatch.setattr(servers, "validate_server_slug", taken)
-    with pytest.raises(provision.ProvisionError, match="already in use"):
-        asyncio.run(provision.provision(
-            "thegrind", env="EMU", source=str(_zip(tmp_path)),
-            destination=str(tmp_path / "new"),
-        ))
-    assert not (tmp_path / "new").exists()
 
 
 def test_a_patcher_failure_degrades_to_a_notice(tmp_path, chain, monkeypatch):
@@ -763,6 +767,13 @@ def test_provision_refuses_an_empty_source_without_reading_the_cwd(tmp_path, cha
     assert chain == []
 
 
+def test_provision_refuses_the_working_directory_as_a_destination(tmp_path, chain):
+    """`--destination .` would set the server up over wherever redfetch was started."""
+    with pytest.raises(provision.ProvisionError, match="needs a destination"):
+        _provision(tmp_path, destination=".")
+    assert chain == []
+
+
 def test_a_failed_copy_registers_nothing(tmp_path, chain, monkeypatch):
     def explode(*args, **kwargs):
         raise provision.ProvisionError("the copy died")
@@ -780,13 +791,6 @@ def test_a_server_with_no_patcher_skips_that_step(tmp_path, chain, monkeypatch):
     )
     _provision(tmp_path)
     assert [step for step, _ in chain] == ["laa", "add"]  # nothing to install
-
-
-def test_a_folder_without_eqgame_is_never_registered(tmp_path, chain, monkeypatch):
-    monkeypatch.setattr(detecteq, "is_valid_eq_dir", lambda path: False)
-    with pytest.raises(provision.ProvisionError, match="wasn't added as a server"):
-        _provision(tmp_path)
-    assert "add" not in [step for step, _ in chain]
 
 
 # --- servers.server_context --------------------------------------------------

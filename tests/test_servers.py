@@ -1,6 +1,7 @@
 """Tests for emulator servers and switching."""
 import os
 import tomllib
+from pathlib import Path
 
 import pytest
 from dynaconf import Dynaconf
@@ -79,7 +80,7 @@ def test_bundled_known_entries_are_wellformed(tmp_path, monkeypatch):
                 exe = entry.get("patcher_exe")
                 assert exe, f"'{slug}' patcher_url without patcher_exe"
                 # the same gate custom servers face at runtime
-                assert patcher.validate_patcher_exe(exe) == exe, f"'{slug}' patcher_exe must be bare"
+                assert servers.is_bare_file_name(exe), f"'{slug}' patcher_exe must be bare"
 
 
 def test_list_servers_returns_local_entries_as_plain_dicts(tmp_path, monkeypatch):
@@ -344,6 +345,40 @@ def test_must_be_new_rejects_slug_used_by_any_client(tmp_path, monkeypatch):
     with pytest.raises(ValueError, match="already in use"):
         servers.validate_server_slug("taken", must_be_new=True)
     assert servers.validate_server_slug("nottaken", must_be_new=True) == "nottaken"
+
+
+# --- patcher file name rules -----------------------------------------------------
+
+@pytest.mark.parametrize("name", ["LazarusPatcherCLI.exe", "patcher.exe", "EQAscendant.exe", "a"])
+def test_bare_filenames_pass(name):
+    assert servers.is_bare_file_name(name) is True
+
+
+@pytest.mark.parametrize(
+    "name",
+    [
+        "",
+        "sub/patcher.exe",
+        "sub\\patcher.exe",
+        "/patcher.exe",
+        "..",
+        ".",
+        "../patcher.exe",
+        "C:patcher.exe",         # drive-relative: resolves against the CWD on that drive
+        "C:\\Windows\\evil.exe",
+        "patcher.exe:stream",    # NTFS alternate data stream
+        "patcher.exe.",          # Windows drops the trailing dot
+        "patcher.exe ",
+        " patcher.exe",
+        "patch*er.exe",
+        "patcher\n.exe",
+        "CON",                   # reserved device names, extension or not
+        "con.exe",
+        "NUL.txt",
+    ],
+)
+def test_non_bare_filenames_rejected(name):
+    assert servers.is_bare_file_name(name) is False
 
 
 # --- server switching ---------------------------------------------------------
@@ -750,11 +785,7 @@ def test_add_known_leaves_label_to_bundle(tmp_path, monkeypatch):
 
 
 def test_add_custom_persists_the_patcher_pair(tmp_path, monkeypatch):
-    """The add dialog's URL + file name both land, so has_patcher can come true.
-
-    Guards the P2 gap where only patcher_url was ever written and a custom
-    server could never satisfy has_patcher (url AND exe).
-    """
+    """add_server saves both the link and the file name, so has_download is true for a custom server."""
     _install_settings(tmp_path, monkeypatch, local_toml=BARE_LOCAL)
 
     servers.add_server("myserver", env="EMU", eqpath="D:/EQ-Mine", label="My Server",
@@ -767,7 +798,7 @@ def test_add_custom_persists_the_patcher_pair(tmp_path, monkeypatch):
     assert snap["patcher_exe"] == "MyPatcher.exe"
     ctx = servers.active_server_context("EMU")
     assert (ctx.patcher_url, ctx.patcher_exe) == ("https://myserver.example/patcher.zip", "MyPatcher.exe")
-    assert patcher.has_patcher(ctx) is True
+    assert patcher.has_download(ctx) is True
 
 
 def test_add_never_writes_to_the_everquest_folder(tmp_path, monkeypatch):
@@ -784,6 +815,16 @@ def test_add_never_writes_to_the_everquest_folder(tmp_path, monkeypatch):
     servers.add_server("lazarus", env="EMU", eqpath=str(eq_dir))
 
     assert os.listdir(eq_dir) == ["eqgame.exe"]
+
+
+def test_add_saves_a_relative_folder_as_absolute(tmp_path, monkeypatch):
+    """A relative folder would point somewhere else once redfetch runs from another folder."""
+    _install_settings(tmp_path, monkeypatch, local_toml=BARE_LOCAL)
+    monkeypatch.chdir(tmp_path)
+
+    servers.add_server("lazarus", env="EMU", eqpath="EQ-Laz")
+
+    assert Path(_parsed(tmp_path)["EMU"]["SERVERS"]["lazarus"]["eqpath"]) == tmp_path / "EQ-Laz"
 
 
 def test_add_requires_folder(tmp_path, monkeypatch):

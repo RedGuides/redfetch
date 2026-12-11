@@ -4,9 +4,7 @@
 import os
 import re
 import shlex
-import shutil
 import sys
-import time
 from collections.abc import Callable
 from contextlib import suppress
 from dataclasses import dataclass
@@ -49,9 +47,9 @@ def is_safe_path(base_directory: str, target_path: str) -> bool:
     return Path(abs_target).is_relative_to(abs_base)
 
 
-def paths_overlap(first: str, second: str) -> bool:
+def paths_overlap(first: str | None, second: str | None) -> bool:
     """True when either path contains the other, even through symlinks."""
-    if not str(first or "").strip() or not str(second or "").strip():
+    if not first or not second:  # an unset folder overlaps nothing
         return False
     return is_safe_path(first, second) or is_safe_path(second, first)
 
@@ -63,24 +61,6 @@ def nearest_dir(path: str) -> Path:
             if candidate.is_dir():
                 return candidate
     return Path.home()
-
-
-def sweep_stale_dirs(parent: str, prefix: str, max_age: float) -> None:
-    """Clear work dirs left by a run that died before its own cleanup."""
-    cutoff = time.time() - max_age
-    try:
-        entries = list(Path(parent).iterdir())
-    except OSError:
-        return
-    for stale in entries:
-        if not stale.name.startswith(prefix):
-            continue
-        try:
-            if stale.stat().st_mtime >= cutoff:
-                continue
-        except OSError:
-            continue
-        shutil.rmtree(stale, ignore_errors=True)
 
 
 def get_current_vvmq_id(settings_env: str | None = None) -> str | None:
@@ -292,15 +272,10 @@ def get_patcher_dir() -> str | None:
 
 
 def get_patcher_exe() -> str:
-    """The active server's patcher file name, or "" when there is nothing to run."""
-    from redfetch import patcher, servers
-    context = servers.active_server_context(config.settings.ENV)
-    if not patcher.has_patcher(context):
-        return ""
-    try:
-        return patcher.validate_patcher_exe(context.patcher_exe)
-    except patcher.PatcherError:
-        return ""
+    """The active server's patcher file name, or "" when it has none or the name isn't a bare file name."""
+    from redfetch import servers
+    exe = servers.active_server_context(config.settings.ENV).patcher_exe
+    return exe if servers.is_bare_file_name(exe) else ""
 
 
 # Presets offered as "Also start post-update" toggles.

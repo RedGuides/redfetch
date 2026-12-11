@@ -1,7 +1,6 @@
 """eqgame.exe's 4GB flag: what the reader finds, what enable refuses, and the one rewrite."""
 import os
 import struct
-from types import SimpleNamespace
 
 import pefile
 import pytest
@@ -10,7 +9,7 @@ from redfetch import laa
 
 
 def _pe_bytes(*, laa_on=False):
-    """A minimal 32-bit PE that both the stdlib reader and pefile can parse."""
+    """A minimal 32-bit PE that pefile can parse."""
     chars = 0x0102 | (0x0020 if laa_on else 0)
     e_lfanew = 0x80
     dos = (b"MZ" + b"\x00" * 58 + struct.pack("<I", e_lfanew)).ljust(e_lfanew, b"\x00")
@@ -33,7 +32,7 @@ def _eq(tmp_path, body=None):
     """A folder whose eqgame.exe is a real (synthetic) PE, flag off by default."""
     folder = tmp_path / "EQ"
     folder.mkdir()
-    (folder / laa.FILENAME).write_bytes(_pe_bytes() if body is None else body)
+    (folder / laa.EQGAME_EXE).write_bytes(_pe_bytes() if body is None else body)
     return folder
 
 
@@ -42,7 +41,7 @@ def _eq(tmp_path, body=None):
 
 @pytest.mark.parametrize("laa_on", [False, True])
 def test_reader_reads_the_flag_both_ways(tmp_path, laa_on):
-    exe = tmp_path / laa.FILENAME
+    exe = tmp_path / laa.EQGAME_EXE
     exe.write_bytes(_pe_bytes(laa_on=laa_on))
     assert laa.read_flag(str(exe)) is laa_on
 
@@ -58,7 +57,7 @@ def test_reader_reads_the_flag_both_ways(tmp_path, laa_on):
     ],
 )
 def test_reader_refuses_a_file_that_isnt_a_program(tmp_path, body):
-    exe = tmp_path / laa.FILENAME
+    exe = tmp_path / laa.EQGAME_EXE
     exe.write_bytes(body)
     with pytest.raises(laa.LaaError, match="Windows program"):
         laa.read_flag(str(exe))
@@ -66,7 +65,7 @@ def test_reader_refuses_a_file_that_isnt_a_program(tmp_path, body):
 
 def test_reader_checks_mz_not_just_the_pe_signature(tmp_path):
     """A non-MZ file whose 0x3C points at a valid PE block must still refuse."""
-    exe = tmp_path / laa.FILENAME
+    exe = tmp_path / laa.EQGAME_EXE
     exe.write_bytes(b"XX" + _pe_bytes()[2:])
     with pytest.raises(laa.LaaError, match="Windows program"):
         laa.read_flag(str(exe))
@@ -74,13 +73,19 @@ def test_reader_checks_mz_not_just_the_pe_signature(tmp_path):
 
 def test_reader_reports_a_missing_file(tmp_path):
     with pytest.raises(laa.LaaError, match="Couldn't read"):
-        laa.read_flag(str(tmp_path / laa.FILENAME))
+        laa.read_flag(str(tmp_path / laa.EQGAME_EXE))
+
+
+def test_reader_reports_a_file_it_cant_open(tmp_path):
+    """A locked exe must come back as a LaaError, or the 4GB button's refresh crashes the TUI."""
+    with pytest.raises(laa.LaaError, match="Couldn't read"):
+        laa.read_flag(str(tmp_path))  # opening a folder is refused the way a locked file is
 
 
 def test_reader_survives_an_e_lfanew_past_the_end(tmp_path):
     body = bytearray(_pe_bytes())
     body[0x3C:0x40] = struct.pack("<I", 0x7FFFFFFF)
-    exe = tmp_path / laa.FILENAME
+    exe = tmp_path / laa.EQGAME_EXE
     exe.write_bytes(bytes(body))
     with pytest.raises(laa.LaaError, match="Windows program"):
         laa.read_flag(str(exe))
@@ -99,7 +104,7 @@ def test_status_blocks_on_a_folder_that_isnt_everquest(tmp_path):
     plain.mkdir()
     info = laa.status(str(plain))
     assert info.state is laa.LaaState.BLOCKED
-    assert laa.FILENAME in info.problem
+    assert laa.EQGAME_EXE in info.problem
     gone = tmp_path / "gone"
     assert laa.status(str(gone)).state is laa.LaaState.BLOCKED
 
@@ -124,29 +129,29 @@ def test_status_reads_the_flag(tmp_path, laa_on, state):
 
 def test_enable_sets_the_flag_and_keeps_the_original(tmp_path):
     folder = _eq(tmp_path)
-    original = (folder / laa.FILENAME).read_bytes()
+    original = (folder / laa.EQGAME_EXE).read_bytes()
     laa.enable(str(folder))
-    assert laa.read_flag(str(folder / laa.FILENAME)) is True
+    assert laa.read_flag(str(folder / laa.EQGAME_EXE)) is True
     assert (folder / laa.BACKUP_NAME).read_bytes() == original
-    pe = pefile.PE(data=(folder / laa.FILENAME).read_bytes())
+    pe = pefile.PE(data=(folder / laa.EQGAME_EXE).read_bytes())
     stored, regenerated = pe.OPTIONAL_HEADER.CheckSum, pe.generate_checksum()
     pe.close()
     assert stored == regenerated and stored != 0
-    assert sorted(p.name for p in folder.iterdir()) == [laa.FILENAME, laa.BACKUP_NAME]
+    assert sorted(p.name for p in folder.iterdir()) == [laa.EQGAME_EXE, laa.BACKUP_NAME]
 
 
 def test_enable_is_a_noop_when_the_flag_is_already_on(tmp_path):
     folder = _eq(tmp_path, body=_pe_bytes(laa_on=True))
-    baseline = (folder / laa.FILENAME).read_bytes()
+    baseline = (folder / laa.EQGAME_EXE).read_bytes()
     laa.enable(str(folder))
-    assert (folder / laa.FILENAME).read_bytes() == baseline
+    assert (folder / laa.EQGAME_EXE).read_bytes() == baseline
     assert not (folder / laa.BACKUP_NAME).exists()
 
 
 def test_enable_refreshes_a_stale_backup(tmp_path):
     """The backup is always the exe as it was before the last change."""
     folder = _eq(tmp_path)
-    original = (folder / laa.FILENAME).read_bytes()
+    original = (folder / laa.EQGAME_EXE).read_bytes()
     (folder / laa.BACKUP_NAME).write_bytes(b"an older backup")
     laa.enable(str(folder))
     assert (folder / laa.BACKUP_NAME).read_bytes() == original
@@ -172,79 +177,39 @@ def test_enable_refuses_without_a_real_everquest_folder(tmp_path):
 
 def test_enable_refuses_while_something_runs_from_the_folder(tmp_path, monkeypatch):
     folder = _eq(tmp_path)
-    baseline = (folder / laa.FILENAME).read_bytes()
+    baseline = (folder / laa.EQGAME_EXE).read_bytes()
     monkeypatch.setattr(
         laa.processes, "are_executables_running_in_folder",
-        lambda path: [(4242, str(folder / laa.FILENAME))],
+        lambda path: [(4242, str(folder / laa.EQGAME_EXE))],
     )
     with pytest.raises(laa.LaaError, match="close it first"):
         laa.enable(str(folder))
-    assert (folder / laa.FILENAME).read_bytes() == baseline
+    assert (folder / laa.EQGAME_EXE).read_bytes() == baseline
     assert not (folder / laa.BACKUP_NAME).exists()
 
 
 def test_enable_refuses_when_the_backup_fails(tmp_path, monkeypatch):
     """No backup, no write — the archival copy is part of the contract."""
     folder = _eq(tmp_path)
-    baseline = (folder / laa.FILENAME).read_bytes()
+    baseline = (folder / laa.EQGAME_EXE).read_bytes()
     monkeypatch.setattr(
         laa.shutil, "copy2",
         lambda *a, **k: (_ for _ in ()).throw(PermissionError(13, "denied")),
     )
     with pytest.raises(laa.LaaError, match="backup"):
         laa.enable(str(folder))
-    assert (folder / laa.FILENAME).read_bytes() == baseline
+    assert (folder / laa.EQGAME_EXE).read_bytes() == baseline
 
 
 def test_enable_cleans_up_when_the_swap_fails(tmp_path, monkeypatch):
     folder = _eq(tmp_path)
-    baseline = (folder / laa.FILENAME).read_bytes()
+    baseline = (folder / laa.EQGAME_EXE).read_bytes()
     monkeypatch.setattr(
         laa.os, "replace",
         lambda *a, **k: (_ for _ in ()).throw(PermissionError(13, "locked")),
     )
     with pytest.raises(laa.LaaError, match="Couldn't update"):
         laa.enable(str(folder))
-    assert (folder / laa.FILENAME).read_bytes() == baseline
+    assert (folder / laa.EQGAME_EXE).read_bytes() == baseline
     # The backup came first (fine to keep), and the temp file was swept.
-    assert sorted(p.name for p in folder.iterdir()) == [laa.FILENAME, laa.BACKUP_NAME]
-
-
-def test_enable_wraps_a_pefile_refusal(tmp_path, monkeypatch):
-    folder = _eq(tmp_path)
-    baseline = (folder / laa.FILENAME).read_bytes()
-    monkeypatch.setattr(
-        pefile, "PE",
-        lambda *a, **k: (_ for _ in ()).throw(pefile.PEFormatError("mangled")),
-    )
-    with pytest.raises(laa.LaaError, match="Windows recognizes"):
-        laa.enable(str(folder))
-    assert (folder / laa.FILENAME).read_bytes() == baseline
-    assert sorted(p.name for p in folder.iterdir()) == [laa.FILENAME, laa.BACKUP_NAME]
-
-
-def test_enable_notices_when_the_flag_doesnt_stick(tmp_path, monkeypatch):
-    """The final check is the stdlib reader, independent of whatever pefile wrote."""
-
-    class InertPE:
-        """Writes its input back unmodified, flag never set."""
-
-        def __init__(self, data=None, fast_load=False):
-            self._data = data
-            self.FILE_HEADER = SimpleNamespace(Characteristics=0)
-            self.OPTIONAL_HEADER = SimpleNamespace(CheckSum=0)
-
-        def generate_checksum(self):
-            return 0
-
-        def write(self, filename):
-            with open(filename, "wb") as f:
-                f.write(self._data)
-
-        def close(self):
-            pass
-
-    folder = _eq(tmp_path)
-    monkeypatch.setattr(pefile, "PE", InertPE)
-    with pytest.raises(laa.LaaError, match="didn't stick"):
-        laa.enable(str(folder))
+    assert sorted(p.name for p in folder.iterdir()) == [laa.EQGAME_EXE, laa.BACKUP_NAME]

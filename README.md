@@ -294,7 +294,7 @@ You can set these per-client, e.g. `[TEST.POST_UPDATE_LAUNCH]`, or global `[DEFA
 
 ## Contributing
 
-I'd love help, conceptually and technically. I'm not a developer and this is my first big python script. 
+I'd love help, conceptually and technically.
 
 > [!NOTE]
 > This project is built with LLM assistance. (derogatory)

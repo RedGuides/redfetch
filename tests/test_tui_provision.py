@@ -79,6 +79,20 @@ def test_provision_refuses_a_slug_another_terminal_already_configured(monkeypatc
     assert "already has an EverQuest folder" in log.notices[0][0]
 
 
+def test_provision_refuses_a_custom_name_another_client_already_uses(monkeypatch):
+    """The last check before the copy: add_server would only refuse the name after it."""
+    app, log = _provision_app(monkeypatch)
+    monkeypatch.setattr(tui.servers, "is_server_configured", lambda slug, env: False)
+    monkeypatch.setattr(tui.servers, "list_servers",
+                        lambda env: {"thegrind": {}} if env == "LIVE" else {})
+
+    assert tui.Redfetch.provision_server(app, {"slug": "thegrind"}) is False
+
+    assert app.provision_running is False
+    assert log.posted == []
+    assert "already in use" in log.notices[0][0]
+
+
 def test_provision_latches_and_dispatches(monkeypatch):
     app, log = _provision_app(monkeypatch)
     monkeypatch.setattr(tui.servers, "is_server_configured", lambda slug, env: False)

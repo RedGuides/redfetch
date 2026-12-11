@@ -1,6 +1,7 @@
 """Download a server's own patcher program."""
 # standard
 import asyncio
+import glob
 import os
 import shutil
 import tempfile
@@ -11,27 +12,19 @@ from zipfile import BadZipFile, ZipFile
 
 # third-party
 import httpx
-from pathvalidate import ValidationError, validate_filename
 
 # local
 from redfetch import download
 from redfetch import net
-from redfetch import utils
-from redfetch.servers import ServerContext
+from redfetch.servers import ServerContext, is_bare_file_name
 
 
 # Work dirs live in the EQ folder, so they need a name we can recognize as ours.
 TEMP_PREFIX = ".redfetch-patcher-"
-_STALE_TEMP_AGE = 3600  # seconds
 
 
 class PatcherError(Exception):
     """A bootstrap failure whose message is written for the user."""
-
-
-def has_patcher(ctx: ServerContext) -> bool:
-    """True when this server has a patcher to run."""
-    return bool(ctx.patcher_exe)
 
 
 def has_download(ctx: ServerContext) -> bool:
@@ -39,34 +32,15 @@ def has_download(ctx: ServerContext) -> bool:
     return bool(ctx.patcher_url and ctx.patcher_exe)
 
 
-def validate_patcher_exe(name: str) -> str:
-    """Accept a bare filename only.
-
-    Bundled entries are smoke-gated by the test suite; this is the runtime gate
-    for custom servers, whose exe names are user-authored.
-    """
-    exe = str(name or "")
-    if not exe:
-        raise PatcherError("This server has no patcher file name configured.")
-    try:
-        # Windows rules regardless of host: the EQ folder is a Windows install.
-        # Covers separators, drive prefixes, ADS colons, control chars, trailing
-        # dots/spaces (Windows silently drops them), and CON/NUL-style names.
-        validate_filename(exe, platform="windows")
-    except ValidationError as exc:
-        raise PatcherError(
-            f"Invalid patcher file name {exe!r}: it must be a bare Windows file name."
-        ) from exc
-    if exe in (".", ".."):  # pathvalidate lets the dot dirs through
-        raise PatcherError(f"Invalid patcher file name {exe!r}: it must be a bare file name.")
-    return exe
-
-
 def patcher_path(ctx: ServerContext) -> Path:
     """Where this server's patcher lives once installed."""
-    if not str(ctx.eqpath).strip():
+    if not ctx.eqpath.strip():
         raise PatcherError(f"{ctx.label} has no EverQuest folder set.")
-    return Path(ctx.eqpath) / validate_patcher_exe(ctx.patcher_exe)
+    if not is_bare_file_name(ctx.patcher_exe):  # a hand-edited settings file can hold anything
+        raise PatcherError(
+            f"The {ctx.label} patcher file name {ctx.patcher_exe!r} isn't a bare file name."
+        )
+    return Path(ctx.eqpath) / ctx.patcher_exe
 
 
 def is_installed(ctx: ServerContext) -> bool:
@@ -82,8 +56,6 @@ async def install(ctx: ServerContext) -> Path:
 
     Every failure raises PatcherError carrying a message meant for the user.
     """
-    if not has_download(ctx):
-        raise PatcherError(f"{ctx.label} doesn't have a patcher to download.")
     target = patcher_path(ctx)
     if target.is_file():
         return target
@@ -92,17 +64,13 @@ async def install(ctx: ServerContext) -> Path:
         raise PatcherError(f"The {ctx.label} EverQuest folder isn't there: {ctx.eqpath}")
 
     if not _is_zip_url(ctx.patcher_url):
-        # download_file_async stages to a temp file and swaps last, so a partial
-        # download can't latch as installed either.
+        # Downloads land in a temp file first, so a partial one never counts as installed.
         await _fetch(ctx, target)
-        if not target.is_file():
-            raise PatcherError(f"The {ctx.label} patcher didn't download.")
         return target
 
-    utils.sweep_stale_dirs(eqpath, TEMP_PREFIX, _STALE_TEMP_AGE)
+    download.sweep_stale_dirs(eqpath, TEMP_PREFIX)
     try:
-        # Inside the EQ folder on purpose: %TEMP% is often another volume, and
-        # the final move has to be a same-volume rename.
+        # In the EQ folder so the final move is a rename on the same drive.
         work_dir = Path(tempfile.mkdtemp(dir=eqpath, prefix=TEMP_PREFIX))
     except OSError as exc:
         raise PatcherError(f"Couldn't write to the {ctx.label} EverQuest folder: {exc}") from exc
@@ -113,21 +81,25 @@ async def install(ctx: ServerContext) -> Path:
     except BaseException:
         shutil.rmtree(work_dir, ignore_errors=True)
         raise
-    # The work dir belongs to the thread from here on. Cancelling this await
-    # doesn't stop the thread, so cleaning up out here would race a live move.
+    # The thread removes work_dir itself, because cancelling this await doesn't stop it.
     await asyncio.to_thread(_unpack_and_clean, ctx, archive, work_dir, target)
     return target
 
 
 def _unpack_and_clean(ctx: ServerContext, archive: Path, work_dir: Path, target: Path) -> None:
+    """Unzip the download, move its files into the EQ folder, then delete the work folder."""
     try:
-        _unpack_into_place(ctx, archive, work_dir, target)
+        payload = work_dir / "payload"
+        _extract_patcher_zip(archive, payload)
+        root = _payload_root(ctx, payload, target.name)
+        _move_payload_into_place(root, target.parent, target.name)
     finally:
         shutil.rmtree(work_dir, ignore_errors=True)
 
 
 def _is_zip_url(url: str) -> bool:
-    """Decided by the entry data, never is_zipfile() — SFX installers are zipfiles too."""
+    """True when the link's path ends in .zip, like "https://host/patcher.zip?v=3"."""
+    # Not is_zipfile(): self-extracting installers pass it too.
     return urlsplit(url).path.lower().endswith(".zip")
 
 
@@ -148,13 +120,10 @@ async def _fetch(ctx: ServerContext, dest: Path) -> None:
 
 def _http_status_message(ctx: ServerContext, exc: httpx.HTTPStatusError) -> str:
     status = exc.response.status_code
-    if status != 403:
+    # Emu sites behind Cloudflare sometimes block a user's IP. A 403 from any other
+    # host, like GitHub, is a plain error.
+    if status != 403 or exc.response.headers.get("server") != "cloudflare":
         return f"The {ctx.label} website returned an error ({status})."
-    # Cloudflare bot mitigation gates on IP reputation: VPN and datacenter IPs
-    # get walled while most residential users never see it. Their wall, not our bug.
-    mitigated = exc.response.headers.get("cf-mitigated")
-    if mitigated:
-        print(f"{ctx.patcher_url} returned 403 (cf-mitigated: {mitigated})")
     message = (
         f"The {ctx.label} website is blocking your connection "
         "(their bot protection flags some IPs — VPNs especially)."
@@ -164,20 +133,12 @@ def _http_status_message(ctx: ServerContext, exc: httpx.HTTPStatusError) -> str:
     return message
 
 
-def _unpack_into_place(ctx: ServerContext, archive: Path, work_dir: Path, target: Path) -> None:
-    """Extract, check we got what was promised, then move it in."""
-    payload = work_dir / "payload"
-    _extract_patcher_zip(archive, payload)
-    exe_name = target.name
-    _move_payload_into_place(_payload_root(ctx, payload, exe_name), Path(ctx.eqpath), exe_name)
-
-
 def _payload_root(ctx: ServerContext, payload: Path, exe_name: str) -> Path:
-    """The folder whose contents get installed: the zip's root, or the folder
-    that wraps the promised exe."""
+    """Find the folder to install from: the zip's root, or the subfolder holding the exe."""
     if (payload / exe_name).is_file():
         return payload
-    found = next((p for p in payload.rglob(exe_name) if p.is_file()), None)
+    # Escaped: brackets are legal in a file name but are wildcards to rglob.
+    found = next((p for p in payload.rglob(glob.escape(exe_name)) if p.is_file()), None)
     if found is None:
         # Verified before anything moves, so a wrong archive installs nothing at all.
         raise PatcherError(
@@ -187,21 +148,15 @@ def _payload_root(ctx: ServerContext, payload: Path, exe_name: str) -> Path:
 
 
 def _extract_patcher_zip(zip_path: Path, dest: Path) -> None:
-    """Extract a patcher archive into *dest*, a folder we own and can throw away.
-
-    Deliberately not download.extract_and_discard_zip: that one stages swaps onto
-    a live install, has two failure shapes and eats the source zip. Hostile member
-    names (leading slashes, drives, "..") are neutralized by extractall itself,
-    which sanitizes them to land inside *dest*; the promised-exe check afterward
-    decides whether anything installs.
-    """
+    """Extract a patcher zip into *dest*, a scratch folder that gets deleted afterwards."""
+    # Not download.extract_and_discard_zip: that one swaps files onto a live install.
     dest.mkdir(parents=True, exist_ok=True)
     try:
         with ZipFile(zip_path) as archive:
             limit_error = download.check_zip_limits(archive.infolist())
             if limit_error:
                 raise PatcherError(f"This patcher download looks wrong: {limit_error}")
-            archive.extractall(dest)
+            archive.extractall(dest)  # keeps "..", drive and leading-slash names inside dest
     except (BadZipFile, zlib.error) as exc:  # bad CRC raises BadZipFile; a truncated deflate raises zlib.error
         raise PatcherError(f"The patcher download is corrupt: {exc}") from exc
     except OSError as exc:
@@ -210,8 +165,7 @@ def _extract_patcher_zip(zip_path: Path, dest: Path) -> None:
 
 def _move_payload_into_place(payload: Path, eqpath: Path, exe_name: str) -> None:
     """Move the extracted payload into the EQ folder, the patcher exe last."""
-    # Exe last: it's the completion marker, so a move that dies partway still
-    # reads as "not installed" and the next attempt starts clean.
+    # Exe last: if the move dies partway, the patcher still reads as not installed.
     entries = sorted(payload.iterdir(), key=lambda p: os.path.normcase(p.name) == os.path.normcase(exe_name))
     for source in entries:
         destination = eqpath / source.name

@@ -75,48 +75,15 @@ def _work_dirs(tmp_path):
 
 # --- exe name validation --------------------------------------------------------
 
-@pytest.mark.parametrize("name", ["LazarusPatcherCLI.exe", "patcher.exe", "EQAscendant.exe", "a"])
-def test_bare_filenames_pass(name):
-    assert patcher.validate_patcher_exe(name) == name
-
-
-@pytest.mark.parametrize(
-    "name",
-    [
-        "",
-        None,
-        "sub/patcher.exe",
-        "sub\\patcher.exe",
-        "/patcher.exe",
-        "..",
-        ".",
-        "../patcher.exe",
-        "C:patcher.exe",         # drive-relative: resolves against the CWD on that drive
-        "C:\\Windows\\evil.exe",
-        "patcher.exe:stream",    # NTFS alternate data stream
-        "patcher.exe.",          # Windows drops the trailing dot
-        "patcher.exe ",
-        " patcher.exe",
-        "patch*er.exe",
-        "patcher\n.exe",
-        "CON",                   # reserved device names, extension or not
-        "con.exe",
-        "NUL.txt",
-    ],
-)
-def test_non_bare_filenames_rejected(name):
-    with pytest.raises(patcher.PatcherError):
-        patcher.validate_patcher_exe(name)
+def test_a_stored_name_that_isnt_bare_is_refused_at_install(tmp_path, monkeypatch):
+    """A hand-edited settings file skips the add-server checks, so install checks again."""
+    requests = _serve(monkeypatch, lambda r: httpx.Response(200))
+    with pytest.raises(patcher.PatcherError, match="isn't a bare file name"):
+        _install(_ctx(tmp_path, exe="../evil.exe"))
+    assert requests == []
 
 
 # --- gates ---------------------------------------------------------------------
-
-def test_has_patcher_needs_only_the_exe(tmp_path):
-    """The name is what runs; a patcher from a friend has no link."""
-    assert patcher.has_patcher(_ctx(tmp_path)) is True
-    assert patcher.has_patcher(_ctx(tmp_path, url="")) is True
-    assert patcher.has_patcher(_ctx(tmp_path, exe="")) is False
-
 
 def test_has_download_needs_both_url_and_exe(tmp_path):
     assert patcher.has_download(_ctx(tmp_path)) is True
@@ -143,13 +110,6 @@ def test_install_short_circuits_when_already_installed(tmp_path, monkeypatch):
 
     assert _install(_ctx(tmp_path)) == tmp_path / EXE
     assert requests == []  # the exe on disk is the completion marker
-
-
-def test_install_without_a_patcher_configured(tmp_path, monkeypatch):
-    requests = _serve(monkeypatch, lambda r: httpx.Response(200))
-    with pytest.raises(patcher.PatcherError, match="doesn't have a patcher"):
-        _install(_ctx(tmp_path, url=""))
-    assert requests == []
 
 
 def test_install_rejects_a_missing_eq_folder(tmp_path, monkeypatch):
@@ -327,6 +287,19 @@ def test_zip_with_a_wrapper_folder_installs_its_contents(tmp_path, monkeypatch):
     assert _work_dirs(tmp_path) == []
 
 
+def test_a_wrapped_exe_with_brackets_in_its_name_is_found(tmp_path, monkeypatch):
+    """Brackets are legal in a Windows file name, so they must not be read as a glob pattern."""
+    exe = "Patcher[1].exe"
+    payload = _zip_bytes({f"wrapper/{exe}": b"MZ-patcher", "wrapper/logo.png": b"png"})
+    _serve(monkeypatch, lambda r: httpx.Response(200, content=payload))
+
+    installed = _install(_ctx(tmp_path, exe=exe))
+
+    assert installed == tmp_path / exe
+    assert (tmp_path / exe).read_bytes() == b"MZ-patcher"
+    assert (tmp_path / "logo.png").read_bytes() == b"png"
+
+
 def test_an_unwritable_eq_folder_is_reported(tmp_path, monkeypatch):
     """install() promises a PatcherError for every failure — mkdtemp included."""
     def refuse(*args, **kwargs):
@@ -458,7 +431,7 @@ def test_zip_route_is_chosen_from_the_url_path(url, expect_zip):
 def test_403_blames_the_server_and_links_its_guide(tmp_path, monkeypatch):
     requests = _serve(
         monkeypatch,
-        lambda r: httpx.Response(403, headers={"cf-mitigated": "challenge"}),
+        lambda r: httpx.Response(403, headers={"server": "cloudflare"}),
     )
 
     with pytest.raises(patcher.PatcherError) as excinfo:
@@ -473,7 +446,7 @@ def test_403_blames_the_server_and_links_its_guide(tmp_path, monkeypatch):
 
 def test_403_without_a_guide_still_reads_cleanly(tmp_path, monkeypatch):
     """Custom servers have no guide key."""
-    _serve(monkeypatch, lambda r: httpx.Response(403))
+    _serve(monkeypatch, lambda r: httpx.Response(403, headers={"server": "cloudflare"}))
 
     with pytest.raises(patcher.PatcherError) as excinfo:
         _install(_ctx(tmp_path, guide=""))
@@ -481,6 +454,18 @@ def test_403_without_a_guide_still_reads_cleanly(tmp_path, monkeypatch):
     message = str(excinfo.value)
     assert "blocking your connection" in message
     assert "setup guide" not in message
+
+
+def test_a_403_from_a_host_that_isnt_cloudflare_is_a_plain_error(tmp_path, monkeypatch):
+    """Two bundled patchers are GitHub releases; a 403 there says nothing about the user's IP."""
+    _serve(monkeypatch, lambda r: httpx.Response(403, headers={"server": "GitHub.com"}))
+
+    with pytest.raises(patcher.PatcherError) as excinfo:
+        _install(_ctx(tmp_path))
+
+    message = str(excinfo.value)
+    assert "returned an error (403)" in message
+    assert "blocking your connection" not in message
 
 
 def test_other_status_errors_name_the_code(tmp_path, monkeypatch):

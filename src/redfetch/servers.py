@@ -4,6 +4,9 @@ import os
 import re
 from dataclasses import dataclass
 
+# third-party
+from pathvalidate import is_valid_filename
+
 # local
 from redfetch import config
 from redfetch import store
@@ -93,18 +96,23 @@ def require_web_url(value: str, what: str) -> None:
         raise ValueError(f"The {what} must be a full web link, like https://...")
 
 
+def is_bare_file_name(name: str) -> bool:
+    """True for a plain file name like "ThePatcher.exe", False for a path like "sub/ThePatcher.exe"."""
+    # is_valid_filename also rejects drive letters, device names like CON, and trailing
+    # dots or spaces, but lets "." and ".." through.
+    return name not in (".", "..") and is_valid_filename(name)
+
+
 def validate_patcher_pair(patcher_url: str | None, patcher_exe: str | None) -> tuple[str, str]:
     """Validate a patcher entry: the exe name alone, or a link plus the name to save it as."""
     patcher_url = (patcher_url or "").strip()
     patcher_exe = (patcher_exe or "").strip()
     if patcher_url:
         require_web_url(patcher_url, "patcher link")
-    if patcher_exe:
-        from redfetch import patcher  # deferred: patcher imports from this module
-        try:
-            patcher_exe = patcher.validate_patcher_exe(patcher_exe)
-        except patcher.PatcherError as exc:
-            raise ValueError(str(exc)) from exc
+    if patcher_exe and not is_bare_file_name(patcher_exe):
+        raise ValueError(
+            f"Invalid patcher file name {patcher_exe!r}: it must be a bare Windows file name."
+        )
     if patcher_url and not patcher_exe:
         raise ValueError("Add the patcher's file name too, like ThePatcher.exe.")
     return patcher_url, patcher_exe
@@ -158,28 +166,30 @@ def active_server_context(env: str) -> ServerContext:
     slug = get_active_server(env) if is_multi_server(env) else None
     # A hand-edited ACTIVE_SERVER can name an entry that isn't there; no extras is the safe read.
     entry = (list_servers(env).get(slug) or {}) if slug else {}
-    return ServerContext(
-        label=str(entry.get("label") or slug or _implicit_server_label(env)),
+    return _entry_context(
+        entry,
+        label=entry.get("label") or slug or _implicit_server_label(env),
         eqpath=str(config.settings.from_env(env).get("EQPATH") or ""),
-        patcher_url=str(entry.get("patcher_url") or ""),
-        patcher_exe=str(entry.get("patcher_exe") or ""),
-        guide=str(entry.get("guide") or ""),
-        navmesh_manifest=str(entry.get("navmesh_manifest") or ""),
     )
 
 
 def server_context(slug: str, env: str, *, eqpath: str) -> ServerContext:
-    """A server's patcher, login, and label at an arbitrary folder. Before the folder exists."""
+    """A named server's label, patcher and guide, paired with a folder that may not exist yet."""
     entry = list_servers(env).get(slug)
     if entry is None:
         raise ValueError(f"Unknown server '{slug}' on {config.ENVS[env]}.")
+    return _entry_context(entry, label=entry.get("label") or slug, eqpath=eqpath)
+
+
+def _entry_context(entry: dict, *, label: str, eqpath: str) -> ServerContext:
+    """Build a ServerContext from a SERVERS entry, such as the one for "lazarus"."""
     return ServerContext(
-        label=str(entry.get("label") or slug),
-        eqpath=str(eqpath or ""),
-        patcher_url=str(entry.get("patcher_url") or ""),
-        patcher_exe=str(entry.get("patcher_exe") or ""),
-        guide=str(entry.get("guide") or ""),
-        navmesh_manifest=str(entry.get("navmesh_manifest") or ""),
+        label=label,
+        eqpath=eqpath,
+        patcher_url=entry.get("patcher_url", ""),
+        patcher_exe=entry.get("patcher_exe", ""),
+        guide=entry.get("guide", ""),
+        navmesh_manifest=entry.get("navmesh_manifest", ""),
     )
 
 
@@ -397,6 +407,7 @@ def add_server(slug: str, *, env: str, eqpath: str, label: str | None = None,
     eqpath = str(eqpath or "").strip()
     if not eqpath:
         raise ValueError(f"Server '{slug}' needs an EverQuest folder.")
+    eqpath = os.path.abspath(eqpath)  # redfetch may run from another folder next time
     # Every add path (CLI, TUI, provision) lands here, so the patcher and guide gates live here.
     patcher_url, patcher_exe = validate_patcher_pair(patcher_url, patcher_exe)
     guide = (guide or "").strip()

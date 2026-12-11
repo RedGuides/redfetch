@@ -2,7 +2,6 @@
 # standard
 import os
 import shutil
-import struct
 from contextlib import suppress
 from dataclasses import dataclass
 from enum import Enum, auto
@@ -16,12 +15,11 @@ from redfetch import detecteq
 from redfetch import processes
 
 
-FILENAME = "eqgame.exe"
+EQGAME_EXE = "eqgame.exe"
 BACKUP_NAME = "eqgame.exe.bak"
 
-# set the "Characteristics" member IMAGE_FILE_LARGE_ADDRESS_AWARE
 # https://learn.microsoft.com/en-us/windows/win32/api/winnt/ns-winnt-image_file_header
-_LAA_FLAG = 0x0020
+_LAA_FLAG = pefile.IMAGE_CHARACTERISTICS["IMAGE_FILE_LARGE_ADDRESS_AWARE"]
 
 
 class LaaError(Exception):
@@ -43,22 +41,18 @@ class LaaStatus:
 
 
 def read_flag(exe_path: str) -> bool:
-    """The Large Address Aware flag from the COFF header."""
+    """True when the exe has its Large Address Aware flag set."""
     try:
         with open(exe_path, "rb") as f:
-            head = f.read(0x40)
-            if len(head) < 0x40 or head[:2] != b"MZ":
-                raise LaaError(f"{FILENAME} doesn't look like a Windows program.")
-            e_lfanew = struct.unpack_from("<I", head, 0x3C)[0]
-            f.seek(e_lfanew)
-            # Characteristics is its last field.
-            coff = f.read(24)
-            if len(coff) < 24 or coff[:4] != b"PE\x00\x00":
-                raise LaaError(f"{FILENAME} doesn't look like a Windows program.")
-            characteristics = struct.unpack_from("<H", coff, 22)[0]
+            headers = f.read(4096)  # the flag sits in the first few hundred bytes
     except OSError as exc:
-        raise LaaError(f"Couldn't read {FILENAME}: {exc}") from exc
-    return bool(characteristics & _LAA_FLAG)
+        raise LaaError(f"Couldn't read {EQGAME_EXE}: {exc}") from exc
+    try:
+        # data=, not a path: a path needs close(), which runs gc.collect() on every button refresh.
+        pe = pefile.PE(data=headers, fast_load=True)
+    except pefile.PEFormatError as exc:
+        raise LaaError(f"{EQGAME_EXE} doesn't look like a Windows program.") from exc
+    return bool(pe.FILE_HEADER.Characteristics & _LAA_FLAG)
 
 
 def status(eqpath: str) -> LaaStatus:
@@ -67,10 +61,10 @@ def status(eqpath: str) -> LaaStatus:
         return LaaStatus(LaaState.HIDDEN)
     if not detecteq.is_valid_eq_dir(eqpath):
         return LaaStatus(
-            LaaState.BLOCKED, problem=f"No {FILENAME} in {eqpath}, so there's no flag to set."
+            LaaState.BLOCKED, problem=f"No {EQGAME_EXE} in {eqpath}, so there's no flag to set."
         )
     try:
-        flagged = read_flag(os.path.join(eqpath, FILENAME))
+        flagged = read_flag(os.path.join(eqpath, EQGAME_EXE))
     except LaaError as exc:
         return LaaStatus(LaaState.BLOCKED, problem=str(exc))
     return LaaStatus(LaaState.ON if flagged else LaaState.OFF)
@@ -91,11 +85,11 @@ def enable(eqpath: str) -> None:
         names = ", ".join(sorted({os.path.basename(path) for _, path in running}))
         raise LaaError(f"{names} is running from that folder — close it first, then try again.")
 
-    exe_path = os.path.join(eqpath, FILENAME)
+    exe_path = os.path.join(eqpath, EQGAME_EXE)
     try:
         data = Path(exe_path).read_bytes()
     except OSError as exc:
-        raise LaaError(f"Couldn't read {FILENAME}: {exc}") from exc
+        raise LaaError(f"Couldn't read {EQGAME_EXE}: {exc}") from exc
 
     try:
         shutil.copy2(exe_path, os.path.join(eqpath, BACKUP_NAME))
@@ -104,22 +98,14 @@ def enable(eqpath: str) -> None:
 
     tmp_path = exe_path + ".tmp"
     try:
-        # data=, not the path: pefile must not hold a handle on the exe we replace.
         pe = pefile.PE(data=data, fast_load=True)
         pe.FILE_HEADER.Characteristics |= _LAA_FLAG
         # recalc so we don't spook AV.
         pe.OPTIONAL_HEADER.CheckSum = pe.generate_checksum()
         pe.write(filename=tmp_path)
-        pe.close()
         os.replace(tmp_path, exe_path)
-    except pefile.PEFormatError as exc:
-        raise LaaError(f"{FILENAME} isn't a program Windows recognizes: {exc}") from exc
     except OSError as exc:
-        raise LaaError(f"Couldn't update {FILENAME}: {exc}") from exc
+        raise LaaError(f"Couldn't update {EQGAME_EXE}: {exc}") from exc
     finally:
         with suppress(OSError):
             os.remove(tmp_path)
-
-    # Independent of pefile: the same stdlib read the button trusts.
-    if not read_flag(exe_path):
-        raise LaaError(f"The flag didn't stick — {FILENAME} still reads as 2GB-limited.")

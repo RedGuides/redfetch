@@ -494,6 +494,15 @@ def sweep_stale_swap_files(directory: str) -> None:
             _remove_if_exists(str(path))
 
 
+def sweep_stale_dirs(parent: Path, prefix: str) -> None:
+    """Delete work folders over an hour old that a crashed run left behind, like ".redfetch-patcher-ab12cd"."""
+    cutoff = time.time() - _STALE_DEBRIS_AGE
+    for stale in parent.glob(f"{prefix}*"):
+        with suppress(OSError):  # another run may have removed it already
+            if stale.stat().st_mtime < cutoff:
+                shutil.rmtree(stale, ignore_errors=True)
+
+
 def _report_locked_target(target_path: str) -> None:
     """Friendly report for swap failure."""
     file_name = os.path.basename(target_path)

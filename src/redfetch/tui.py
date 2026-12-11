@@ -805,7 +805,6 @@ class Redfetch(App):
     async def _enable_laa_worker(self, context: servers.ServerContext) -> bool:
         enabled = False
         try:
-            # Cancelling this worker mid-write is safe. enable() cleans up.
             await asyncio.to_thread(laa.enable, context.eqpath)
         except laa.LaaError as exc:
             # markup=False: the error text may contain a folder path with [brackets].
