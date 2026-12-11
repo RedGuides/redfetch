@@ -12,6 +12,7 @@ from redfetch import config
 from redfetch import servers
 from redfetch import store
 from redfetch import sync
+from redfetch.sync_types import SyncOutcome, reason_message
 
 log = logging.getLogger(__name__)
 
@@ -76,6 +77,15 @@ async def handle_health(request: web.Request) -> web.Response:
     return web.json_response({"status": "up"})
 
 
+def _failure_message(outcome: SyncOutcome) -> str:
+    """Says why an install failed."""
+    plan = outcome.execution_plan  # None when the run was cancelled
+    for action in plan.actions.values() if plan else ():
+        if action.action == "block":
+            return reason_message(action.reason)
+    return "Download failed due to internal error."
+
+
 async def handle_download(request: web.Request) -> web.Response:
     app = request.app
     db_name = app["db_name"]
@@ -101,7 +111,7 @@ async def handle_download(request: web.Request) -> web.Response:
                 {"success": False, "message": "Another update is already in progress; please retry shortly."},
                 status=503, headers={"Retry-After": "5"},
             )
-        return web.json_response({"success": False, "message": "Download failed due to internal error."}, status=500)
+        return web.json_response({"success": False, "message": _failure_message(outcome)}, status=500)
     except Exception as e:
         log.error("Error during download: %s", e, exc_info=True)
         return web.json_response({"success": False, "message": f"Download failed: {e}"}, status=500)

@@ -3,8 +3,10 @@ import asyncio
 from types import SimpleNamespace
 
 from aiohttp.test_utils import TestClient, TestServer
+from test_headless_update import _action, _outcome
 
-from redfetch import config, listener
+from redfetch import config, listener, sync
+from redfetch.sync_types import reason_message
 
 
 class FakeSettings:
@@ -37,3 +39,24 @@ def test_special_resource_ids_follow_runtime_env(monkeypatch):
 
     fake.ENV = "TEST"
     assert asyncio.run(fetch_ids()) == [2218]
+
+
+def test_download_says_why_the_install_was_blocked(monkeypatch):
+    """POST /download for a UI with no EverQuest folder set answers "Set your EverQuest folder to install UIs."."""
+    blocked = _outcome([_action("3379", action="block", reason="no_eq_folder")], [], success=False)
+
+    async def fake_run_sync(db_path, headers, resource_ids=None):
+        return blocked
+
+    monkeypatch.setattr(sync, "run_sync", fake_run_sync)
+
+    async def post_download():
+        app = await listener.create_app(db_name="LIVE", headers={}, category_map={})
+        async with TestClient(TestServer(app)) as client:
+            resp = await client.post("/download", json={"resource_id": 3379})
+            return resp.status, await resp.json()
+
+    status, body = asyncio.run(post_download())
+
+    assert status == 500
+    assert body == {"success": False, "message": reason_message("no_eq_folder")}
