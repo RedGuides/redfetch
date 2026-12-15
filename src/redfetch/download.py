@@ -76,7 +76,7 @@ async def download_install_target_async(
 
 
 def _is_transient(exc: BaseException) -> bool:
-    """retry for some responses."""
+    """True for a failure worth retrying: a timeout, a network error or a busy server."""
     if isinstance(exc, httpx.HTTPStatusError):
         code = exc.response.status_code
         return code >= 500 or code in (408, 429)
@@ -201,7 +201,7 @@ def _hash_matches(hasher, expected_md5: str, file_path: str) -> bool:
 #
 
 def check_zip_limits(infos) -> str | None:
-    """Zipbomb caps"""
+    """Why a zip is too big to unpack, or None; guards against zip bombs."""
     if len(infos) > MAX_FILES_PER_ZIP:
         return f"ZIP has too many files ({len(infos)} > {MAX_FILES_PER_ZIP})."
     total_uncompressed_size = sum(zinfo.file_size for zinfo in infos)

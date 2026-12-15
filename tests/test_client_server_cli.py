@@ -335,3 +335,32 @@ def test_old_client_flags_work_with_a_warning(monkeypatch, flag):
     assert calls == [("db", Env.EMU)]
     assert "are deprecated" in result.stderr
     assert "are deprecated" not in result.stdout
+
+
+# `redfetch download`
+
+def test_download_refuses_a_bad_id_before_logging_in(monkeypatch):
+    """The login can open a browser, which a typo shouldn't cause."""
+    calls = _cli_calls(monkeypatch)
+    result = runner.invoke(main.app, ["download", "https://example.com/x.123"])
+    assert result.exit_code == 2
+    assert "Neither a redguides.com URL nor a valid resource id" in flat_output(result)
+    assert calls == []
+
+
+@pytest.mark.parametrize("typed", ["151", " 151 ", "https://www.redguides.com/community/resources/redfetch.151/"])
+def test_download_takes_an_id_or_a_url(monkeypatch, typed):
+    monkeypatch.setattr(main, "initialize_db_only", lambda client=None: ("db", "path"))
+    synced = []
+
+    async def fake_headers():
+        return {}
+
+    async def fake_sync(db_path, headers, resource_ids):
+        synced.append(resource_ids)
+
+    monkeypatch.setattr(main.auth, "get_api_headers", fake_headers)
+    monkeypatch.setattr(main.sync, "run_sync", fake_sync)
+    result = runner.invoke(main.app, ["download", typed])
+    assert result.exit_code == 0, result.output
+    assert synced == [["151"]]

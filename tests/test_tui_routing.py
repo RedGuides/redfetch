@@ -518,7 +518,9 @@ def _run_patcher_button(monkeypatch, *, context, **flags):
         app=FakeApp(**flags),
         query_one=lambda selector, _type=None: button,
     )
-    monkeypatch.setattr(config, "settings", SimpleNamespace(ENV="EMU"))
+    monkeypatch.setattr(config, "settings", SimpleNamespace(
+        ENV="EMU", from_env=lambda env: {"EQPATH": context.eqpath},
+    ))
     monkeypatch.setattr(tui.servers, "active_server_context", lambda env: context)
     tui_servers.ServersTab._refresh_run_patcher_button(tab)
     return button

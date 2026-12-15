@@ -214,9 +214,8 @@ async def update_command_async(db_name: str, db_path: str, force: bool) -> None:
     await handle_download_watched_async(db_path, headers)
 
 
-async def download_command_async(db_name: str, db_path: str, id_or_url: str, force: bool) -> None:
+async def download_command_async(db_name: str, db_path: str, rid: str, force: bool) -> None:
     headers = await auth.get_api_headers()
-    rid = parse_resource_id_or_fail(id_or_url)
     if force:
         with store.get_db_connection(db_name) as conn:
             cursor = conn.cursor()
@@ -284,8 +283,7 @@ def _headless_session(client: Env | None, *, require_auto_update: bool = False) 
         raise typer.Exit(0)
 
     config.initialize_config()
-    if requested_env:
-        config.select_environment_in_memory(requested_env)
+    _apply_client_override(client)
     env = config.settings.ENV
     auth.initialize_keyring()
 
@@ -365,14 +363,14 @@ def parse_resource_id_or_fail(value: str) -> str:
     rich_help_panel="📦 Resource Management"
 )
 def download(
-    id_or_url: Annotated[str, typer.Argument(metavar="ID_OR_URL", help="RedGuides resource ID or URL")],
+    id_or_url: Annotated[str, typer.Argument(metavar="ID_OR_URL", parser=parse_resource_id_or_fail, help="RedGuides resource ID or URL")],
     force: Annotated[bool, typer.Option("--force", "-f", help="Force re-download by resetting this resource's download date.")] = False,
     client: _Client = None,
     old_client_flag: _OldClientFlag = None,
 ):
     client = client or old_client_flag
     db_name, db_path = initialize_db_only(client=client)
-    asyncio.run(download_command_async(db_name=db_name, db_path=db_path, id_or_url=id_or_url, force=force))
+    asyncio.run(download_command_async(db_name=db_name, db_path=db_path, rid=id_or_url, force=force))
 
 
 @app.command(
@@ -587,7 +585,7 @@ def config_command(
 
 
 def _print_setting(setting_path: list[str], settings_env: str) -> None:
-    """The read half of read-modify-write: the effective value, JSON for non-strings."""
+    """Print the value in effect, as JSON unless it's a string."""
     value = config.read_setting(setting_path, env=settings_env)
     if value is config.MISSING:
         console.print(
@@ -672,10 +670,7 @@ def server_command(
         console.print(f"Server: {config.BARE_SERVER_LABEL}")
         return
 
-    with _usage_errors():
-        slug = servers.validate_server_slug(value.lower())
-        server_env = servers.env_for_slug(slug)
-
+    slug, server_env = _parse_server(value)
     if server_env is None:
         known = {s for e in config.MULTI_SERVER_ENVS for s in servers.list_servers(e)}
         valid = ", ".join([servers.BARE_SETUP_TOKEN, *sorted(known)])
@@ -693,8 +688,7 @@ def server_command(
             console.print(f"[red]'{slug}' isn't set up; it needs an EverQuest folder.[/red]")
             raise typer.Exit(1)
         _require_eq_folder(folder)
-        with _usage_errors():
-            servers.add_server(slug, env=server_env, eqpath=folder)
+        servers.add_server(slug, env=server_env, eqpath=folder)
         console.print(f"Server '{slug}' added.")
 
     # never persist a server slug as REDFETCH_ENV.
@@ -716,8 +710,7 @@ def server_command(
 def _server_add(slug: str | None, *, eqpath: Path | None, label: str | None,
                 patcher_url: str | None, patcher_exe: str | None,
                 guide: str | None, shortname: str | None) -> None:
-    """`redfetch server add <name> --eqpath <folder>`: the paste-an-info-block flow.
-    add_server validates everything else (name, patcher pair, guide link)."""
+    """Add a known or custom server; servers.add_server checks the other details."""
     if not slug or eqpath is None:
         raise typer.BadParameter(
             "Usage: redfetch server add <name> --eqpath <EverQuest folder>"
@@ -768,7 +761,7 @@ def provision_command(
         raise typer.Exit(1)
     if cli_source and not remembered:
         try:
-            provision.set_clean_source(cli_source)  # lazy write, so next time needs no flag
+            provision.set_clean_source(cli_source)  # so next time needs no --source
         except provision.ProvisionError as exc:
             console.print(f"[red]{escape(str(exc))}[/red]")
             raise typer.Exit(1)
@@ -793,10 +786,7 @@ def provision_command(
                 # Called from the copy thread too.
                 if label == provision.FINISHING_LABEL:
                     too_late.set()
-                if fraction is None:
-                    bar.update(task, description=escape(label))
-                else:
-                    bar.update(task, description=escape(label), completed=fraction)
+                bar.update(task, description=escape(label), completed=fraction)
 
             result = asyncio.run(provision.provision(
                 slug, env=server_env, source=chosen_source, destination=target,
@@ -853,11 +843,16 @@ def _sigint_cancellation(too_late: threading.Event):
         signal.signal(signal.SIGINT, previous_handler)
 
 
-def _resolve_known_emu_server(server: str) -> tuple[str, str]:
-    """A bundled emu slug and its env; custom servers arrive with the Add dialog."""
+def _parse_server(server: str) -> tuple[str, str | None]:
+    """A typed server name's slug, and its client if the server exists."""
     with _usage_errors():
         slug = servers.validate_server_slug(server.strip().lower())
-        server_env = servers.env_for_slug(slug)
+        return slug, servers.env_for_slug(slug)
+
+
+def _resolve_known_emu_server(server: str) -> tuple[str, str]:
+    """Like _parse_server, but only for the servers redfetch ships with."""
+    slug, server_env = _parse_server(server)
     if server_env is None or not servers.is_known_server(slug, server_env):
         known = sorted(
             slug_
@@ -1108,7 +1103,7 @@ def root(
 # ===== Entry point =====
 
 def _reconfigure_console_streams() -> None:
-    """Piped output on Win crashes from help-panel emoji. Drop once Python 3.15 (UTF-8 default) is the floor."""
+    """Keep emoji from crashing piped output on Windows. Not needed from Python 3.15, where UTF-8 is the default."""
     for stream in (sys.stdout, sys.stderr):
         try:
             stream.reconfigure(encoding=None if stream.isatty() else "utf-8", errors="replace")

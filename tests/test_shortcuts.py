@@ -153,7 +153,9 @@ def _active_server(monkeypatch, **kwargs):
                   patcher_url="https://laz.example.test/p.zip",
                   patcher_exe="LazarusPatcherCLI.exe")
     context = servers.ServerContext(**{**fields, **kwargs})
-    monkeypatch.setattr(config, "settings", SimpleNamespace(ENV="EMU"))
+    monkeypatch.setattr(config, "settings", SimpleNamespace(
+        ENV="EMU", from_env=lambda env: {"EQPATH": context.eqpath},
+    ))
     monkeypatch.setattr(servers, "active_server_context", lambda env: context)
     return context
 
@@ -195,14 +197,12 @@ def test_patcher_entry_rejects_a_hostile_exe_name(monkeypatch):
 
 def test_patcher_entry_reads_the_global_env(monkeypatch):
     """--client rewrites config.settings.ENV in memory; the shortcut has to follow it."""
-    seen = []
-    monkeypatch.setattr(config, "settings", SimpleNamespace(ENV="EMU"))
-    monkeypatch.setattr(
-        servers, "active_server_context",
-        lambda env: seen.append(env) or servers.ServerContext(label="X", eqpath="C:/EQ"),
-    )
+    folders = {"LIVE": "C:/Live", "EMU": "C:/EQ"}
+    monkeypatch.setattr(config, "settings", SimpleNamespace(
+        ENV="EMU", from_env=lambda env: {"EQPATH": folders[env]},
+    ))
+    assert shortcuts.find_runnable("patcher").resolve_dir() == "C:/EQ"
     assert utils.get_patcher_dir() == "C:/EQ"
-    assert seen == ["EMU"]
 
 
 # --- the launchpad entry ----------------------------------------------------

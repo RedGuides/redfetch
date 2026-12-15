@@ -13,7 +13,6 @@ from pathlib import Path
 # third-party
 import psutil
 import tomlkit
-from tomlkit.exceptions import TOMLKitError
 from dynaconf import Dynaconf, Validator, ValidationError
 from dynaconf.loaders import env_loader
 from platformdirs import user_config_dir, user_data_dir
@@ -202,7 +201,7 @@ def initialize_config():
             Validator("DOWNLOAD_FOLDER", cast=normalize_and_create_path),
             # Separate validator for EQPATH to avoid triggering eqgame.exe check
             Validator("EQPATH", default=None, cast=lambda x: os.path.normpath(x) if x else None),
-            # An optional path to a zip, iso or folder. Not a directory we create, and an unset value shouldn't crash on boot.
+            # A zip, iso or folder the user already has, so it isn't created.
             Validator("CLEAN_SOURCE", default=None, cast=lambda x: os.path.normpath(x) if x else None),
             Validator("SPECIAL_RESOURCES", cast=normalize_paths_in_dict),
             Validator("CATEGORY_PATHS", default={}, cast=normalize_category_paths)
@@ -496,7 +495,7 @@ def _prune_branch(local, base):
 
 
 def _prune_to_deltas(data):
-    """Builds a list of client defaults, hands it to _prune_branch."""
+    """Drop every client's settings that match the bundled defaults."""
     base = _base_settings()
     base_tree = {}
     for env in data:
@@ -567,29 +566,28 @@ def normalize_tristate(value) -> str:
     return token if token in TRISTATE_LABELS else "ask"
 
 
-# CLI value typing (`redfetch config`).
-# Why a bridge? Dynaconf reads, tomlkit writes, case issues because neither knows the other.
+# Reading and typing values for `redfetch config`.
 
 def read_setting(setting_path, env=None):
-    """Effective value (after overrides) for the chosen client, with handling."""
+    """The value in effect for a client, or MISSING."""
     env = env or settings.ENV
     path_label = ".".join(setting_path)
     try:
         value = settings.from_env(env).get(path_label, MISSING)
     except (AttributeError, ValueError) as exc:
-        # better to state a common config issue than raise an error
+        # dynaconf's own error may not name the full path
         raise ValueError(f"'{path_label}' isn't a valid setting path: {exc}") from exc
     return value if value is MISSING else _to_plain(value)
 
 
 def _parse_toml_value(raw):
-    """Type a CLI string for tomlkit, unknown is a string"""
+    """Read a CLI string as a TOML value, or keep it a string."""
     token = raw.strip().lower()
     if token in ("true", "false"):  # accept True/FALSE too; TOML itself is lowercase-only
         return token == "true"
     try:
-        value = tomlkit.parse(f"v = {raw}")["v"].unwrap()
-    except TOMLKitError:
+        value = tomllib.loads(f"v = {raw}")["v"]
+    except tomllib.TOMLDecodeError:
         return raw
     # we don't have anything that needs a date at the moment
     if isinstance(value, (datetime.date, datetime.time)):
@@ -598,8 +596,7 @@ def _parse_toml_value(raw):
 
 
 def coerce_setting_value(setting_path, raw_values, env=None):
-    """Coerce aka convert the CLI's string arguments into the correct type."""
-    env = env or settings.ENV
+    """Convert the CLI's strings to the type the setting already has."""
     path_label = ".".join(setting_path)
     current = read_setting(setting_path, env=env)
     if current is MISSING and setting_path[0].upper() == "PROTECTED_FILES_BY_RESOURCE":
@@ -624,7 +621,7 @@ def coerce_setting_value(setting_path, raw_values, env=None):
 
 
 def apply_list_edits(setting_path, additions, removals, env=None):
-    """cli --add/--remove on a list setting."""
+    """A list setting's new value after --add and --remove."""
     env = env or settings.ENV
     current = read_setting(setting_path, env=env)
     if current is not MISSING and not isinstance(current, list):
@@ -665,7 +662,7 @@ def update_setting(setting_path, setting_value, env=None):
     # dynaconf reads keys case-insensitively; use the file's spelling so an unset finds it
     leaf = next((k for k in current_data if k.lower() == setting_path[-1].lower()), setting_path[-1])
 
-    # Debugging output
+    # Users see these in the TUI's log
     print(f"Updating config key: {'.'.join(setting_path)}")
     print(f"Old Value: {current_data.get(leaf, 'Not set')}")
 

@@ -172,6 +172,8 @@ def test_cli_ask_cold_start_degrades_on_no_stdin(cli_surface, interrupt):
 # --- running_executable_paths (single scan, no DLL inspection) -------------------------
 
 class _FakeIterProc:
+    pid = 100
+
     def __init__(self, exe):
         self.info = {"exe": exe}
 
@@ -350,13 +352,35 @@ def _short_folder(tmp_path):
     return short.value
 
 
+def _run_exe(monkeypatch, exe):
+    """Put an exe on disk and have psutil report it as the one running process."""
+    with open(exe, "wb") as f:
+        f.write(b"MZ")
+    monkeypatch.setattr(processes.psutil, "process_iter", lambda attrs: [_FakeIterProc(str(exe))])
+
+
 @windows_paths
-def test_folder_executables_resolve_a_junction(tmp_path):
-    """psutil reports resolved paths, so a junction folder must compare by real path too."""
+def test_folder_executables_are_seen_through_a_junction(tmp_path, monkeypatch):
+    """Missing one would change eqgame.exe while it runs, or restart MacroQuest over a live copy."""
     real, link = _junction(tmp_path)
-    (real / "eqgame.exe").write_bytes(b"MZ")
-    assert processes._normalized_executables(str(link)) == \
-        processes._normalized_executables(str(real))
+    exe = str(real / "eqgame.exe")
+    _run_exe(monkeypatch, exe)
+    assert processes.are_executables_running_in_folder(str(link)) == [(100, exe)]
+
+
+@windows_paths
+def test_folder_executables_are_seen_through_a_short_path(tmp_path, monkeypatch):
+    short = _short_folder(tmp_path)
+    exe = os.path.join(short, "eqgame.exe")
+    _run_exe(monkeypatch, exe)
+    assert processes.are_executables_running_in_folder(short) == [(100, exe)]
+
+
+@windows_paths
+def test_folder_executables_leave_out_subfolders(tmp_path, monkeypatch):
+    (tmp_path / "sub").mkdir()
+    _run_exe(monkeypatch, str(tmp_path / "sub" / "eqgame.exe"))
+    assert processes.are_executables_running_in_folder(str(tmp_path)) == []
 
 
 @windows_paths

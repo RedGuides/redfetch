@@ -24,23 +24,8 @@ def _norm(path: str) -> str:
 
 
 def _spellings(path: str) -> set[str]:
-    """The two ways psutil may spell a path from settings."""
-    return {
-        _norm(path),                    
-        _norm(os.path.realpath(path)),  # psutil follows a junction to the real folder
-    }
-
-
-def _normalized_executables(folder_path: str) -> list[str]:
-    # realpath resolves junctions so we can compare against psutil's resolved paths.
-    folder = os.path.realpath(folder_path)
-    if not os.path.isdir(folder):
-        return []
-    return [
-        os.path.normcase(os.path.join(folder, entry))
-        for entry in os.listdir(folder)
-        if entry.lower().endswith(".exe")
-    ]
+    """The two ways psutil may spell a path: it follows junctions but keeps 8.3 short names."""
+    return {_norm(path), _norm(os.path.realpath(path))}
 
 
 def are_executables_running_in_folder(folder_path: str) -> list[tuple[int, str]]:
@@ -50,16 +35,14 @@ def are_executables_running_in_folder(folder_path: str) -> list[tuple[int, str]]
 
     running: list[tuple[int, str]] = []
     try:
-        exec_paths = _normalized_executables(folder_path)
-        if not exec_paths:
-            return running
-
+        folders = _spellings(folder_path)
         for proc in psutil.process_iter(["pid", "exe"]):
             try:
                 exe_path = proc.info.get("exe")
                 if not exe_path or not os.path.isfile(exe_path):
                     continue
-                if _norm(exe_path) in exec_paths:
+                folder, name = os.path.split(_norm(exe_path))
+                if folder in folders and name.endswith(".exe"):
                     print(f"Process '{exe_path}' (PID {proc.pid}) is currently running.")
                     running.append((proc.pid, exe_path))
             except _PROC_GONE:
@@ -266,7 +249,7 @@ def restart_macroquest(mq_folder: str) -> None:
 
 def run_executable(folder_path: str, executable_name: str, args: Sequence[str] | None = None,
                    *, new_console: bool = False) -> bool:
-    """Launch ``executable_name`` located in ``folder_path``. ``new_console`` is for console programs"""
+    """Launch ``executable_name`` located in ``folder_path``. ``new_console`` is for console programs."""
     if not IS_WINDOWS:
         raise RuntimeError("Running executables is only supported on Windows.")
 

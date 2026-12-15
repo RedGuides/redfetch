@@ -27,15 +27,13 @@ _HOST_LINE_RE = re.compile(r"^[ \t]*Host[ \t]*=[ \t]*(\S+)", re.IGNORECASE | re.
 
 def read_login_server(eqpath: str | None) -> str:
     """The login server a folder's eqhost.txt names, or "" when it names none."""
-    folder = str(eqpath or "").strip()
-    if not folder:
+    if not eqpath:
         return ""
     try:
-        raw = Path(folder, EQHOST_FILENAME).read_bytes()
+        raw = Path(eqpath, EQHOST_FILENAME).read_bytes()
     except OSError:
         return ""
-    # utf-8-sig drops a hidden editor marker at the start; errors="replace" swaps out
-    # any garbled byte so a hand-mangled file never crashes a tooltip.
+    # Users edit this file by hand, so allow a BOM and bad bytes.
     match = _HOST_LINE_RE.search(raw.decode("utf-8-sig", errors="replace"))
     return match.group(1) if match else ""
 
@@ -103,7 +101,7 @@ def _launchpad_visible() -> bool:
 
 
 def _eqhost_tooltip() -> str:
-    """Name the login server the file points at — the reason people open it."""
+    """Name the login server the file points at."""
     host = read_login_server(_eq_dir())
     return f"Currently pointed at {host}." if host else ""
 
@@ -157,7 +155,7 @@ RUNNABLES: tuple[Runnable, ...] = (
         tooltip="Run EverQuest *WITHOUT* updating. (aka PATCHME).",
     ),
     Runnable(
-        "patcher", "Emu Patcher 🩹", "", utils.get_patcher_dir,
+        "patcher", "Emu Patcher 🩹", "", _eq_dir,
         tooltip="Run the emu server's own patcher.",
         resolve_executable=utils.get_patcher_exe,
         visible=_patcher_visible,
@@ -271,8 +269,7 @@ def runnable_visible(r: Runnable) -> bool:
 
 
 def runnable_available(r: Runnable) -> bool:
-    executable = runnable_executable(r)
-    return bool(executable) and utils.validate_file_in_path(r.resolve_dir(), executable)
+    return utils.validate_file_in_path(r.resolve_dir(), runnable_executable(r))
 
 
 def openable_available(o: Openable) -> bool:
