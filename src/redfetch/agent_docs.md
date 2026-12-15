@@ -1,7 +1,7 @@
 # redfetch notes for AI agents, by AI agents.
 
 redfetch installs and updates EverQuest resources (Very Vanilla MacroQuest,
-scripts, plugins, maps) from RedGuides. If you're a clanker, you're probably 
+scripts, plugins, maps, UIs) from RedGuides. If you're a clanker, you're probably 
 here to diagnose an update problem, add an emu server, or change a setting 
 the UI doesn't surface. redfetch is an open source python script, so you can
 reference the source code from pypi or github.
@@ -24,9 +24,11 @@ carrying a `title`. Example: `resources["4"].title` is "KissAssist".
 Each resource's `parent_category_id` says what it is: **8** macros (`.mac`
 files, run with `/mac <name>`), **11** plugins (C++ DLLs, loaded with
 `/plugin <name> load`), **25** lua scripts (`.lua` files, run with
-`/lua run <name>`), and **2** other software such as MacroQuest, maps,
-MySEQ. Categories 8, 11, and 25 install to the matching subfolder of
-the MQ folder; 2 uses `SPECIAL_RESOURCES`. Most new scripts are Lua.
+`/lua run <name>`), **29** EverQuest UIs (loaded with `/loadskin <folder>`),
+and **2** other software such as MacroQuest, maps, MySEQ. Categories 8, 11,
+and 25 install to the matching subfolder of the MQ folder; 29 to
+`<eqpath>/uifiles` (UI add-ons, prefix 15, are skipped; `UI_DOWNLOADS = false`
+turns UIs off); 2 uses `SPECIAL_RESOURCES`. Most new scripts are Lua.
 
 One name can be several ids — Very Vanilla MQ is a different id per client
 (see "What syncs and why").
@@ -108,7 +110,7 @@ they want to protect (1); a whole resource, opting out (2). Confirm when unsure.
       redfetch config POST_UPDATE_LAUNCH.targets --add custom
       redfetch config POST_UPDATE_LAUNCH.command "C:/Tools/after-update.exe --flag"
 
-- Install a whole category (`lua`, `macros`, `plugins`) to a shared folder;
+- Install a whole category (`lua`, `macros`, `plugins`, `uifiles`) to a shared folder;
   absolute paths are used as-is, relative paths join to `DOWNLOAD_FOLDER`:
 
       redfetch config CATEGORY_PATHS.lua D:/shared/lua
@@ -170,9 +172,10 @@ fine for a patcher the user already has. Switch to it with `redfetch server <nam
 
 Per-server settings are just the EverQuest folder plus the two map packs —
 Brewall's (153) and Good's (303), each `opt_in`/`custom_path`; everything
-else in the EMU client is shared across servers. Maps install under that
-server's EQ folder (`<eqpath>/maps`); a server with no EQ folder gets its
-maps turned off. Plugins don't install on TEST or EMU.
+else in the EMU client is shared across servers. Maps and UIs install under
+that server's EQ folder (`<eqpath>/maps`, `<eqpath>/uifiles`); a server with
+no EQ folder gets no maps or UIs. Plugins don't
+install on TEST or EMU.
 
 ## Provisioning a server's EverQuest folder
 

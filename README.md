@@ -176,6 +176,7 @@ THEME = "dracula"          # interface theme, ctrl+t to cycle
 AUTO_UPDATE = true         # silent update when MacroQuest launches
 AUTO_RUN_VVMQ = "always"   # start MQ after updates; "never", or "ask" (default)
 NAVMESH_DOWNLOADS = true   # pre-made meshes for the Nav plugin
+UI_DOWNLOADS = true        # watched UI skins, into EverQuest's uifiles
 
 [EMU]
 ACTIVE_SERVER = "lazarus"  # your active server slug name
@@ -260,7 +261,7 @@ navmesh = ["befallen.navmesh", "innothuleb.navmesh"]
 
 ### Custom category directories
 
-If you share `lua`, `macros`, or `plugins` directories across multiple MQ environments, you can override where an entire category is installed. Add a `CATEGORY_PATHS` section to your `settings.local.toml`:
+If you share `lua`, `macros`, `plugins` or `uifiles` directories across multiple MQ environments, you can override where an entire category is installed. Add a `CATEGORY_PATHS` section to your `settings.local.toml`:
 
 ```toml
 [DEFAULT.CATEGORY_PATHS]
