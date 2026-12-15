@@ -566,10 +566,13 @@ def reload_settings():
     settings.__core__.config.env_cache.clear()
 
 
+TRISTATE_LABELS = {"never": "No", "ask": "Ask", "always": "Yes"}
+
+
 def normalize_tristate(value) -> str:
-    """Interpreter for "ask"/"always"/"never"."""
+    """Treat unrecognized settings as a request to ask."""
     token = str(value).strip().lower()
-    return token if token in ("always", "never") else "ask"
+    return token if token in TRISTATE_LABELS else "ask"
 
 
 # CLI value typing (`redfetch config`).

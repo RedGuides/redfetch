@@ -1,42 +1,64 @@
 """Widgets and helpers shared by more than one TUI tab."""
+# standard
+from collections.abc import Callable
+from pathlib import Path
+
 # third-party
 from rich.text import Text
-from textual_fspicker import Filters
+from textual_fspicker import FileOpen, Filters, SelectDirectory
 
 # textual framework
 from textual.containers import ScrollableContainer
-from textual.widgets import RadioButton, RadioSet, Select
+from textual.widgets import Input, RadioButton, RadioSet, Select
 
 # local
 from redfetch import config
+from redfetch import provision
 from redfetch import servers
+from redfetch import utils
+from redfetch.tui_modals import SourceTypeScreen
 
 
-# Tri-state toggle: No / Ask / Yes maps to config values "never" / "ask" / "always".
-TRISTATE_OPTIONS: list[tuple[str, str]] = [
-    ("No", "never"),
-    ("Ask", "ask"),
-    ("Yes", "always"),
-]
+TRISTATE_VALUES = tuple(config.TRISTATE_LABELS)
 
 
 def clean_source_filters() -> Filters:
-    """File-picker filters for a zip or iso, folder sources use a directory picker."""
+    """Show supported archives first, with an option to see all files."""
+    patterns = ", ".join(f"*{suffix}" for suffix in provision.SOURCE_ARCHIVES)
     return Filters(
-        ("RoF2 copy (*.zip, *.iso)", lambda p: p.suffix.lower() in (".zip", ".iso")),
+        (f"RoF2 copy ({patterns})", lambda p: p.suffix.lower() in provision.SOURCE_ARCHIVES),
         ("All files", lambda _p: True),
     )
 
 
+def pick_clean_source(field: Input, save: Callable[[str], None]) -> None:
+    """Ask file or folder, fill the field with the pick, and pass it to save."""
+    def picked(path: Path | None) -> None:
+        if path:
+            field.value = str(path)
+            save(field.value)
+
+    def chosen(kind: str | None) -> None:
+        if kind is None:
+            return
+        start = utils.nearest_dir(field.value.strip())
+        picker = (
+            SelectDirectory(location=start) if kind == SourceTypeScreen.FOLDER
+            else FileOpen(location=start, filters=clean_source_filters())
+        )
+        field.app.push_screen(picker, callback=picked)
+
+    field.app.push_screen(SourceTypeScreen(), callback=chosen)
+
+
 def tristate_index(value) -> int:
     """Return the radio index for a stored config value (defaults to Ask)."""
-    mode = config.normalize_tristate(value)
-    return next(i for i, (_label, v) in enumerate(TRISTATE_OPTIONS) if v == mode)
+    return TRISTATE_VALUES.index(config.normalize_tristate(value))
 
 
 def tristate_label(value) -> str:
     """Human-readable label for a stored config value."""
-    return TRISTATE_OPTIONS[tristate_index(value)][0]
+    return config.TRISTATE_LABELS[config.normalize_tristate(value)]
 
 
 def make_tristate(widget_id: str, value) -> RadioSet:
@@ -45,7 +67,7 @@ def make_tristate(widget_id: str, value) -> RadioSet:
     return RadioSet(
         *(
             RadioButton(label, value=(i == selected), compact=True)
-            for i, (label, _v) in enumerate(TRISTATE_OPTIONS)
+            for i, label in enumerate(config.TRISTATE_LABELS.values())
         ),
         id=widget_id,
         compact=True,

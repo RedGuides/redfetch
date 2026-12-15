@@ -224,10 +224,11 @@ class FetchTab(ScrollableContainer):
                 variant="default",
                 disabled=True,
             )
+        label = "Easy Update Button 🍦"
         if app.provision_running:
             # Not a cancel toggle: this button doesn't own the work that's running.
             return WatchedButtonState(
-                "Easy Update Button 🍦",
+                label,
                 "Wait for the server setup to finish.",
                 variant="default",
                 disabled=True,
@@ -251,11 +252,10 @@ class FetchTab(ScrollableContainer):
         count = app.update_count
         if count:
             s = "" if count == 1 else "s"
-            label = f"Easy Update Button 🍦 ({count})"
+            label = f"{label} ({count})"
             tooltip = f"{count} resource{s} ready to fetch. {base_tooltip}"
             resting_variant = "primary"
         else:  # 0 is current; None is unchecked.
-            label = "Easy Update Button 🍦"
             tooltip = base_tooltip
             resting_variant = "default" if count == 0 else "primary"
         # Transient sync feedback overrides the resting variant.
@@ -265,8 +265,7 @@ class FetchTab(ScrollableContainer):
     def _recompute(self) -> None:
         """Apply current app state to widgets."""
         app = self.app
-        busy = app.is_updating or app.provision_running
-        interface_running = app.interface_running
+        busy = app.updates_busy
         download_folder = app.download_folder
 
         update_watched_button = self.query_one("#update_watched", Button)
@@ -294,9 +293,8 @@ class FetchTab(ScrollableContainer):
             busy or not bool(download_folder) or not bool(resource_input.value)
         )
 
-        selects_busy = busy or interface_running
-        self.query_one("#client_select_fetch", Select).disabled = selects_busy
-        self.query_one("#server_select_fetch", ServerSelect).disabled = selects_busy
+        self.query_one("#client_select_fetch", Select).disabled = app.settings_busy
+        self.query_one("#server_select_fetch", ServerSelect).disabled = app.settings_busy
         sync_client_select(self, "client_select_fetch")
         sync_server_select(self, "server_select_fetch")
 

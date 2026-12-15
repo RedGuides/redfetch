@@ -44,7 +44,7 @@ class ShortcutsTab(ScrollableContainer):
     def on_mount(self) -> None:
         # active_server matters even when eq_path doesn't change.
         for attr in ("is_updating", "download_folder", "eq_path", "current_env",
-                     "active_server", "provision_running"):
+                     "active_server", "provision_running", "patcher_install_running"):
             self.watch(self.app, attr, self._recompute)
 
     def on_show(self) -> None:
@@ -52,7 +52,7 @@ class ShortcutsTab(ScrollableContainer):
 
     def _recompute(self) -> None:
         """Enable each shortcut only when its target resolves on disk."""
-        self.disabled = self.app.is_updating or self.app.provision_running
+        self.disabled = self.app.updates_busy
         for runnable in shortcuts.RUNNABLES:
             button = self.query_one(f"#run_{runnable.key}", Button)
             # Use Content, not escape(): Rich only escapes [a-z#/@]-initial tags,

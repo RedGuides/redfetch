@@ -82,6 +82,9 @@ class SourceKind(Enum):
     TREE = auto()
 
 
+SOURCE_ARCHIVES = {".zip": SourceKind.ZIP, ".iso": SourceKind.ISO}
+
+
 @dataclass(frozen=True, slots=True)
 class SourcePlan:
     """What a scan of the source found, and what copying it would cost."""
@@ -156,10 +159,8 @@ def classify_source(path: str) -> SourceKind:
     if not os.path.exists(path):
         raise ProvisionError(f"Your clean RoF2 copy wasn't found: {path}")
     suffix = os.path.splitext(path)[1].lower()
-    if suffix == ".zip":
-        return SourceKind.ZIP
-    if suffix == ".iso":
-        return SourceKind.ISO
+    if suffix in SOURCE_ARCHIVES:
+        return SOURCE_ARCHIVES[suffix]
     raise ProvisionError(
         f"redfetch can't read {os.path.basename(path)} as a clean RoF2 copy: "
         "it takes a .zip, an .iso, or a folder."

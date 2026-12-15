@@ -21,7 +21,7 @@ from redfetch import provision
 from redfetch import servers
 from redfetch import utils
 from redfetch.tui_widgets import (
-    ServerSelect, TRISTATE_OPTIONS, make_client_select, make_tristate,
+    ServerSelect, TRISTATE_VALUES, make_client_select, make_tristate,
     server_select_state, set_tristate, sync_client_select, sync_server_select,
 )
 
@@ -284,17 +284,14 @@ class SettingsTab(ScrollableContainer):
             self.server_scoped = server_scoped
             return
 
-        busy = app.is_updating or app.interface_running or app.provision_running
-
-        # Disable entire tab while busy
-        self.disabled = busy
+        self.disabled = app.settings_busy
 
         # Path inputs and selection buttons depend on download folder
         has_download = bool(app.download_folder)
         self.query_one("#vvmq_path_input", Input).disabled = not has_download
         self.query_one("#select_vvmq_path", Button).disabled = not has_download
 
-        # Only emu clients provision. Both cells, or the grid's later rows shift.
+        # Hide both cells together to keep the rest of the grid aligned.
         provisions = servers.is_multi_server(app.current_env)
         self.query_one("#select_clean_source", Button).display = provisions
         clean_source_input = self.query_one("#clean_source_input", Input)
@@ -479,7 +476,7 @@ class SettingsTab(ScrollableContainer):
 
     @on(RadioSet.Changed, "#auto_run_vvmq")
     def handle_auto_run_vvmq_changed(self, event: RadioSet.Changed) -> None:
-        self.app.handle_toggle_auto_run_vvmq(TRISTATE_OPTIONS[event.index][1])
+        self.app.handle_toggle_auto_run_vvmq(TRISTATE_VALUES[event.index])
 
     @on(Select.Changed, "#eq_maps")
     def handle_eq_maps_changed(self, event: Select.Changed) -> None:

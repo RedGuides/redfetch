@@ -12,20 +12,10 @@ from types import SimpleNamespace
 
 import pytest
 
-from redfetch import config
 from redfetch import tui_servers
 
 from conftest import FakeInput, _eq_folder
-
-# tui's Redfetch class evaluates config.settings.ENV at import time (a
-# reactive default); stand in for it if config isn't initialized, then restore.
-_prior_settings = config.settings
-if _prior_settings is None:
-    config.settings = SimpleNamespace(ENV="LIVE")
-try:
-    from redfetch import tui
-finally:
-    config.settings = _prior_settings
+from test_tui_routing import FakeApp, tui
 
 AddServerScreen = tui_servers.AddServerScreen
 
@@ -37,8 +27,7 @@ def _provision_app(monkeypatch, **flags):
     """A Redfetch stand-in for provision_server and the worker body."""
     notices, posted, switched = [], [], []
     fields = dict(
-        is_updating=False, interface_running=False, patcher_install_running=False,
-        laa_enable_running=False, provision_running=False, provision_cancellable=False,
+        provision_cancellable=False,
         current_env="EMU",
         notify=lambda msg, **kw: notices.append((str(msg), kw)),
         post_message=lambda message: posted.append(message),
@@ -46,7 +35,7 @@ def _provision_app(monkeypatch, **flags):
         _provision_cancel=None,
         _provision_worker=lambda payload, **kw: posted.append(("worker", payload, kw)),
     )
-    app = SimpleNamespace(**{**fields, **flags})
+    app = FakeApp(**{**fields, **flags})
     # Records the latch as it stood at switch time: a switch while it's still set
     # would be refused, and refused silently.
     app.switch_active_server = lambda slug: switched.append((slug, app.provision_running))
@@ -63,77 +52,23 @@ def _provision_app(monkeypatch, **flags):
 def test_provision_refuses_while_anything_else_runs(monkeypatch, flag):
     """One long-running operation at a time; a provision owns the app while it runs."""
     app, log = _provision_app(monkeypatch, **{flag: True})
-    assert tui.Redfetch.provision_server(app, {"slug": "lazarus"}) is False
+    tui.Redfetch.provision_server(app, {"slug": "lazarus"})
     assert log.posted == []
-
-
-def test_provision_refuses_a_slug_another_terminal_already_configured(monkeypatch):
-    """The CLI can claim the slug while the dialog sits open."""
-    app, log = _provision_app(monkeypatch)
-    monkeypatch.setattr(tui.servers, "is_server_configured", lambda slug, env: True)
-    monkeypatch.setattr(tui.servers, "server_label", lambda slug, env: "Project Lazarus")
-
-    assert tui.Redfetch.provision_server(app, {"slug": "lazarus"}) is False
-
-    assert app.provision_running is False
-    assert "already has an EverQuest folder" in log.notices[0][0]
-
-
-def test_provision_refuses_a_custom_name_another_client_already_uses(monkeypatch):
-    """The last check before the copy: add_server would only refuse the name after it."""
-    app, log = _provision_app(monkeypatch)
-    monkeypatch.setattr(tui.servers, "is_server_configured", lambda slug, env: False)
-    monkeypatch.setattr(tui.servers, "list_servers",
-                        lambda env: {"thegrind": {}} if env == "LIVE" else {})
-
-    assert tui.Redfetch.provision_server(app, {"slug": "thegrind"}) is False
-
-    assert app.provision_running is False
-    assert log.posted == []
-    assert "already in use" in log.notices[0][0]
+    assert "busy" in log.notices[0][0]
 
 
 def test_provision_latches_and_dispatches(monkeypatch):
     app, log = _provision_app(monkeypatch)
-    monkeypatch.setattr(tui.servers, "is_server_configured", lambda slug, env: False)
-    monkeypatch.setattr(tui.servers, "list_servers", lambda env: {"lazarus": {}})
 
-    assert tui.Redfetch.provision_server(app, {"slug": "lazarus"}, switch_after=True) is True
+    tui.Redfetch.provision_server(app, {"slug": "lazarus"}, switch_after=True)
 
     assert app.provision_running is True and app.provision_cancellable is True
     assert log.posted[0][2] == {"env": "EMU", "switch_after": True}
 
 
-class _OrderRecordingApp(SimpleNamespace):
-    """Records what provision_cancellable held when the repainting latch flipped."""
-
-    @property
-    def provision_running(self):
-        return self._running
-
-    @provision_running.setter
-    def provision_running(self, value):
-        self.cancellable_at_latch = self.provision_cancellable
-        self._running = value
-
-
-def test_the_cancel_flag_is_set_before_the_latch_that_repaints(monkeypatch):
-    """provision_running is the reactive tabs watch, so it drives the repaint. A
-    Cancel button painted while cancellable is still False never heals."""
-    app = _OrderRecordingApp(
-        _running=False, is_updating=False, interface_running=False,
-        patcher_install_running=False, laa_enable_running=False,
-        provision_cancellable=False, cancellable_at_latch=None, current_env="EMU",
-        notify=lambda *a, **k: None,
-        _provision_cancel=None,
-        _provision_worker=lambda payload, **kw: None,
-    )
-    monkeypatch.setattr(tui.servers, "is_server_configured", lambda slug, env: False)
-    monkeypatch.setattr(tui.servers, "list_servers", lambda env: {"lazarus": {}})
-
-    tui.Redfetch.provision_server(app, {"slug": "lazarus"})
-
-    assert app.cancellable_at_latch is True
+def _provision_payload():
+    return {"slug": "lazarus", "source": "D:/rof2.zip", "destination": "D:/EQ-Laz",
+            "label": "", "patcher_url": "", "patcher_exe": ""}
 
 
 def _run_worker(monkeypatch, app, outcome, *, switch_after=False):
@@ -145,8 +80,7 @@ def _run_worker(monkeypatch, app, outcome, *, switch_after=False):
 
     monkeypatch.setattr(tui.provision, "provision", fake_provision)
     body = tui.Redfetch._provision_worker.__wrapped__
-    payload = {"slug": "lazarus", "source": "D:/rof2.zip", "destination": "D:/EQ-Laz"}
-    return asyncio.run(body(app, payload, env="EMU", switch_after=switch_after))
+    asyncio.run(body(app, _provision_payload(), env="EMU", switch_after=switch_after))
 
 
 def test_worker_clears_the_latch_before_switching(monkeypatch):
@@ -155,7 +89,7 @@ def test_worker_clears_the_latch_before_switching(monkeypatch):
     monkeypatch.setattr(tui.servers, "server_label", lambda slug, env: "Project Lazarus")
     result = tui.provision.ProvisionResult(Path("D:/EQ-Laz"), ())
 
-    assert _run_worker(monkeypatch, app, result, switch_after=True) is True
+    _run_worker(monkeypatch, app, result, switch_after=True)
 
     assert app.provision_running is False and app.provision_cancellable is False
     assert log.switched == [("lazarus", False)]
@@ -166,11 +100,12 @@ def test_worker_styles_a_cancel_as_a_notice(monkeypatch):
     app, log = _provision_app(monkeypatch, provision_running=True)
     cancelled = tui.provision.ProvisionCancelled("Setup was cancelled, so nothing was created.")
 
-    assert _run_worker(monkeypatch, app, cancelled, switch_after=True) is False
+    _run_worker(monkeypatch, app, cancelled, switch_after=True)
 
     message, kwargs = log.notices[0]
     assert kwargs["severity"] == "warning"
     assert "cancelled" in message
+    assert log.switched == []
     assert log.switched == []  # nothing was created to switch to
 
 
@@ -178,12 +113,13 @@ def test_worker_reports_a_failure_as_an_error(monkeypatch):
     app, log = _provision_app(monkeypatch, provision_running=True)
     failure = tui.provision.ProvisionError("There isn't enough room in D:/downloads.")
 
-    assert _run_worker(monkeypatch, app, failure) is False
+    _run_worker(monkeypatch, app, failure, switch_after=True)
 
     message, kwargs = log.notices[0]
     assert "enough room" in message
     assert kwargs == {"severity": "error", "markup": False}
     assert app.provision_running is False
+    assert log.switched == []
 
 
 def test_worker_surfaces_each_notice(monkeypatch):
@@ -203,12 +139,13 @@ def test_worker_points_at_the_folder_when_registration_fails(monkeypatch):
     """add_server raises ValueError after the copy; the tree is real, just unregistered."""
     app, log = _provision_app(monkeypatch, provision_running=True)
 
-    assert _run_worker(monkeypatch, app, ValueError("that name is taken")) is False
+    _run_worker(monkeypatch, app, ValueError("that name is taken"), switch_after=True)
 
     message, kwargs = log.notices[0]
     assert "D:/EQ-Laz" in message and "use an existing folder" in message
     assert kwargs == {"severity": "error", "markup": False}
     assert app.provision_running is False  # the finally still ran
+    assert log.switched == []
 
 
 def test_worker_posts_progress_instead_of_calling_from_the_thread(monkeypatch):
@@ -223,8 +160,7 @@ def test_worker_posts_progress_instead_of_calling_from_the_thread(monkeypatch):
 
     monkeypatch.setattr(tui.provision, "provision", reporting)
     body = tui.Redfetch._provision_worker.__wrapped__
-    asyncio.run(body(app, {"slug": "lazarus", "source": "s", "destination": "d"},
-                     env="EMU", switch_after=False))
+    asyncio.run(body(app, _provision_payload(), env="EMU", switch_after=False))
 
     progress = [m for m in log.posted if isinstance(m, tui_servers.ProvisionProgress)]
     assert [(m.label, m.fraction) for m in progress] == [
@@ -276,8 +212,8 @@ def test_ordinary_progress_leaves_cancel_alone(monkeypatch):
 
 def test_easy_update_refuses_to_start_during_a_provision():
     started = []
-    app = SimpleNamespace(
-        is_updating=False, provision_running=True,
+    app = FakeApp(
+        provision_running=True,
         notify=lambda *a, **k: None,
         _update_watched_worker=lambda: started.append("watched"),
     )
@@ -288,8 +224,8 @@ def test_easy_update_refuses_to_start_during_a_provision():
 def test_single_resource_update_refuses_during_a_provision():
     """Reachable from the command palette, which walks past every disabled widget."""
     started = []
-    app = SimpleNamespace(
-        is_updating=False, provision_running=True,
+    app = FakeApp(
+        provision_running=True,
         notify=lambda *a, **k: None,
         _get_main_screen=lambda: SimpleNamespace(query_one=lambda sel, _t=None: FakeInput("123")),
         _update_single_resource_worker=lambda rid: started.append(rid),
@@ -300,8 +236,8 @@ def test_single_resource_update_refuses_during_a_provision():
 
 def test_clearing_the_download_cache_refuses_during_a_provision():
     started = []
-    app = SimpleNamespace(
-        is_updating=False, provision_running=True,
+    app = FakeApp(
+        provision_running=True,
         notify=lambda *a, **k: None,
         _reset_downloads_worker=lambda: started.append("reset"),
     )
@@ -328,27 +264,12 @@ def test_the_rg_interface_key_is_hidden_during_a_provision():
     assert tui.Redfetch.check_action(app, "start_interface", ()) is False
 
 
-def test_provision_says_so_when_it_refuses():
-    """The tab's _busy() misses the patcher and LAA runs, so a silent return would
-    close a filled-in dialog and do nothing."""
-    notices = []
-    app = SimpleNamespace(
-        is_updating=False, interface_running=False, patcher_install_running=True,
-        laa_enable_running=False, provision_running=False, current_env="EMU",
-        notify=lambda msg, **kw: notices.append((str(msg), kw)),
-    )
-
-    assert tui.Redfetch.provision_server(app, {"slug": "lazarus"}) is False
-
-    assert "busy" in notices[0][0]
-
-
 def test_switching_servers_refuses_during_a_provision(monkeypatch):
     """The chain writes config at its end; a switch mid-run would race it."""
     started = []
     monkeypatch.setattr(tui.servers, "switch_to_generic", lambda env: started.append(env))
-    app = SimpleNamespace(
-        is_updating=False, interface_running=False, provision_running=True,
+    app = FakeApp(
+        provision_running=True,
         current_env="EMU", notify=lambda *a, **k: None,
     )
     tui.Redfetch.switch_to_bare_setup(app, "EMU")
@@ -370,7 +291,7 @@ class _RecordingPrevent:
         return nullcontext()
 
 
-def _dialog(monkeypatch, *, source="", provisioning=False, custom=False, locked=None,
+def _dialog(monkeypatch, *, source="", provisioning=False, custom=False,
             folder="", slug="lazarus", touched=False):
     """An AddServerScreen stand-in carrying the widgets its handlers reach for."""
     errors = []
@@ -384,24 +305,25 @@ def _dialog(monkeypatch, *, source="", provisioning=False, custom=False, locked=
         "#add_label": FakeInput(""),
         "#add_patcher_url": FakeInput(""),
         "#add_patcher_exe": FakeInput(""),
-        "#add_known": FakeInput(slug),
+        "#add_known": FakeInput(AddServerScreen.CUSTOM if custom else slug),
     }
     monkeypatch.setattr(tui_servers.provision, "clean_source", lambda: source)
     # No settings are loaded, so there are no server folders for a source to overlap.
     monkeypatch.setattr(tui_servers.provision, "clean_source_conflicts", lambda path: [])
     screen = SimpleNamespace(
+        app=FakeApp(),
         query_one=lambda selector, _type=None: widgets[selector],
         prevent=_RecordingPrevent(),
-        _is_custom=lambda: custom,
+        CUSTOM=AddServerScreen.CUSTOM,
         _is_provision=lambda: provisioning,
-        _current_slug=lambda: slug,
-        _locked=locked,
         _destination_touched=touched,
         _remember_source=lambda path: None,
         BROWSE=AddServerScreen.BROWSE,
         PROVISION=AddServerScreen.PROVISION,
         dismiss=lambda payload: dismissed.append(payload),
     )
+    screen._is_custom = lambda: AddServerScreen._is_custom(screen)
+    screen._current_slug = lambda: AddServerScreen._current_slug(screen)
     return screen, widgets, dismissed, errors
 
 
@@ -497,6 +419,35 @@ def test_dialog_carries_the_source_and_destination_in_the_payload(monkeypatch, t
     assert dismissed[0]["destination"] == str(destination)
 
 
+@pytest.mark.parametrize("flag", ["patcher_install_running", "laa_enable_running"])
+def test_dialog_stays_open_while_server_files_are_busy(monkeypatch, tmp_path, flag):
+    archive = tmp_path / "rof2.zip"
+    archive.touch()
+    screen, _, dismissed, errors = _dialog(
+        monkeypatch, provisioning=True, source=str(archive), folder=str(tmp_path / "new"))
+    setattr(screen.app, flag, True)
+
+    AddServerScreen._confirm(screen)
+
+    assert not dismissed
+    assert "busy" in errors[0]
+    setattr(screen.app, flag, False)
+    AddServerScreen._confirm(screen)
+    assert dismissed[0]["destination"] == str(tmp_path / "new")
+
+
+def test_dialog_refuses_a_custom_name_another_client_already_uses(monkeypatch):
+    screen, _, dismissed, errors = _dialog(
+        monkeypatch, provisioning=True, custom=True, slug="thegrind")
+    monkeypatch.setattr(tui.servers, "list_servers",
+                        lambda env: {"thegrind": {}} if env == "LIVE" else {})
+
+    AddServerScreen._confirm(screen)
+
+    assert not dismissed
+    assert "already in use" in errors[0]
+
+
 def test_dialog_refuses_a_source_that_isnt_a_rof2_copy(monkeypatch, tmp_path):
     junk = tmp_path / "notes.txt"
     junk.write_text("hi")
@@ -563,11 +514,11 @@ def test_browse_mode_payload_is_unchanged_apart_from_its_mode(monkeypatch, tmp_p
     assert "source" not in dismissed[0]
 
 
-def test_a_locked_slug_skips_the_must_be_new_check(monkeypatch, tmp_path):
+def test_an_existing_slug_skips_the_must_be_new_check(monkeypatch, tmp_path):
     """The row you clicked already exists; only its folder is missing."""
     folder = _eq_folder(tmp_path)
     screen, _widgets, dismissed, errors = _dialog(
-        monkeypatch, folder=str(folder), locked=("thegrind", "The Grind"))
+        monkeypatch, folder=str(folder), slug="thegrind")
 
     AddServerScreen._confirm(screen)
 

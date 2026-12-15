@@ -12,7 +12,7 @@ from itertools import cycle
 # third-party
 import httpx
 from dynaconf import ValidationError
-from textual_fspicker import FileOpen, SelectDirectory
+from textual_fspicker import SelectDirectory
 
 # textual framework
 from textual import work
@@ -44,12 +44,12 @@ from redfetch.sync_types import ExecutionPlan, SyncEvent, SyncOutcome
 from redfetch.runtime_errors import display_fatal_error
 from redfetch.tui_account import AccountTab
 from redfetch.tui_fetch import FetchTab
-from redfetch.tui_modals import SourceTypeScreen, UninstallScreen, _TuiPostUpdate
-from redfetch.tui_servers import ProvisionProgress, ServersTab
+from redfetch.tui_modals import UninstallScreen, _TuiPostUpdate
+from redfetch.tui_servers import BUSY_MESSAGE, ProvisionProgress, ServersTab
 from redfetch.tui_settings import SettingsTab, get_staff_pick_ids_for_env
 from redfetch.tui_shortcuts import ShortcutsTab
 from redfetch.tui_widgets import (
-    BARE_SETUP_ID, clean_source_filters, set_tristate, tristate_label,
+    BARE_SETUP_ID, pick_clean_source, set_tristate, tristate_label,
 )
 
 # for dev mode, from root dir:
@@ -152,17 +152,11 @@ class Redfetch(App):
     # Transient post-sync flash on the Easy Update button
     watched_flash: reactive[str | None] = reactive(None)
 
-    # A second "Get patcher" press must not cancel-and-restart the download.
-    patcher_install_running: bool = False
-
-    # A second "Allow 4GB Memory" press must not stack a duplicate rewrite.
-    laa_enable_running: bool = False
-
-    # Aa provision locks down every tab
-    provision_running: reactive[bool] = reactive(False)
-    # False once the folder has landed
-    provision_cancellable: bool = False
-    _provision_cancel: threading.Event | None = None
+    patcher_install_running: reactive[bool] = reactive(False)
+    laa_enable_running: reactive[bool] = reactive(False)
+    provision_running: reactive[bool] = reactive(False, bindings=True)
+    provision_cancellable: reactive[bool] = reactive(False)
+    _provision_cancel: threading.Event
 
     # Post-update offer handoff between the update worker and the offer worker
     _pending_offer: post_update.PendingOffer | None = None
@@ -181,6 +175,19 @@ class Redfetch(App):
         Binding("ctrl+r", "start_interface", "RG.com Interface", tooltip="Download resources while you browse redguides.com"),
         Binding("ctrl+r", "stop_interface", "Stop Interface", tooltip="Other buttons are disabled until you stop the interface"),
     ]
+
+    @property
+    def updates_busy(self) -> bool:
+        return self.is_updating or self.provision_running
+
+    @property
+    def settings_busy(self) -> bool:
+        return self.updates_busy or self.interface_running
+
+    @property
+    def server_files_busy(self) -> bool:
+        # The patcher and the 4GB change can both replace eqgame.exe.
+        return self.settings_busy or self.patcher_install_running or self.laa_enable_running
 
     def _handle_exception(self, error: Exception) -> None:
         """Show pyapp users a MessageBox when Textual crashes fatally."""
@@ -372,7 +379,7 @@ class Redfetch(App):
 
     def action_cycle_env(self) -> None:
         """Cycle to the next client; its active server resumes as-is."""
-        if self.is_updating or self.interface_running or self.provision_running:
+        if self.settings_busy:
             return
 
         order = tuple(config.ENVS)
@@ -513,25 +520,10 @@ class Redfetch(App):
         main_screen = self._get_main_screen()
         if not main_screen:
             return
-        input_widget = main_screen.query_one(f"#{input_id}")
-        start = utils.nearest_dir(input_widget.value.strip())
-
-        def picked(path: Path | None) -> None:
-            if not path:
-                return
-            input_widget.value = str(path)
-            self.handle_input_update(input_id, str(path))
-
-        def chosen(kind: str | None) -> None:
-            if kind is None:
-                return
-            picker = (
-                SelectDirectory(location=start) if kind == SourceTypeScreen.FOLDER
-                else FileOpen(location=start, filters=clean_source_filters())
-            )
-            self.push_screen(picker, callback=picked)
-
-        self.push_screen(SourceTypeScreen(), callback=chosen)
+        pick_clean_source(
+            main_screen.query_one(f"#{input_id}", Input),
+            lambda path: self.handle_input_update(input_id, path),
+        )
 
     def update_selected_directory(self, selected_path: Path | None, input_id: str) -> None:
         main_screen = self._get_main_screen()
@@ -722,7 +714,7 @@ class Redfetch(App):
         if slug == servers.get_active_server(self.current_env):
             # Ignore mount-time events for the already-active server.
             return
-        if self.is_updating or self.interface_running or self.provision_running:
+        if self.settings_busy:
             return
         try:
             notices = servers.switch_server(slug)
@@ -737,7 +729,7 @@ class Redfetch(App):
 
     def switch_to_bare_setup(self, env: str) -> None:
         """Leave the active server for the client's own setup."""
-        if self.is_updating or self.interface_running or self.provision_running:
+        if self.settings_busy:
             return
         try:
             notices = servers.switch_to_generic(env)
@@ -749,23 +741,19 @@ class Redfetch(App):
         self.refresh_after_server_change()
         self.notify(f"Server: {config.BARE_SERVER_LABEL}")
 
-    def install_active_patcher(self) -> bool:
-        """Fetch the active server's own patcher"""
-        # laa_enable_running too: both rewrite eqgame.exe, and the payload move must not race it.
-        if (self.is_updating or self.interface_running or self.patcher_install_running
-                or self.laa_enable_running or self.provision_running):
-            return False
+    def install_active_patcher(self) -> None:
+        """Fetch the active server's own patcher."""
+        if self.server_files_busy:
+            return
         context = servers.active_server_context(self.current_env)
         if not patcher.has_download(context):
-            return False
+            return
         self.patcher_install_running = True
         self.notify(f"Downloading the {context.label} patcher...", markup=False)
         self._install_patcher_worker(context)
-        return True
 
-    @work(exclusive=True, group="patcher_group")
-    async def _install_patcher_worker(self, context: servers.ServerContext) -> bool:
-        installed = False
+    @work
+    async def _install_patcher_worker(self, context: servers.ServerContext) -> None:
         try:
             await patcher.install(context)
         except patcher.PatcherError as exc:
@@ -775,24 +763,16 @@ class Redfetch(App):
             print(f"Error in _install_patcher_worker: {exc}")
             self.notify("Couldn't download the patcher.", severity="error")
         else:
-            installed = True
             self.notify(
                 f"The {context.label} patcher is installed in its EverQuest folder.",
                 markup=False,
             )
         finally:
             self.patcher_install_running = False
-        main_screen = self._base_main_screen()
-        if main_screen:
-            # Both the button and the shortcut key off the exe being on disk.
-            main_screen.query_one(ServersTab)._recompute()
-            main_screen.query_one(ShortcutsTab)._recompute()
-        return installed
 
     def enable_active_laa(self) -> bool:
         """Set the 4GB flag on the active server's eqgame.exe."""
-        if (self.is_updating or self.interface_running or self.patcher_install_running
-                or self.laa_enable_running or self.provision_running):
+        if self.server_files_busy:
             return False
         context = servers.active_server_context(self.current_env)
         if laa.status(context.eqpath).state is not laa.LaaState.OFF:
@@ -801,9 +781,8 @@ class Redfetch(App):
         self._enable_laa_worker(context)
         return True
 
-    @work(exclusive=True, group="laa_group")
-    async def _enable_laa_worker(self, context: servers.ServerContext) -> bool:
-        enabled = False
+    @work
+    async def _enable_laa_worker(self, context: servers.ServerContext) -> None:
         try:
             await asyncio.to_thread(laa.enable, context.eqpath)
         except laa.LaaError as exc:
@@ -813,51 +792,28 @@ class Redfetch(App):
             print(f"Error in _enable_laa_worker: {exc}")
             self.notify("Couldn't update eqgame.exe.", severity="error")
         else:
-            enabled = True
             self.notify(
                 f"eqgame.exe can now use up to 4GB of memory. "
                 f"The original is kept as {laa.BACKUP_NAME}."
             )
         finally:
             self.laa_enable_running = False
-        main_screen = self._base_main_screen()
-        if main_screen:
-            main_screen.query_one(ServersTab)._recompute()
-        return enabled
 
-    def provision_server(self, payload: dict, *, switch_after: bool = False) -> bool:
+    def provision_server(self, payload: dict, *, switch_after: bool = False) -> None:
         """Create a server's EverQuest folder from the clean RoF2 copy, then set it up."""
-        if (self.is_updating or self.interface_running or self.patcher_install_running
-                or self.laa_enable_running or self.provision_running):
-            # The tab's own _busy() misses the patcher and LAA runs, so we need this.
-            self.notify("redfetch is busy; try again when it finishes.", severity="warning")
-            return False
-        env = self.current_env
-        slug = payload["slug"]
-        try:
-            # Another terminal's CLI can claim the slug while the dialog sits open.
-            if servers.is_server_configured(slug, env):
-                raise ValueError(
-                    f"{servers.server_label(slug, env)} already has an EverQuest folder."
-                )
-            if slug not in servers.list_servers(env):
-                servers.validate_server_slug(slug, must_be_new=True)
-        except ValueError as exc:
-            self.notify(str(exc), severity="error", markup=False)
-            return False
+        if self.server_files_busy:
+            self.notify(BUSY_MESSAGE, severity="warning")
+            return
         self._provision_cancel = threading.Event()
-        # Set before provision_running or the Cancel button stays disabled.
         self.provision_cancellable = True
         self.provision_running = True
-        self._provision_worker(payload, env=env, switch_after=switch_after)
-        return True
+        self._provision_worker(payload, env=self.current_env, switch_after=switch_after)
 
-    @work(exclusive=True, group="provision_group")
-    async def _provision_worker(self, payload: dict, *, env: str, switch_after: bool) -> bool:
+    @work
+    async def _provision_worker(self, payload: dict, *, env: str, switch_after: bool) -> None:
         worker = get_current_worker()
         stop = self._provision_cancel
         slug = payload["slug"]
-        created = False
 
         def report(label: str, fraction: float | None) -> None:
             self.post_message(ProvisionProgress(label, fraction))
@@ -868,27 +824,28 @@ class Redfetch(App):
                 env=env,
                 source=payload["source"],
                 destination=payload["destination"],
-                label=payload.get("label") or "",
-                patcher_url=payload.get("patcher_url") or "",
-                patcher_exe=payload.get("patcher_exe") or "",
+                label=payload["label"],
+                patcher_url=payload["patcher_url"],
+                patcher_exe=payload["patcher_exe"],
                 progress=report,
                 # Quitting cancels every worker; the copy thread has to hear about it too.
                 cancelled=lambda: stop.is_set() or worker.is_cancelled,
             )
         except provision.ProvisionCancelled as exc:
-            # Subclasses ProvisionError, so it has to be caught first.
             self.notify(str(exc), severity="warning", markup=False)
+            return
         except provision.ProvisionError as exc:
             self.notify(str(exc), severity="error", markup=False)
+            return
         except ValueError as exc:
-            # add_server refused after the folder landed: it's real, just not registered.
+            # Registration failed after the folder was created.
             self.notify(
                 f"{payload['destination']} was created, but adding the server failed: "
                 f'{exc} Add it with "use an existing folder".',
                 severity="error", markup=False,
             )
+            return
         else:
-            created = True
             for notice in result.notices:
                 self.notify(notice, severity="warning", markup=False)
             self.notify(f"{servers.server_label(slug, env)} is ready to play.", markup=False)
@@ -896,15 +853,12 @@ class Redfetch(App):
             self.provision_running = False
             self.provision_cancellable = False
             self.refresh_after_server_change()
-        if created and switch_after:
-            # Must wait until provision_running is cleared.            
+        # After the finally: switching is refused while provision_running is set.
+        if switch_after:
             self.switch_active_server(slug)
-        return created
 
     def cancel_provision(self) -> None:
         """Stop the copy. Nothing is left behind."""
-        if not self.provision_running:
-            return
         if not self.provision_cancellable:
             self.notify("Too late to cancel — finishing setup.", severity="warning")
             return
@@ -1124,7 +1078,7 @@ class Redfetch(App):
 
     def handle_update_watched(self) -> None:
         """Handle the update process for watched resources."""
-        if self.is_updating or self.provision_running:
+        if self.updates_busy:
             return
         self.notify("Updating watched resources...")
         self.is_updating = True
@@ -1241,7 +1195,7 @@ class Redfetch(App):
     def handle_update_resource_id(self) -> None:
         main_screen = self._get_main_screen()
         # Can be invoked via palette even when the button is disabled.
-        if self.is_updating or self.provision_running or not main_screen:
+        if self.updates_busy or not main_screen:
             return
 
         input_widget = main_screen.query_one("#resource_id_input", Input)
@@ -1284,7 +1238,7 @@ class Redfetch(App):
         # The switch already reflects the user's toggle; SettingsTab.on_show re-probes the fs.
 
     def handle_reset_downloads(self) -> None:
-        if self.is_updating or self.provision_running:
+        if self.updates_busy:
             return
         self.notify("Resetting all download dates...")
         self.is_updating = True
@@ -1306,7 +1260,7 @@ class Redfetch(App):
 
     def handle_redguides_interface(self) -> None:
         if self.provision_running:
-            # Reachable via ctrl+r and palette even while widgets are disabled.
+            # The command palette bypasses the disabled key binding.
             self.notify("Wait for the server setup to finish.", severity="warning")
             return
         self.interface_running = True

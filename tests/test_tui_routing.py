@@ -6,11 +6,13 @@ objects — no App is mounted.
 """
 import asyncio
 from contextlib import nullcontext
+from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
 from rich.text import Text
 from textual.content import Content
+from textual.reactive import Reactive
 from textual.widgets.option_list import Option
 
 from redfetch import config
@@ -34,6 +36,16 @@ finally:
 
 
 # --- fixtures ----------------------------------------------------------------
+
+class FakeApp(SimpleNamespace):
+    """Use the app's real busy checks without mounting Textual."""
+
+    is_updating = interface_running = provision_running = False
+    patcher_install_running = laa_enable_running = False
+    updates_busy = tui.Redfetch.updates_busy
+    settings_busy = tui.Redfetch.settings_busy
+    server_files_busy = tui.Redfetch.server_files_busy
+
 
 @pytest.fixture
 def fake_app():
@@ -161,8 +173,7 @@ def _patcher_button(*, context, running=False, enabling=False):
     """Drive ServersTab._refresh_patcher_button with stand-ins; real patcher gates."""
     button = FakeButton()
     tab = SimpleNamespace(
-        app=SimpleNamespace(patcher_install_running=running, laa_enable_running=enabling,
-                            provision_running=False),
+        app=FakeApp(patcher_install_running=running, laa_enable_running=enabling),
         query_one=lambda selector, _type=None: button,
     )
     tui_servers.ServersTab._refresh_patcher_button(tab, context)
@@ -238,32 +249,29 @@ def test_patcher_button_explains_a_patcher_with_no_link(tmp_path):
 @pytest.mark.parametrize(
     "flag", ["patcher_install_running", "laa_enable_running", "provision_running"])
 def test_install_active_patcher_refuses_while_busy(flag):
-    """A second press must not cancel-and-restart the worker, and the payload move
+    """A second press must not start a second download, and the payload move
     must not race an LAA rewrite of eqgame.exe."""
     calls = []
-    fields = dict(
-        is_updating=False, interface_running=False, patcher_install_running=False,
-        laa_enable_running=False, provision_running=False, current_env="EMU",
+    app = FakeApp(
+        current_env="EMU",
         notify=lambda *a, **k: calls.append("notify"),
         _install_patcher_worker=lambda ctx: calls.append("worker"),
     )
-    fields[flag] = True
-    app = SimpleNamespace(**fields)
-    assert tui.Redfetch.install_active_patcher(app) is False
+    setattr(app, flag, True)
+    tui.Redfetch.install_active_patcher(app)
     assert calls == []
 
 
 def test_install_active_patcher_starts_and_latches(monkeypatch, tmp_path):
     started = []
-    app = SimpleNamespace(
-        is_updating=False, interface_running=False, patcher_install_running=False,
-        laa_enable_running=False, provision_running=False, current_env="EMU",
+    app = FakeApp(
+        current_env="EMU",
         notify=lambda *a, **k: None,
         _install_patcher_worker=lambda ctx: started.append(ctx.label),
     )
     monkeypatch.setattr(tui.servers, "active_server_context", lambda env: _context(tmp_path))
 
-    assert tui.Redfetch.install_active_patcher(app) is True
+    tui.Redfetch.install_active_patcher(app)
 
     assert app.patcher_install_running is True  # the reentry latch
     assert started == ["Project Lazarus"]
@@ -291,7 +299,7 @@ def _confirm_custom(monkeypatch, tmp_path, *, url="", exe="", folder=None):
         query_one=lambda selector, _type=None: widgets[selector],
         _is_custom=lambda: True,
         _is_provision=lambda: False,
-        _locked=None,
+        _current_slug=lambda: widgets["#add_slug"].value,
         BROWSE=tui_servers.AddServerScreen.BROWSE,
         dismiss=lambda payload: dismissed.append(payload),
     )
@@ -342,7 +350,7 @@ def _shortcuts_recompute(monkeypatch, runnables):
     """Drive ShortcutsTab._recompute over a controlled registry; real gates."""
     buttons = {}
     tab = SimpleNamespace(
-        app=SimpleNamespace(is_updating=False, provision_running=False),
+        app=FakeApp(),
         query_one=lambda selector, _type=None: buttons.setdefault(selector, FakeButton()),
     )
     monkeypatch.setattr(tui.shortcuts, "RUNNABLES", tuple(runnables))
@@ -408,6 +416,22 @@ def test_shortcuts_tab_reconditions_on_a_server_switch():
     )
     tui_shortcuts.ShortcutsTab.on_mount(tab)
     assert "active_server" in watched
+    assert "patcher_install_running" in watched  # the new exe arrives without a path change
+
+
+def test_servers_tab_watches_the_flags_its_buttons_show():
+    """Nothing else repaints them when a download, a 4GB change or the cancel window ends."""
+    watched = []
+    tab = SimpleNamespace(
+        app=SimpleNamespace(),
+        watch=lambda obj, attr, callback, init=True: watched.append(attr),
+        _recompute=lambda: None, _refresh_buttons=lambda: None,
+    )
+    tui_servers.ServersTab.on_mount(tab)
+    flags = {"patcher_install_running", "laa_enable_running", "provision_cancellable"}
+    assert flags <= set(watched)
+    # Textual accepts a watch on a plain attribute, but it never fires.
+    assert all(isinstance(getattr(tui.Redfetch, flag), Reactive) for flag in flags)
 
 
 def test_bare_row_with_stale_active_server_is_display_only(fake_app, monkeypatch):
@@ -487,12 +511,11 @@ def test_stale_active_server_falls_back_to_bare(fake_app, monkeypatch):
 LAZ = "login.eqemulator.net:5999"
 
 
-def _run_patcher_button(monkeypatch, *, context):
+def _run_patcher_button(monkeypatch, *, context, **flags):
     """Drive ServersTab._refresh_run_patcher_button against the real shortcuts registry."""
     button = FakeButton()
     tab = SimpleNamespace(
-        app=SimpleNamespace(provision_running=False, patcher_install_running=False,
-                            laa_enable_running=False),
+        app=FakeApp(**flags),
         query_one=lambda selector, _type=None: button,
     )
     monkeypatch.setattr(config, "settings", SimpleNamespace(ENV="EMU"))
@@ -514,6 +537,15 @@ def test_run_patcher_button_names_the_exe_in_its_tooltip(monkeypatch, tmp_path):
 
     assert button.disabled is False
     assert button.tooltip.plain == "PEQ [TAKP] Patcher.exe - Run the emu server's own patcher."
+
+
+@pytest.mark.parametrize(
+    "flag", ["patcher_install_running", "laa_enable_running", "provision_running"])
+def test_run_patcher_button_waits_while_server_files_change(monkeypatch, tmp_path, flag):
+    """run_target has no busy check of its own."""
+    (tmp_path / "Patcher.exe").write_bytes(b"MZ")
+    context = _context(tmp_path, patcher_exe="Patcher.exe")
+    assert _run_patcher_button(monkeypatch, context=context, **{flag: True}).disabled is True
 
 
 def _eqhost_button(monkeypatch, *, eq_dir=None, provisioning=False):
@@ -578,12 +610,11 @@ def test_pressing_the_eqhost_button_opens_the_shortcut():
 def _write_app(monkeypatch, context, **flags):
     notices = []
     fields = dict(
-        is_updating=False, interface_running=False, patcher_install_running=False,
-        provision_running=False, current_env="EMU",
+        current_env="EMU",
         notify=lambda msg, **kw: notices.append((str(msg), kw)),
     )
     monkeypatch.setattr(tui.servers, "active_server_context", lambda env: context)
-    return SimpleNamespace(**{**fields, **flags}), notices
+    return FakeApp(**{**fields, **flags}), notices
 
 
 # --- the 4GB button ---
@@ -597,8 +628,7 @@ def _laa_button(*, context, running=False, enabling=False):
     """Drive ServersTab._refresh_laa_button with stand-ins; the real laa gates."""
     button = FakeButton()
     tab = SimpleNamespace(
-        app=SimpleNamespace(patcher_install_running=running, laa_enable_running=enabling,
-                            provision_running=False),
+        app=FakeApp(patcher_install_running=running, laa_enable_running=enabling),
         query_one=lambda selector, _type=None: button,
     )
     tui_servers.ServersTab._refresh_laa_button(tab, context)
@@ -609,6 +639,7 @@ def test_laa_button_waits_for_a_folder(tmp_path):
     button = _laa_button(context=_context(tmp_path, eqpath=""))
     assert button.disabled is True
     assert "folder first" in button.tooltip.plain
+    assert "Settings tab" not in button.tooltip.plain
 
 
 def test_laa_button_names_a_folder_that_isnt_everquest(tmp_path):
@@ -671,7 +702,6 @@ def test_laa_button_keeps_free_text_literal(tmp_path):
 def _laa_app(monkeypatch, context, **flags):
     runs = []
     laa_fields = dict(
-        laa_enable_running=False,
         _enable_laa_worker=lambda ctx: runs.append(ctx.label),
     )
     app, notices = _write_app(monkeypatch, context, **{**laa_fields, **flags})
@@ -718,23 +748,18 @@ def test_patcher_button_waits_out_a_laa_change(tmp_path):
     assert "4GB memory" in button.tooltip.plain
 
 
-def test_laa_worker_resets_the_latch_and_recomputes(monkeypatch, tmp_path):
+def test_laa_worker_resets_the_latch(monkeypatch, tmp_path):
     """The finally must clear the latch, or one click disables the buttons for good."""
-    recomputes = []
-    screen = SimpleNamespace(query_one=lambda sel: SimpleNamespace(
-        _recompute=lambda: recomputes.append("servers")))
     app = SimpleNamespace(
         laa_enable_running=True,
         notify=lambda *a, **k: None,
-        _base_main_screen=lambda: screen,
     )
     monkeypatch.setattr(tui.laa, "enable", lambda path: None)
 
     body = tui.Redfetch._enable_laa_worker.__wrapped__
-    assert asyncio.run(body(app, _context(tmp_path))) is True
+    asyncio.run(body(app, _context(tmp_path)))
 
     assert app.laa_enable_running is False
-    assert recomputes == ["servers"]
 
 
 def test_laa_worker_reports_failure_and_still_resets(monkeypatch, tmp_path):
@@ -743,7 +768,6 @@ def test_laa_worker_reports_failure_and_still_resets(monkeypatch, tmp_path):
     app = SimpleNamespace(
         laa_enable_running=True,
         notify=lambda msg, **kw: notices.append((str(msg), kw)),
-        _base_main_screen=lambda: None,
     )
 
     def refuse(path):
@@ -752,7 +776,7 @@ def test_laa_worker_reports_failure_and_still_resets(monkeypatch, tmp_path):
     monkeypatch.setattr(tui.laa, "enable", refuse)
 
     body = tui.Redfetch._enable_laa_worker.__wrapped__
-    assert asyncio.run(body(app, _context(tmp_path))) is False
+    asyncio.run(body(app, _context(tmp_path)))
 
     assert app.laa_enable_running is False
     message, kwargs = notices[0]
@@ -804,22 +828,34 @@ def _configure(monkeypatch, result_payload, *, slug="lazarus"):
         ),
         _busy=lambda: False,
     )
-    tui_servers.ServersTab._configure_server(tab, slug, switch_after=True)
+    tui_servers.ServersTab._configure_server(tab, slug)
     callbacks[0](result_payload)
     return SimpleNamespace(added=added, switched=switched,
                            notices=notices, provisioned=provisioned)
 
 
 def _browse_payload(folder):
-    return {"mode": tui_servers.AddServerScreen.BROWSE, "eqpath": str(folder)}
+    return {"mode": tui_servers.AddServerScreen.BROWSE, "eqpath": str(folder),
+            "slug": "lazarus", "label": "", "patcher_url": "", "patcher_exe": ""}
 
 
 def test_configure_server_adds_the_folder_the_dialog_returned(monkeypatch, tmp_path):
     """The other add site: clicking an unconfigured row opens the same dialog."""
     folder = _eq_folder(tmp_path)
     result = _configure(monkeypatch, _browse_payload(folder))
-    assert result.added == [("lazarus", {"env": "EMU", "eqpath": str(folder)})]
+    assert result.added == [("lazarus", {"env": "EMU", "eqpath": str(folder),
+                                        "label": "", "patcher_url": "", "patcher_exe": ""})]
     assert result.switched == ["lazarus"]
+
+
+def test_add_button_saves_custom_details_without_switching(monkeypatch, tmp_path):
+    payload = _browse_payload(tmp_path)
+    payload.update(slug="custom", label="Custom", patcher_exe="custom.exe")
+    result = _configure(monkeypatch, payload, slug=None)
+    assert result.added == [("custom", {"env": "EMU", "eqpath": str(tmp_path),
+                                       "label": "Custom", "patcher_url": "",
+                                       "patcher_exe": "custom.exe"})]
+    assert not result.switched
 
 
 def test_configure_server_routes_a_provision_to_the_worker(monkeypatch, tmp_path):
@@ -830,6 +866,12 @@ def test_configure_server_routes_a_provision_to_the_worker(monkeypatch, tmp_path
     assert result.added == [] and result.switched == []
     # switch_after rides through, so the row you clicked still becomes active.
     assert result.provisioned == [(payload, True)]
+
+
+def test_the_add_button_provisions_without_switching(monkeypatch, tmp_path):
+    payload = {"mode": "provision", "slug": "custom",
+               "source": "D:/rof2.zip", "destination": str(tmp_path / "new")}
+    assert _configure(monkeypatch, payload, slug=None).provisioned == [(payload, False)]
 
 
 def test_configure_server_ignores_a_cancelled_dialog(monkeypatch):
@@ -1072,22 +1114,28 @@ def test_recompose_derives_nothing_when_the_mount_was_skipped():
 def test_select_clean_source_asks_file_or_folder_then_routes():
     """One button for both source kinds: the chooser modal picks the picker."""
     pushed = []
+    saved = []
     input_widget = FakeInput("")
     screen = SimpleNamespace(query_one=lambda selector, _type=None: input_widget)
     app = SimpleNamespace(
         _get_main_screen=lambda: screen,
         push_screen=lambda modal, callback=None: pushed.append((modal, callback)),
-        handle_input_update=lambda input_id, value: None,
+        handle_input_update=lambda input_id, value: saved.append((input_id, value)),
     )
+    input_widget.app = app
 
     tui.Redfetch.select_clean_source(app, "clean_source_input")
     chooser, chosen = pushed[0]
-    assert isinstance(chooser, tui.SourceTypeScreen)
+    assert isinstance(chooser, tui_widgets.SourceTypeScreen)
 
-    chosen(tui.SourceTypeScreen.FILE)
-    chosen(tui.SourceTypeScreen.FOLDER)
+    chosen(tui_widgets.SourceTypeScreen.FILE)
+    chosen(tui_widgets.SourceTypeScreen.FOLDER)
     chosen(None)  # cancelled: no picker
-    assert [type(modal) for modal, _ in pushed[1:]] == [tui.FileOpen, tui.SelectDirectory]
+    assert [type(modal) for modal, _ in pushed[1:]] == [tui_widgets.FileOpen, tui.SelectDirectory]
+    pushed[1][1](Path("rof2.zip"))
+    pushed[2][1](None)
+    assert input_widget.value == "rof2.zip"
+    assert saved == [("clean_source_input", "rof2.zip")]
 
 
 def test_rebuild_keeps_the_row_you_moved_to(monkeypatch):
