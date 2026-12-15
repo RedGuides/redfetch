@@ -4,8 +4,10 @@ import hashlib
 import os
 import sqlite3
 
+import httpx
+
 from conftest import _install_settings
-from redfetch import navmesh
+from redfetch import navmesh, net
 
 
 MQMESH_URL = "https://mqmesh.com/updater.json"
@@ -177,6 +179,59 @@ navmesh = ["gfaydark.navmesh"]
     assert ok is True
     assert downloaded == []
     assert (navmesh_dir / "gfaydark.navmesh").read_bytes() == b"my hand-tuned mesh"
+
+
+def test_zone_names_that_arent_file_names_are_skipped(tmp_path, monkeypatch):
+    """The manifest names the file, so a zone like ../x would write outside the folder."""
+    _install_sync_env(tmp_path, monkeypatch)
+    db_path = _make_db(tmp_path)
+
+    remote = {zone: b"mesh" for zone in ("gfaydark", "../x", "a/b", "x:y", "con")}
+    downloaded: list[str] = []
+    _patch_network(monkeypatch, _manifest_for(remote), remote, downloaded)
+
+    assert asyncio.run(navmesh.sync_navmeshes(db_path)) is True
+    assert downloaded == ["gfaydark.navmesh"]
+
+
+def _serve_meshes(monkeypatch, remote, dead=()):
+    """Run the real download against a fake mesh host, recording requests. Zones in *dead* answer 404."""
+    requests: list[httpx.Request] = []
+
+    def serve(request):
+        requests.append(request)
+        zone = request.url.path.removeprefix("/").removesuffix(".navmesh")
+        return httpx.Response(404) if zone in dead else httpx.Response(200, content=remote[zone])
+
+    async def fake_fetch(db_path, url):
+        return _manifest_for(remote)
+
+    monkeypatch.setattr(navmesh, "fetch_manifest", fake_fetch)
+    monkeypatch.setattr(
+        net, "new_unauth_client", lambda: httpx.AsyncClient(transport=httpx.MockTransport(serve))
+    )
+    return requests
+
+
+def test_meshes_download_on_the_unauth_client(tmp_path, monkeypatch):
+    """Meshes come from other sites, so they use the client that carries no credentials."""
+    _install_sync_env(tmp_path, monkeypatch)
+    requests = _serve_meshes(monkeypatch, {"gfaydark": b"gfay-mesh"})
+
+    assert asyncio.run(navmesh.sync_navmeshes(_make_db(tmp_path))) is True
+    assert [str(r.url) for r in requests] == ["https://meshes.example/gfaydark.navmesh"]
+
+
+def test_a_dead_link_doesnt_stop_the_other_meshes(tmp_path, monkeypatch):
+    navmesh_dir = _install_sync_env(tmp_path, monkeypatch)
+    _serve_meshes(monkeypatch, {"deadlink": b"gone", "gfaydark": b"gfay-mesh"}, dead={"deadlink"})
+    events: list[tuple] = []
+
+    ok = asyncio.run(navmesh.sync_navmeshes(_make_db(tmp_path), on_event=events.append))
+
+    assert ok is False
+    assert os.listdir(navmesh_dir) == ["gfaydark.navmesh"]
+    assert ("done", "deadlink.navmesh", "error") in events
 
 
 def test_blank_manifest_url_skips_without_fetching(tmp_path, monkeypatch):

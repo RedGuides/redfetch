@@ -13,9 +13,11 @@ import httpx
 import aiosqlite
 from hishel import AsyncSqliteStorage
 from hishel.httpx import AsyncCacheClient
+from pathvalidate import is_valid_filename
 
 # local
 from redfetch import config
+from redfetch import net
 from redfetch import servers
 from redfetch.sync_types import SyncEventCallback
 from redfetch.utils import get_vvmq_path
@@ -181,12 +183,16 @@ async def download_navmesh_file(
     """Download a single navmesh file."""
     file_path = os.path.join(navmesh_dir, nm.filename)
 
-    ok = await download_file_async(
-        client,
-        nm.download_url,
-        file_path,
-        expected_md5=nm.remote_hash
-    )
+    try:
+        ok = await download_file_async(
+            client,
+            nm.download_url,
+            file_path,
+            expected_md5=nm.remote_hash
+        )
+    except httpx.HTTPError as e:
+        print(f"navmesh: {nm.filename} failed: {e}")
+        return False
 
     if ok:
         # Update local cache in DB
@@ -241,7 +247,7 @@ async def sync_navmeshes(
 
     protected_meshes = get_protected_navmeshes()
 
-    async with httpx.AsyncClient(timeout=30.0) as client:
+    async with net.new_unauth_client() as client:
         # 1: Fetch manifest
         print(f"navmesh: manifest source {manifest_url}")
         manifest = await fetch_manifest(db_path, manifest_url)
@@ -262,7 +268,8 @@ async def sync_navmeshes(
             download_url = mesh_info.get("link", "")
             remote_hash = mesh_info.get("hash", "").lower()
 
-            if not download_url or not remote_hash:
+            # the zone name comes from the manifest, and "../x" would land outside the folder
+            if not download_url or not remote_hash or not is_valid_filename(filename):
                 continue
 
             # Check if file is protected
