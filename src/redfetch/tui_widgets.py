@@ -5,7 +5,7 @@ from pathlib import Path
 
 # third-party
 from rich.text import Text
-from textual_fspicker import FileOpen, Filters, SelectDirectory
+from textual_fspicker import FileOpen, Filters
 
 # textual framework
 from textual.containers import ScrollableContainer
@@ -16,7 +16,7 @@ from redfetch import config
 from redfetch import provision
 from redfetch import servers
 from redfetch import utils
-from redfetch.tui_modals import SourceTypeScreen
+from redfetch.tui_modals import FolderPicker, SourceTypeScreen
 
 
 TRISTATE_VALUES = tuple(config.TRISTATE_LABELS)
@@ -43,7 +43,7 @@ def pick_clean_source(field: Input, save: Callable[[str], None]) -> None:
             return
         start = utils.nearest_dir(field.value.strip())
         picker = (
-            SelectDirectory(location=start) if kind == SourceTypeScreen.FOLDER
+            FolderPicker(location=start) if kind == SourceTypeScreen.FOLDER
             else FileOpen(location=start, filters=clean_source_filters())
         )
         field.app.push_screen(picker, callback=picked)

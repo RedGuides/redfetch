@@ -1,13 +1,19 @@
 """App-driven modal screens."""
 # standard
 import asyncio
+import os
+from pathlib import Path
+
+# third-party
+from textual_fspicker import SelectDirectory
+from textual_fspicker.parts import DirectoryNavigation
 
 # textual framework
 from textual import on
 from textual.app import ComposeResult
 from textual.containers import Center, Grid
 from textual.screen import ModalScreen
-from textual.widgets import Button, Label
+from textual.widgets import Button, Input, Label
 
 # local
 from redfetch import post_update
@@ -146,6 +152,24 @@ class SourceTypeScreen(ModalScreen[str | None]):
     @on(Button.Pressed, "#source_cancel")
     def handle_cancel_pressed(self, event: Button.Pressed) -> None:
         self.dismiss(None)
+
+
+class FolderPicker(SelectDirectory):
+    """Select also takes a typed path; fspicker only reads one on Enter."""
+
+    @on(Button.Pressed, "#select")
+    def _select_typed_path(self, event: Button.Pressed) -> None:
+        typed = self.query_one(Input).value.strip()
+        if not typed:
+            return  # fspicker's own handler picks the folder shown
+        event.stop()
+        event.prevent_default()
+        shown = self.query_one(DirectoryNavigation).location
+        folder = os.path.join(shown, os.path.expanduser(typed))
+        if os.path.isdir(folder):
+            self.dismiss(Path(folder).resolve())
+        else:
+            self.notify(self.ERROR_A_DIRECTORY_MUST_EXIST, severity="error")
 
 
 class UninstallScreen(ModalScreen):

@@ -40,7 +40,7 @@ dependencies = [
     "rich~=15.0",
     "tenacity~=9.1",
     "textual~=8.2",
-    "textual-fspicker~=1.0",
+    "textual-fspicker~=1.1",
     "tomlkit>=0.15,<0.16",
     "typer>=0.29,<0.30",
     "pywin32; sys_platform == 'win32'"

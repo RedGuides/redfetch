@@ -12,7 +12,6 @@ from itertools import cycle
 # third-party
 import httpx
 from dynaconf import ValidationError
-from textual_fspicker import SelectDirectory
 
 # textual framework
 from textual import work
@@ -44,7 +43,7 @@ from redfetch.sync_types import ExecutionPlan, SyncEvent, SyncOutcome
 from redfetch.runtime_errors import display_fatal_error
 from redfetch.tui_account import AccountTab
 from redfetch.tui_fetch import FetchTab
-from redfetch.tui_modals import UninstallScreen, _TuiPostUpdate
+from redfetch.tui_modals import FolderPicker, UninstallScreen, _TuiPostUpdate
 from redfetch.tui_servers import BUSY_MESSAGE, ProvisionProgress, ServersTab
 from redfetch.tui_settings import SettingsTab, get_staff_pick_ids_for_env
 from redfetch.tui_shortcuts import ShortcutsTab
@@ -52,9 +51,7 @@ from redfetch.tui_widgets import (
     BARE_SETUP_ID, pick_clean_source, set_tristate, tristate_label,
 )
 
-# for dev mode, from root dir:
-# "hatch shell dev"
-# "textual run --dev .\src\redfetch\main.py"
+# dev mode, from root dir: "hatch shell dev", then "textual run --dev .\src\redfetch\main.py"
 
 
 def _startup_update_summary(execution_plan: ExecutionPlan) -> tuple[int, str]:
@@ -511,7 +508,7 @@ class Redfetch(App):
             start_dir = Path.home()
 
         self.push_screen(
-            SelectDirectory(location=start_dir),
+            FolderPicker(location=start_dir),
             callback=lambda path: self.update_selected_directory(path, input_id)
         )
 
@@ -838,7 +835,6 @@ class Redfetch(App):
             self.notify(str(exc), severity="error", markup=False)
             return
         except ValueError as exc:
-            # Registration failed after the folder was created.
             self.notify(
                 f"{payload['destination']} was created, but adding the server failed: "
                 f'{exc} Add it with "use an existing folder".',

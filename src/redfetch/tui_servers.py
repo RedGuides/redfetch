@@ -3,7 +3,6 @@
 from pathlib import Path
 
 # third-party
-from textual_fspicker import SelectDirectory
 from rich.console import detect_legacy_windows
 from rich.markup import escape
 from rich.text import Text
@@ -29,6 +28,7 @@ from redfetch import provision
 from redfetch import servers
 from redfetch import shortcuts
 from redfetch import utils
+from redfetch.tui_modals import FolderPicker
 from redfetch.tui_widgets import BARE_SETUP_ID, pick_clean_source
 
 
@@ -615,7 +615,7 @@ class AddServerScreen(ModalScreen[dict | None]):
             if path:
                 self.query_one("#add_folder", Input).value = str(path)
 
-        self.app.push_screen(SelectDirectory(location=start), callback=picked)
+        self.app.push_screen(FolderPicker(location=start), callback=picked)
 
     @on(Button.Pressed, "#add_source_browse")
     def handle_source_browse(self, event: Button.Pressed) -> None:

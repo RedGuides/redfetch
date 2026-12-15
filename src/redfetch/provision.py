@@ -538,11 +538,7 @@ async def provision(slug: str, *, env: str, source: str, destination: str,
                     label: str = "", patcher_url: str = "", patcher_exe: str = "",
                     progress: ProgressCallback | None = None,
                     cancelled: Callable[[], bool] | None = None) -> ProvisionResult:
-    """Build a new server's EverQuest folder from the clean RoF2 source, then add the server.
-
-    A failure before the folder is in place leaves nothing behind. After that, patcher and
-    4GB failures come back as notices, since the user can redo both from the TUI.
-    """
+    """Create a server's folder and add it; recoverable failures become notices."""
     dest_path = Path(destination)
     if str(dest_path) == ".":  # Path("") is "." too: both mean the current folder
         raise ProvisionError("The new EverQuest folder needs a destination.")

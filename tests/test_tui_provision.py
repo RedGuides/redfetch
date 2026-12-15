@@ -105,7 +105,6 @@ def test_worker_styles_a_cancel_as_a_notice(monkeypatch):
     message, kwargs = log.notices[0]
     assert kwargs["severity"] == "warning"
     assert "cancelled" in message
-    assert log.switched == []
     assert log.switched == []  # nothing was created to switch to
 
 

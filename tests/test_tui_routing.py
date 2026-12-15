@@ -840,7 +840,7 @@ def _browse_payload(folder):
 
 
 def test_configure_server_adds_the_folder_the_dialog_returned(monkeypatch, tmp_path):
-    """The other add site: clicking an unconfigured row opens the same dialog."""
+    """Clicking an unconfigured row opens the same dialog as Add."""
     folder = _eq_folder(tmp_path)
     result = _configure(monkeypatch, _browse_payload(folder))
     assert result.added == [("lazarus", {"env": "EMU", "eqpath": str(folder),
@@ -1131,7 +1131,7 @@ def test_select_clean_source_asks_file_or_folder_then_routes():
     chosen(tui_widgets.SourceTypeScreen.FILE)
     chosen(tui_widgets.SourceTypeScreen.FOLDER)
     chosen(None)  # cancelled: no picker
-    assert [type(modal) for modal, _ in pushed[1:]] == [tui_widgets.FileOpen, tui.SelectDirectory]
+    assert [type(modal) for modal, _ in pushed[1:]] == [tui_widgets.FileOpen, tui_widgets.FolderPicker]
     pushed[1][1](Path("rof2.zip"))
     pushed[2][1](None)
     assert input_widget.value == "rof2.zip"

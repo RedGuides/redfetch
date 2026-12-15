@@ -27,9 +27,7 @@ CATEGORY_MAP = {
     29: "uifiles"
 }
 
-# MQ Client environments (dynaconf envs)
-# Tokens are persisted (REDFETCH_ENV, DB names, [EMU] settings sections) and never change;
-# they're also reserved against server slugs. Labels name the game build.
+# MQ clients. Tokens are persisted, so never rename one.
 ENVS = {"LIVE": "Live", "TEST": "Test", "EMU": "RoF2"}
 DEFAULT_ENV = next(iter(ENVS))  # first client is the default
 
@@ -550,18 +548,12 @@ def _migrate_local_settings(config_dir):
 
 
 def active_settings():
-    """Settings view for the active env.
-
-    Use this instead of bare `settings.X` for env-scoped keys
-    """
+    """Settings for the active env, needed for env-scoped keys."""
     return settings.from_env(settings.ENV)
 
 
 def reload_settings():
-    """Reload settings from disk and invalidate from_env() clones.
-
-    useful until a future dynaconf's reload() clears env_cache
-    """
+    """Reload settings from disk, cached env views included."""
     settings.reload()
     settings.__core__.config.env_cache.clear()
 
