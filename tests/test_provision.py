@@ -3,6 +3,7 @@ import asyncio
 import dataclasses
 import io
 import os
+import signal
 import stat
 import zipfile
 from collections import namedtuple
@@ -162,7 +163,7 @@ def test_other_extensions_name_the_shapes(tmp_path):
 
 
 def test_missing_source_says_so(tmp_path):
-    with pytest.raises(provision.ProvisionError, match="isn't there anymore"):
+    with pytest.raises(provision.ProvisionError, match="wasn't found"):
         provision.classify_source(str(tmp_path / "gone.zip"))
 
 
@@ -357,7 +358,7 @@ def test_the_clean_source_lands_in_emu_whatever_env_is_active(tmp_path, monkeypa
     """Reads are unconditionally from [EMU]; a write to the active env would be lost."""
     monkeypatch.setenv("REDFETCH_ENV", "LIVE")
     _install_settings(tmp_path, monkeypatch)
-    source = str(tmp_path / "rof2.zip")
+    source = str(_zip(tmp_path, name="rof2.zip"))
     provision.set_clean_source(source)
     assert provision.clean_source() == source
 
@@ -365,9 +366,27 @@ def test_the_clean_source_lands_in_emu_whatever_env_is_active(tmp_path, monkeypa
 def test_a_relative_clean_source_is_saved_as_absolute(tmp_path, monkeypatch):
     """A relative path would go missing once redfetch runs from another folder."""
     _install_settings(tmp_path, monkeypatch)
+    _zip(tmp_path, name="rof2.zip")
     monkeypatch.chdir(tmp_path)
     provision.set_clean_source("rof2.zip")
     assert Path(provision.clean_source()) == tmp_path / "rof2.zip"
+
+
+def test_set_clean_source_refuses_a_source_it_cant_read(tmp_path, monkeypatch):
+    """Only the first source named is remembered, so a bad one would stick."""
+    written = []
+    monkeypatch.setattr(config, "update_setting", lambda *args, **kw: written.append(args))
+    archive = tmp_path / "rof2.rar"
+    archive.write_bytes(b"Rar!")
+    with pytest.raises(provision.ProvisionError, match=".zip"):
+        provision.set_clean_source(str(archive))
+    assert written == []
+
+
+def test_an_archive_kept_in_a_servers_folder_is_still_a_clean_source(served_lazarus):
+    """Playing patches the folder's files, not a zip that sits among them."""
+    archive = _zip(served_lazarus)
+    assert provision.check_source(str(archive)) is provision.SourceKind.ZIP
 
 
 # --- free space --------------------------------------------------------------
@@ -681,6 +700,7 @@ def chain(monkeypatch):
     monkeypatch.setattr(laa, "enable", lambda path: calls.append(("laa", path)))
     monkeypatch.setattr(servers, "add_server", lambda slug, **kw: calls.append(("add", kw["eqpath"])))
     monkeypatch.setattr(utils, "dx9_missing", lambda: False)
+    monkeypatch.setattr(provision, "clean_source_conflicts", lambda path: [])
     return calls
 
 
@@ -712,6 +732,7 @@ def test_a_custom_server_provisions_from_the_values_the_caller_collected(tmp_pat
     monkeypatch.setattr(servers, "list_servers", lambda env: {})
     monkeypatch.setattr(laa, "enable", lambda path: None)
     monkeypatch.setattr(utils, "dx9_missing", lambda: False)
+    monkeypatch.setattr(provision, "clean_source_conflicts", lambda path: [])
     monkeypatch.setattr(servers, "add_server", lambda slug, **kw: calls.append(("add", kw)))
 
     async def fake_install(context):
@@ -756,6 +777,17 @@ def test_provision_refuses_a_volume_without_room(tmp_path, chain, monkeypatch):
     with pytest.raises(provision.ProvisionError, match="enough room"):
         _provision(tmp_path)
     assert chain == []
+    assert not (tmp_path / "new").exists()
+
+
+def test_provision_refuses_a_source_that_is_a_servers_folder(tmp_path, served_lazarus):
+    """Checked on every run, not only when the source is first remembered."""
+    (served_lazarus / "eqgame.exe").write_bytes(EQGAME)
+    with pytest.raises(provision.ProvisionError, match="isn't a clean copy"):
+        asyncio.run(provision.provision(
+            "thegrind", env="EMU", source=str(served_lazarus),
+            destination=str(tmp_path / "new"),
+        ))
     assert not (tmp_path / "new").exists()
 
 
@@ -867,6 +899,18 @@ def test_cli_remembers_a_source_it_was_handed(cli, tmp_path):
     assert ("provision", "lazarus", "EMU", source, destination) in cli
 
 
+def test_cli_stops_when_the_source_is_refused(cli, monkeypatch, capsys):
+    def refuse(path):
+        raise provision.ProvisionError("redfetch can't read rof2.rar as a clean RoF2 copy")
+
+    monkeypatch.setattr(provision, "set_clean_source", refuse)
+    with pytest.raises(typer.Exit) as caught:
+        main.provision_command(server="lazarus", source="rof2.rar", destination=None)
+    assert caught.value.exit_code == 1
+    assert "can't read rof2.rar" in capsys.readouterr().out
+    assert cli == []
+
+
 def test_cli_leaves_an_already_remembered_source_alone(cli, tmp_path, monkeypatch):
     monkeypatch.setattr(provision, "clean_source", lambda: str(tmp_path / "remembered.zip"))
     main.provision_command(
@@ -906,3 +950,67 @@ def test_cli_styles_a_cancel_as_a_notice(cli, monkeypatch, capsys):
         main.provision_command(server="lazarus", source=None, destination=None)
     assert caught.value.exit_code == 1
     assert "cancelled" in capsys.readouterr().out.lower()
+
+
+def test_cli_says_when_ctrl_c_comes_too_late_to_cancel(cli, monkeypatch, capsys):
+    """Only the copy can be cancelled; "Cancelling…" after it would promise what won't happen."""
+    async def interrupted_while_finishing(slug, *, env, source, destination,
+                                          progress=None, cancelled=None):
+        progress(provision.FINISHING_LABEL, None)
+        signal.raise_signal(signal.SIGINT)
+        return provision.ProvisionResult(Path(destination), ())
+
+    monkeypatch.setattr(provision, "clean_source", lambda: "remembered.zip")
+    monkeypatch.setattr(provision, "provision", interrupted_while_finishing)
+    try:
+        main.provision_command(server="lazarus", source=None, destination=None)
+    except KeyboardInterrupt:  # uncaught, it would end the whole test run
+        pytest.fail("the first Ctrl+C stopped setup")
+    assert "Too late to cancel" in capsys.readouterr().out
+
+
+def test_cli_still_cancels_when_ctrl_c_comes_during_the_copy(cli, monkeypatch, capsys):
+    async def cancelled_while_copying(slug, *, env, source, destination,
+                                      progress=None, cancelled=None):
+        progress("Copying", 0.5)
+        signal.raise_signal(signal.SIGINT)
+        assert cancelled()
+        raise provision.ProvisionCancelled("Setup was cancelled, so nothing was created.")
+
+    monkeypatch.setattr(provision, "clean_source", lambda: "remembered.zip")
+    monkeypatch.setattr(provision, "provision", cancelled_while_copying)
+    with pytest.raises(typer.Exit):
+        main.provision_command(server="lazarus", source=None, destination=None)
+    printed = capsys.readouterr().out
+    assert "Cancelling" in printed and "Too late" not in printed
+
+
+def test_cli_names_the_folder_a_second_ctrl_c_leaves_without_its_server(
+        cli, tmp_path, monkeypatch, capsys):
+    """Going by the folder itself: it can land before the finishing step is reported."""
+    async def stopped_as_the_folder_landed(slug, *, env, source, destination,
+                                           progress=None, cancelled=None):
+        _tree(tmp_path, GAME_FILES, name="new")
+        signal.raise_signal(signal.SIGINT)
+        signal.raise_signal(signal.SIGINT)
+
+    monkeypatch.setattr(provision, "clean_source", lambda: "remembered.zip")
+    monkeypatch.setattr(provision, "provision", stopped_as_the_folder_landed)
+    destination = str(tmp_path / "new")
+    with pytest.raises(KeyboardInterrupt):
+        main.provision_command(server="lazarus", source=None, destination=destination)
+    assert f'redfetch server add lazarus --eqpath "{destination}"' in capsys.readouterr().out
+
+
+def test_cli_gives_no_add_hint_when_stopped_during_the_copy(cli, monkeypatch, capsys):
+    async def stopped_while_copying(slug, *, env, source, destination,
+                                    progress=None, cancelled=None):
+        progress("Copying", 0.5)
+        signal.raise_signal(signal.SIGINT)
+        signal.raise_signal(signal.SIGINT)
+
+    monkeypatch.setattr(provision, "clean_source", lambda: "remembered.zip")
+    monkeypatch.setattr(provision, "provision", stopped_while_copying)
+    with pytest.raises(KeyboardInterrupt):
+        main.provision_command(server="lazarus", source=None, destination=None)
+    assert "server add" not in capsys.readouterr().out

@@ -23,6 +23,14 @@ def _norm(path: str) -> str:
     return os.path.normcase(os.path.normpath(path))
 
 
+def _spellings(path: str) -> set[str]:
+    """The two ways psutil may spell a path from settings."""
+    return {
+        _norm(path),                    
+        _norm(os.path.realpath(path)),  # psutil follows a junction to the real folder
+    }
+
+
 def _normalized_executables(folder_path: str) -> list[str]:
     # realpath resolves junctions so we can compare against psutil's resolved paths.
     folder = os.path.realpath(folder_path)
@@ -90,7 +98,7 @@ def running_executable_paths() -> set[str]:
 def is_executable_running(exe_path: str, running: set[str] | None = None) -> bool:
     if running is None:
         running = running_executable_paths()
-    return _norm(exe_path) in running
+    return bool(running & _spellings(exe_path))
 
 
 def _spawned_loader_name(mq_folder: str) -> str | None:
@@ -132,12 +140,12 @@ def macroquest_session_running(mq_folder: str, running: set[str] | None = None) 
     """True when an MQ session runs from *mq_folder*."""
     if running is None:
         running = running_executable_paths()
-    folder = _norm(mq_folder)
+    folders = _spellings(mq_folder)
     alias = _spawned_loader_name(mq_folder)
     alias = alias.lower() if alias else None
     for path in running:
         base = os.path.basename(path)
-        if base == alias or (base == "macroquest.exe" and os.path.dirname(path) == folder):
+        if base == alias or (base == "macroquest.exe" and os.path.dirname(path) in folders):
             return True
     return False
 

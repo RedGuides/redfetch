@@ -108,16 +108,11 @@ def clean_source() -> str:
 
 
 def set_clean_source(path: str | None) -> None:
-    """Save the clean source, refusing a folder that overlaps a server's EverQuest folder."""
+    """Save the clean source, refusing one redfetch can't read or a folder a server is using."""
     value = str(path or "").strip()
     if value:
         value = os.path.abspath(value)  # redfetch may run from another folder next time
-        conflicts = clean_source_conflicts(value)
-        if conflicts:
-            raise ProvisionError(
-                f"That folder is {conflicts[0]}, so it isn't a clean copy. Playing on "
-                "a server patches its folder. Point redfetch at your untouched RoF2 copy."
-            )
+        check_source(value)
     config.update_setting([SOURCE_KEY], value or None, env=SOURCE_ENV)
 
 
@@ -139,6 +134,19 @@ def clean_source_conflicts(path: str) -> list[str]:
 # reading the source
 #
 
+def check_source(path: str) -> SourceKind:
+    """Classify the source, refusing a folder that overlaps a server's EverQuest folder."""
+    kind = classify_source(path)
+    if kind is SourceKind.TREE:  # playing patches the folder's files, not an archive kept in it
+        conflicts = clean_source_conflicts(path)
+        if conflicts:
+            raise ProvisionError(
+                f"That folder is {conflicts[0]}, so it isn't a clean copy. Playing on "
+                "a server patches its folder. Point redfetch at your untouched RoF2 copy."
+            )
+    return kind
+
+
 def classify_source(path: str) -> SourceKind:
     """Tell whether the source is a folder, a .zip or an .iso, going by its extension."""
     if not path:
@@ -146,7 +154,7 @@ def classify_source(path: str) -> SourceKind:
     if os.path.isdir(path):
         return SourceKind.TREE
     if not os.path.exists(path):
-        raise ProvisionError(f"Your clean RoF2 copy isn't there anymore: {path}")
+        raise ProvisionError(f"Your clean RoF2 copy wasn't found: {path}")
     suffix = os.path.splitext(path)[1].lower()
     if suffix == ".zip":
         return SourceKind.ZIP
@@ -538,7 +546,7 @@ async def provision(slug: str, *, env: str, source: str, destination: str,
     if str(dest_path) == ".":  # Path("") is "." too: both mean the current folder
         raise ProvisionError("The new EverQuest folder needs a destination.")
 
-    kind = classify_source(source)
+    kind = check_source(source)
     source_path = Path(source)
     ctx = context_for(
         slug, env, eqpath=str(dest_path), label=label, patcher_url=patcher_url,

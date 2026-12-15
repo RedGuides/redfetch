@@ -365,6 +365,32 @@ def test_server_add_passes_guide_shortname_and_patcher(add_env, tmp_path):
     })]
 
 
+@pytest.mark.parametrize("flag, value", [
+    ("--label", "My Lazarus"),
+    ("--guide", "https://example.com/guide"),
+    ("--shortname", "laz"),
+])
+def test_server_add_refuses_details_a_known_server_already_has(add_env, tmp_path, flag, value):
+    """add_server keeps the bundle's own, so these would be dropped behind an "added"."""
+    folder = _eq_folder(tmp_path)
+    result = runner.invoke(
+        main.app, ["server", "add", "lazarus", "--eqpath", str(folder), flag, value])
+    assert result.exit_code == 2
+    assert flag in flat_output(result)
+    assert add_env == []
+
+
+def test_server_add_still_takes_a_known_server_with_its_folder_and_patcher(add_env, tmp_path):
+    folder = _eq_folder(tmp_path)
+    result = runner.invoke(main.app, [
+        "server", "add", "lazarus", "--eqpath", str(folder), "--patcher-exe", "Mine.exe"])
+    assert result.exit_code == 0
+    assert add_env == [("lazarus", {
+        "env": "EMU", "eqpath": str(folder), "label": None,
+        "patcher_url": None, "patcher_exe": "Mine.exe", "guide": None, "shortname": None,
+    })]
+
+
 @pytest.fixture
 def real_add(tmp_path, monkeypatch):
     """The real writer against a scratch config, for the gates inside add_server."""

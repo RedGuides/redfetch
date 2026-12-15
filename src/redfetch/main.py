@@ -632,8 +632,8 @@ def server_command(
     label: Annotated[str | None, typer.Option("--label", help="With [cyan]add[/cyan]: display name for a custom server.")] = None,
     patcher_url: Annotated[str | None, typer.Option("--patcher-url", help="With [cyan]add[/cyan]: download link for the server's patcher (zip or exe); needs --patcher-exe.")] = None,
     patcher_exe: Annotated[str | None, typer.Option("--patcher-exe", help="With [cyan]add[/cyan]: patcher file name, e.g. ThePatcher.exe (inside the zip, if any).")] = None,
-    guide: Annotated[str | None, typer.Option("--guide", help="With [cyan]add[/cyan]: URL of the server's getting-started guide.")] = None,
-    shortname: Annotated[str | None, typer.Option("--shortname", help="With [cyan]add[/cyan]: the server's short name as EverQuest knows it.")] = None,
+    guide: Annotated[str | None, typer.Option("--guide", help="With [cyan]add[/cyan]: URL of a custom server's getting-started guide.")] = None,
+    shortname: Annotated[str | None, typer.Option("--shortname", help="With [cyan]add[/cyan]: a custom server's short name as EverQuest knows it.")] = None,
 ):
     config.initialize_config()
 
@@ -728,6 +728,11 @@ def _server_add(slug: str | None, *, eqpath: Path | None, label: str | None,
         # A known slug belongs to its bundled env; new customs go to the only emu env.
         assert len(config.MULTI_SERVER_ENVS) == 1, "with more than one emu client, server add needs a --client to choose"
         server_env = servers.env_for_slug(slug) or config.MULTI_SERVER_ENVS[0]
+        if servers.is_known_server(slug, server_env) and (label or guide or shortname):
+            raise typer.BadParameter(
+                "--label, --guide and --shortname only apply to a custom server; "
+                f"redfetch already has them for '{slug}'."
+            )
         servers.add_server(slug, env=server_env, eqpath=str(eqpath), label=label,
                            patcher_url=patcher_url, patcher_exe=patcher_exe,
                            guide=guide, shortname=shortname)
@@ -771,9 +776,10 @@ def provision_command(
     target = (destination or "").strip() or provision.default_destination(slug)
     console.print(f"Creating {escape(target)} from {escape(chosen_source)}")
 
+    too_late = threading.Event()  # set once the new folder is in place
     try:
         with (
-            _sigint_cancellation() as stop,
+            _sigint_cancellation(too_late) as stop,
             Progress(
                 TextColumn("[progress.description]{task.description}"),
                 BarColumn(),
@@ -784,7 +790,9 @@ def provision_command(
             task = bar.add_task("Starting", total=1.0)
 
             def report(label, fraction):
-                # Called from the copy thread.
+                # Called from the copy thread too.
+                if label == provision.FINISHING_LABEL:
+                    too_late.set()
                 if fraction is None:
                     bar.update(task, description=escape(label))
                 else:
@@ -800,6 +808,20 @@ def provision_command(
     except provision.ProvisionError as exc:
         console.print(f"[red]{escape(str(exc))}[/red]")
         raise typer.Exit(1)
+    except KeyboardInterrupt:
+        # A second Ctrl+C. The folder can land a moment before too_late is set, so look for it.
+        if detecteq.is_valid_eq_dir(target):
+            console.print(
+                f"[yellow]Setup stopped early. The new folder is in place, but '{slug}' "
+                "wasn't added. Add it with:[/yellow]"
+            )
+            console.print(
+                f'redfetch server add {slug} --eqpath "{target}"', markup=False, soft_wrap=True
+            )
+            console.print(
+                "[yellow]Then check its patcher and 4GB memory setting on the Servers tab.[/yellow]"
+            )
+        raise
 
     for notice in result.notices:
         console.print(f"[yellow]{escape(notice)}[/yellow]")
@@ -808,8 +830,8 @@ def provision_command(
 
 
 @contextmanager
-def _sigint_cancellation():
-    """A stop flag Ctrl+C sets; a second Ctrl+C gives up on stopping cleanly."""
+def _sigint_cancellation(too_late: threading.Event):
+    """A stop flag Ctrl+C sets; a second Ctrl+C gives up on stopping cleanly. With too_late set, the first says so."""
     stop = threading.Event()
     previous_handler = signal.getsignal(signal.SIGINT)
 
@@ -818,7 +840,10 @@ def _sigint_cancellation():
             signal.signal(signal.SIGINT, previous_handler)
             raise KeyboardInterrupt
         stop.set()
-        console.print("[yellow]Cancelling…[/yellow]")
+        if too_late.is_set():
+            console.print("[yellow]Too late to cancel — finishing setup.[/yellow]")
+        else:
+            console.print("[yellow]Cancelling…[/yellow]")
 
     # Ctrl+C has to reach the copy loop, cancelling the await isn't enough
     signal.signal(signal.SIGINT, on_interrupt)

@@ -387,6 +387,8 @@ def _dialog(monkeypatch, *, source="", provisioning=False, custom=False, locked=
         "#add_known": FakeInput(slug),
     }
     monkeypatch.setattr(tui_servers.provision, "clean_source", lambda: source)
+    # No settings are loaded, so there are no server folders for a source to overlap.
+    monkeypatch.setattr(tui_servers.provision, "clean_source_conflicts", lambda path: [])
     screen = SimpleNamespace(
         query_one=lambda selector, _type=None: widgets[selector],
         prevent=_RecordingPrevent(),
@@ -395,7 +397,7 @@ def _dialog(monkeypatch, *, source="", provisioning=False, custom=False, locked=
         _current_slug=lambda: slug,
         _locked=locked,
         _destination_touched=touched,
-        _remember_source=lambda path: True,
+        _remember_source=lambda path: None,
         BROWSE=AddServerScreen.BROWSE,
         PROVISION=AddServerScreen.PROVISION,
         dismiss=lambda payload: dismissed.append(payload),
@@ -505,6 +507,22 @@ def test_dialog_refuses_a_source_that_isnt_a_rof2_copy(monkeypatch, tmp_path):
 
     assert not dismissed
     assert ".zip" in errors[0]
+
+
+def test_dialog_refuses_a_source_that_is_a_servers_folder(monkeypatch, tmp_path):
+    """Even with another source remembered, which is when nothing else checks a typed one."""
+    served = _eq_folder(tmp_path)
+    screen, _widgets, dismissed, errors = _dialog(
+        monkeypatch, provisioning=True, source=str(served), folder=str(tmp_path / "new"))
+    monkeypatch.setattr(tui_servers.provision, "clean_source", lambda: str(tmp_path / "rof2.zip"))
+    monkeypatch.setattr(
+        tui_servers.provision, "clean_source_conflicts",
+        lambda path: ["the EverQuest folder for Project Lazarus"] if path == str(served) else [])
+
+    AddServerScreen._confirm(screen)
+
+    assert not dismissed
+    assert "isn't a clean copy" in errors[0]
 
 
 def test_dialog_refuses_a_destination_that_already_holds_an_install(monkeypatch, tmp_path):

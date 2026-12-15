@@ -197,7 +197,7 @@ DX9_DLL_PATH = os.path.join(os.environ.get("SystemRoot", r"C:\Windows"), "SysWOW
 
 def dx9_missing() -> bool:
     """True when launching EverQuest would fail with a missing-d3dx9_43.dll error."""
-    return not os.path.isfile(DX9_DLL_PATH)
+    return sys.platform == "win32" and not os.path.isfile(DX9_DLL_PATH)
 
 
 def dx9_notice_wanted() -> bool:

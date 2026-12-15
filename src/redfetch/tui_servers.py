@@ -705,17 +705,16 @@ class AddServerScreen(ModalScreen[dict | None]):
 
         self.app.push_screen(picker, callback=picked)
 
-    def _remember_source(self, path: str) -> bool:
+    def _remember_source(self, path: str) -> None:
         """Save the first source they name, so the next server needs no typing."""
         if provision.clean_source():
-            return True
+            return
         try:
             provision.set_clean_source(path)
         except provision.ProvisionError as exc:
             self.query_one("#server_dialog_error", Label).update(str(exc))
-            return False
+            return
         self._sync_mode()
-        return True
 
     def _confirm(self) -> None:
         error = self.query_one("#server_dialog_error", Label)
@@ -749,13 +748,12 @@ class AddServerScreen(ModalScreen[dict | None]):
                 error.update("Choose where to create the new EverQuest folder.")
                 return
             try:
-                provision.classify_source(source)
+                provision.check_source(source)
                 provision.validate_destination(Path(folder), Path(source))
             except provision.ProvisionError as exc:
                 error.update(str(exc))
                 return
-            if not self._remember_source(source):
-                return
+            self._remember_source(source)
             self.dismiss(
                 {"mode": self.PROVISION, "slug": slug, "label": label,
                  "source": source, "destination": folder,

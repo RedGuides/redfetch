@@ -169,6 +169,7 @@ When the user pastes emu server info, translate it to:
 The folder must contain `eqgame.exe`. `--patcher-url` needs `--patcher-exe` (the
 name the download is saved as, or picked out of the zip); `--patcher-exe` alone is
 fine for a patcher the user already has. Switch to it with `redfetch server <name>`.
+For a server redfetch already knows, leave off `--label`, `--guide` and `--shortname`.
 
 Per-server settings are just the EverQuest folder plus the two map packs —
 Brewall's (153) and Good's (303), each `opt_in`/`custom_path`; everything

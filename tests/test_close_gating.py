@@ -2,7 +2,6 @@
 
 import asyncio
 import os
-import subprocess
 import sys
 
 import pytest
@@ -329,19 +328,65 @@ def test_restart_refuses_relaunch_when_folder_not_clear(fake_windows):
     assert ran == []
 
 
+def _junction(tmp_path):
+    """A real folder and a junction to it: the path psutil reports, and the one in settings."""
+    import _winapi
+    real = tmp_path / "real"
+    real.mkdir()
+    link = tmp_path / "link"
+    _winapi.CreateJunction(str(real), str(link))
+    return real, link
+
+
+def _short_folder(tmp_path):
+    """A folder by its 8.3 short path, which psutil keeps when a process is started through it."""
+    import ctypes
+    folder = tmp_path / "a long folder name"
+    folder.mkdir()
+    short = ctypes.create_unicode_buffer(260)
+    ctypes.windll.kernel32.GetShortPathNameW(str(folder), short, len(short))
+    if short.value in ("", str(folder)):
+        pytest.skip("this drive doesn't make 8.3 short names")
+    return short.value
+
+
 @windows_paths
 def test_folder_executables_resolve_a_junction(tmp_path):
     """psutil reports resolved paths, so a junction folder must compare by real path too."""
-    real = tmp_path / "real"
-    real.mkdir()
+    real, link = _junction(tmp_path)
     (real / "eqgame.exe").write_bytes(b"MZ")
-    link = tmp_path / "link"
-    subprocess.run(
-        ["cmd", "/c", "mklink", "/J", str(link), str(real)],
-        capture_output=True, check=True,
-    )
     assert processes._normalized_executables(str(link)) == \
         processes._normalized_executables(str(real))
+
+
+@windows_paths
+def test_session_running_is_seen_through_a_junction(tmp_path):
+    """Missing it would start a second MacroQuest."""
+    real, link = _junction(tmp_path)
+    running = _norm_set(str(real / "MacroQuest.exe"))
+    assert processes.macroquest_session_running(str(link), running) is True
+
+
+@windows_paths
+def test_executable_running_is_seen_through_a_junction(tmp_path):
+    """Missing it would start a second EQBCS or MySEQ."""
+    real, link = _junction(tmp_path)
+    running = _norm_set(str(real / "EQBCS.exe"))
+    assert processes.is_executable_running(str(link / "EQBCS.exe"), running) is True
+
+
+@windows_paths
+def test_session_running_is_seen_through_a_short_path(tmp_path):
+    """Resolving the folder expands the short name, and psutil's path keeps it."""
+    short = _short_folder(tmp_path)
+    running = _norm_set(os.path.join(short, "MacroQuest.exe"))
+    assert processes.macroquest_session_running(short, running) is True
+
+
+@windows_paths
+def test_executable_running_is_seen_through_a_short_path(tmp_path):
+    exe = os.path.join(_short_folder(tmp_path), "EQBCS.exe")
+    assert processes.is_executable_running(exe, _norm_set(exe)) is True
 
 
 # --- resolve_post_update_launch_filtered ----------------------------------------------

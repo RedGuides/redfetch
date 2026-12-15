@@ -463,7 +463,7 @@ class Redfetch(App):
             try:
                 provision.set_clean_source(input_value)
             except provision.ProvisionError as exc:
-                # Names a folder that's already serving a server.
+                # A source redfetch can't read, or a folder that's already serving a server.
                 self.notify(str(exc), severity="error", markup=False)
                 return
             self.notify(

@@ -38,7 +38,8 @@ def _parsed(tmp_path):
 
 
 def _norm(path):
-    return os.path.normpath(path)
+    # As add_server stores it. Off Windows "D:/EQ" is a relative path, so that's under the cwd.
+    return os.path.abspath(path)
 
 
 # --- list_servers --------------------------------------------------------------

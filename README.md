@@ -130,8 +130,8 @@ To run redfetch from the command line:
 >   - `--label` - With add: display name for a custom server.
 >   - `--patcher-url` - With add: download link for the server's patcher (zip or exe); needs --patcher-exe.
 >   - `--patcher-exe` - With add: patcher file name, e.g. ThePatcher.exe (inside the zip, if any).
->   - `--guide` - With add: URL of the server's getting-started guide.
->   - `--shortname` - With add: the server's short name as EverQuest knows it.
+>   - `--guide` - With add: URL of a custom server's getting-started guide.
+>   - `--shortname` - With add: a custom server's short name as EverQuest knows it.
 > - `provision <SERVER>` - Create a server's EverQuest folder from a clean RoF2 copy, then set it up.
 >   - `SERVER` - An emu server name (e.g. lazarus)
 >   - `--source` - A clean RoF2 zip, iso, or folder.
