@@ -28,19 +28,13 @@ class _TuiPostUpdate:
 
     def notify(self, message: str, *, error: bool = False) -> None:
         print(message)  # PrintCapturingLog echoes it in the terminal widget
-        self.app.notify(message, severity="error" if error else "information")
+        self.app.notify(message, severity="error" if error else "information", markup=False)
 
     async def confirm_restart(self) -> bool:
-        response = await self.app.push_screen_wait(RunVVMQScreen(post_update.Decision.RESTART))
-        return response == RunVVMQScreen.RESPONSE_RUN
+        return await self.app.push_screen_wait(RunVVMQScreen(post_update.Decision.RESTART)) == "yes"
 
     async def ask_cold_start(self) -> post_update.ColdStartChoice:
-        response = await self.app.push_screen_wait(RunVVMQScreen(post_update.Decision.COLD_START))
-        return {
-            RunVVMQScreen.RESPONSE_RUN: "yes",
-            RunVVMQScreen.RESPONSE_ALWAYS: "always",
-            RunVVMQScreen.RESPONSE_NEVER: "never",
-        }.get(response, "no")
+        return await self.app.push_screen_wait(RunVVMQScreen(post_update.Decision.COLD_START))
 
     def auto_run_persisted(self, value: str) -> None:
         # config already written; the handler skips the no-op write and syncs the radio set
@@ -68,7 +62,7 @@ class CloseEQScreen(ModalScreen[bool]):
         self.set_interval(1.0, self._check_closed)
 
     async def _check_closed(self) -> None:
-        # Cancel may have dismissed mid-poll; dismissing an inactive screen raises
+        # dismiss() closes whatever is on top, so only dismiss while this is.
         if not await asyncio.to_thread(processes.get_eqgame_process_pids):
             if self.is_current:
                 self.dismiss(True)
@@ -78,13 +72,8 @@ class CloseEQScreen(ModalScreen[bool]):
             self.dismiss(False)
 
 
-class RunVVMQScreen(ModalScreen):
+class RunVVMQScreen(ModalScreen[post_update.ColdStartChoice]):
     """A modal screen to ask if the user wants to run (or restart) Very Vanilla MQ."""
-
-    RESPONSE_RUN = "run"
-    RESPONSE_ALWAYS = "always"
-    RESPONSE_NEVER = "never"
-    RESPONSE_SKIP = "skip"
 
     def __init__(self, decision=None):
         super().__init__()
@@ -94,37 +83,20 @@ class RunVVMQScreen(ModalScreen):
         restart = self._decision is post_update.Decision.RESTART
         widgets = [
             Label("Restart Very Vanilla MQ?" if restart else "Run Very Vanilla MQ?", id="question"),
-            Button("Yes", variant="primary", id="yesmq"),
-            Button("No", variant="default", id="nomq"),
+            Button("Yes", variant="primary", id="yesmq", action="screen.dismiss('yes')"),
+            Button("No", variant="default", id="nomq", action="screen.dismiss('no')"),
         ]
         if not restart:
             # Always/Never persist AUTO_RUN_VVMQ, which governs cold starts only
-            widgets.append(Center(Button("Always", variant="primary", id="alwaysmq")))
-            widgets.append(Center(Button("Never", variant="default", id="nevermq")))
+            widgets.append(Center(
+                Button("Always", variant="primary", id="alwaysmq", action="screen.dismiss('always')")))
+            widgets.append(Center(
+                Button("Never", variant="default", id="nevermq", action="screen.dismiss('never')")))
         yield Grid(*widgets, id="dialog", classes="two_row" if restart else "")
-
-    @on(Button.Pressed, "#yesmq")
-    def handle_yes_pressed(self, event: Button.Pressed) -> None:
-        self.dismiss(self.RESPONSE_RUN)
-
-    @on(Button.Pressed, "#alwaysmq")
-    def handle_always_pressed(self, event: Button.Pressed) -> None:
-        self.dismiss(self.RESPONSE_ALWAYS)
-
-    @on(Button.Pressed, "#nevermq")
-    def handle_never_pressed(self, event: Button.Pressed) -> None:
-        self.dismiss(self.RESPONSE_NEVER)
-
-    @on(Button.Pressed, "#nomq")
-    def handle_no_pressed(self, event: Button.Pressed) -> None:
-        self.dismiss(self.RESPONSE_SKIP)
 
 
 class SourceTypeScreen(ModalScreen[str | None]):
-    """File or a folder picker."""
-
-    FILE = "file"
-    FOLDER = "folder"
+    """Ask which picker to open: "file" or "folder"."""
 
     BINDINGS = [("escape", "dismiss", "Cancel")]
 
@@ -135,23 +107,11 @@ class SourceTypeScreen(ModalScreen[str | None]):
                 "or a folder (DVD drive, folder)?",
                 id="question",
             ),
-            Button("File", variant="primary", id="source_file"),
-            Button("Folder", variant="primary", id="source_folder"),
-            Center(Button("Cancel", variant="default", id="source_cancel")),
+            Button("File", variant="primary", id="source_file", action="screen.dismiss('file')"),
+            Button("Folder", variant="primary", id="source_folder", action="screen.dismiss('folder')"),
+            Center(Button("Cancel", variant="default", id="source_cancel", action="screen.dismiss")),
             id="dialog",
         )
-
-    @on(Button.Pressed, "#source_file")
-    def handle_file_pressed(self, event: Button.Pressed) -> None:
-        self.dismiss(self.FILE)
-
-    @on(Button.Pressed, "#source_folder")
-    def handle_folder_pressed(self, event: Button.Pressed) -> None:
-        self.dismiss(self.FOLDER)
-
-    @on(Button.Pressed, "#source_cancel")
-    def handle_cancel_pressed(self, event: Button.Pressed) -> None:
-        self.dismiss(None)
 
 
 class FolderPicker(SelectDirectory):
@@ -172,25 +132,16 @@ class FolderPicker(SelectDirectory):
             self.notify(self.ERROR_A_DIRECTORY_MUST_EXIST, severity="error")
 
 
-class UninstallScreen(ModalScreen):
+class UninstallScreen(ModalScreen[bool]):
     """A modal screen to confirm uninstallation."""
-
-    RESPONSE_YES = "yes"
-    RESPONSE_NO = "no"
 
     def compose(self) -> ComposeResult:
         yield Grid(
             Label("I noticed you pressed the uninstall button.", id="uninstall_message"),
             Label("Was that on purpose?", id="confirm_uninstall"),
-            Button("Yes, uninstall redfetch", variant="error", id="yes_uninstall"),
-            Button("No, I often click things for no reason.", variant="default", id="no_uninstall"),
+            Button("Yes, uninstall redfetch", variant="error", id="yes_uninstall",
+                   action="screen.dismiss(True)"),
+            Button("No, I often click things for no reason.", variant="default", id="no_uninstall",
+                   action="screen.dismiss(False)"),
             id="uninstall_dialog",
         )
-
-    @on(Button.Pressed, "#yes_uninstall")
-    def handle_yes_pressed(self, event: Button.Pressed) -> None:
-        self.dismiss(self.RESPONSE_YES)
-
-    @on(Button.Pressed, "#no_uninstall")
-    def handle_no_pressed(self, event: Button.Pressed) -> None:
-        self.dismiss(self.RESPONSE_NO)

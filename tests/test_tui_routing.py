@@ -1,8 +1,8 @@
 """Routing tests for the split client/server dropdowns (tui.py).
 
-The TUI has no full harness; these pin the row builders, the dropdown sync
-(visibility included), and the app-level routing handlers with plain stand-in
-objects — no App is mounted.
+These pin the row builders, the dropdown sync (visibility included), and the
+app-level routing handlers with plain stand-in objects — no App is mounted.
+test_tui_app.py runs the real app.
 """
 import asyncio
 from contextlib import nullcontext
@@ -16,6 +16,7 @@ from textual.reactive import Reactive
 from textual.widgets.option_list import Option
 
 from redfetch import config
+from redfetch import tui
 from redfetch import tui_servers
 from redfetch import tui_settings
 from redfetch import tui_shortcuts
@@ -23,16 +24,6 @@ from redfetch import tui_widgets
 
 from conftest import FakeInput, _eq_folder
 from test_laa import _eq, _pe_bytes
-
-# tui's Redfetch class evaluates config.settings.ENV at import time (a
-# reactive default); stand in for it if config isn't initialized, then restore.
-_prior_settings = config.settings
-if _prior_settings is None:
-    config.settings = SimpleNamespace(ENV="LIVE")
-try:
-    from redfetch import tui
-finally:
-    config.settings = _prior_settings
 
 
 # --- fixtures ----------------------------------------------------------------
@@ -56,7 +47,7 @@ def fake_app():
         active_server=None,
         switch_active_server=lambda slug: calls.append(("switch_server", slug)),
         switch_to_bare_setup=lambda env: calls.append(("bare", env)),
-        refresh_after_server_change=lambda: calls.append(("refresh",)),
+        load_env_state=lambda: calls.append(("refresh",)),
     )
     return app, calls
 
@@ -411,7 +402,7 @@ def test_shortcuts_tab_reconditions_on_a_server_switch():
     watched = []
     tab = SimpleNamespace(
         app=SimpleNamespace(),
-        watch=lambda obj, attr, callback: watched.append(attr),
+        watch=lambda obj, attr, callback, init=True: watched.append(attr),
         _recompute=lambda: None,
     )
     tui_shortcuts.ShortcutsTab.on_mount(tab)
@@ -823,7 +814,7 @@ def _configure(monkeypatch, result_payload, *, slug="lazarus"):
             current_env="EMU",
             notify=lambda msg, **kw: notices.append((str(msg), kw)),
             push_screen=lambda screen, callback=None: callbacks.append(callback),
-            refresh_after_server_change=lambda: None,
+            load_env_state=lambda: None,
             switch_active_server=lambda slug: switched.append(slug),
             provision_server=lambda payload, switch_after=False: provisioned.append(
                 (payload, switch_after)),
@@ -882,37 +873,33 @@ def test_configure_server_ignores_a_cancelled_dialog(monkeypatch):
 
 
 def _folder_input_app(monkeypatch, updates, notices):
-    """A Redfetch stand-in for handle_input_update, with the maps Select it reaches for."""
-    maps = SimpleNamespace(disabled=True, value=None)
+    """A Redfetch stand-in for handle_input_update."""
     monkeypatch.setattr(tui.config, "update_setting",
                         lambda keys, value, env=None: updates.append((keys, value, env)))
     return SimpleNamespace(
         current_env="EMU", eq_path="",
         notify=lambda msg, **kw: notices.append(str(msg)),
-        get_current_eq_maps_value=lambda: "brewall",
-        _get_main_screen=lambda: SimpleNamespace(query_one=lambda sel, _type=None: maps),
-        _queue_signature_reconcile=lambda: None,
-    ), maps
+        _notify_next_sync=lambda: None,
+    )
 
 
 def test_servers_tab_folder_input_shares_the_settings_branch(monkeypatch, tmp_path):
     """One branch for both copies of the setting, so the write and the gate come free."""
     folder = _eq_folder(tmp_path)
     updates, notices = [], []
-    app, maps = _folder_input_app(monkeypatch, updates, notices)
+    app = _folder_input_app(monkeypatch, updates, notices)
 
     tui.Redfetch.handle_input_update(app, "server_eq_path_input", str(folder))
 
     assert updates == [(["EQPATH"], str(folder), "EMU")]
     assert app.eq_path == str(folder)
-    assert maps.disabled is False
 
 
 def test_servers_tab_folder_input_refuses_a_folder_without_eqgame(monkeypatch, tmp_path):
     plain = tmp_path / "not-eq"
     plain.mkdir()
     updates, notices = [], []
-    app, _maps = _folder_input_app(monkeypatch, updates, notices)
+    app = _folder_input_app(monkeypatch, updates, notices)
 
     tui.Redfetch.handle_input_update(app, "server_eq_path_input", str(plain))
 
@@ -936,16 +923,9 @@ def _servers_tab(*, eq_path="", provisioning=False, cancellable=False):
     widgets = {
         "#dx9_notice": SimpleNamespace(display=False),
         "#server_eq_path_input": FakeInput("stale"),
-        "#server_provision_row": SimpleNamespace(
-            classes=set(),
-            set_class=lambda add, name, _w=None: None,
-        ),
+        "#server_provision_row": SimpleNamespace(display=None),
         "#provision_cancel": FakeButton(),
     }
-    row = widgets["#server_provision_row"]
-    row.set_class = lambda add, name: (
-        row.classes.add(name) if add else row.classes.discard(name)
-    )
     tab = SimpleNamespace(
         app=SimpleNamespace(is_updating=False, interface_running=False,
                             current_env="EMU", eq_path=eq_path,
@@ -965,11 +945,11 @@ def test_provision_row_hides_unless_a_provision_is_running(monkeypatch):
 
     idle, idle_widgets = _servers_tab()
     tui_servers.ServersTab._recompute(idle)
-    assert "hidden" in idle_widgets["#server_provision_row"].classes
+    assert idle_widgets["#server_provision_row"].display is False
 
     busy, busy_widgets = _servers_tab(provisioning=True, cancellable=True)
     tui_servers.ServersTab._recompute(busy)
-    assert "hidden" not in busy_widgets["#server_provision_row"].classes
+    assert busy_widgets["#server_provision_row"].display is True
     assert busy_widgets["#provision_cancel"].disabled is False
 
 
@@ -1005,20 +985,18 @@ class FakeOptionList:
         self.options = list(options)
         self.highlighted = highlighted
 
-    def clear_options(self):
-        self.options.clear()
+    def set_options(self, options):
+        self.options = list(options)
         self.highlighted = None
 
-    def add_option(self, option):
-        self.options.append(option)
-
-    def get_option_at_index(self, index):
-        return self.options[index]
+    @property
+    def highlighted_option(self):
+        return None if self.highlighted is None else self.options[self.highlighted]
 
 
-def _rebuild(monkeypatch, *, active, option_list=None):
+def _rebuild(monkeypatch, *, active, option_list=None, aporia="Aporia"):
     listed = {
-        "aporia": {"label": "Aporia", "eqpath": "D:/EQ-Ap"},
+        "aporia": {"label": aporia, "eqpath": "D:/EQ-Ap"},
         "lazarus": {"label": "Project Lazarus", "eqpath": "D:/EQ-Laz"},
     }
     monkeypatch.setattr(tui.servers, "list_servers", lambda env: listed)
@@ -1039,13 +1017,13 @@ def test_first_build_highlights_the_active_server(monkeypatch):
     """Nothing to preserve yet, so the list opens on the server you're on, not row 0."""
     option_list = _rebuild(monkeypatch, active="lazarus")
 
-    assert option_list.get_option_at_index(option_list.highlighted).id == "lazarus"
+    assert option_list.highlighted_option.id == "lazarus"
 
 
 def test_first_build_lands_on_the_bare_setup_when_nothing_is_active(monkeypatch):
     option_list = _rebuild(monkeypatch, active=None)
 
-    assert option_list.get_option_at_index(option_list.highlighted).id == tui.BARE_SETUP_ID
+    assert option_list.highlighted_option.id == tui.BARE_SETUP_ID
 
 
 def test_settings_recompute_waits_out_a_recompose():
@@ -1066,18 +1044,20 @@ def test_settings_recompute_waits_out_a_recompose():
 
 
 def test_settings_recompute_latches_until_the_rebuild():
-    """The recompose is queued, so the value leads the mounted layout. A pass in
-    between would derive a per-server box that isn't there yet."""
-    reached = []
+    """The recompose is queued, so the old layout is still mounted. A pass in between
+    would look for a per-server box that isn't there yet."""
+    reached, rebuilds = [], []
     tab = SimpleNamespace(
         app=SimpleNamespace(active_server="myserver"),
         query_one=lambda selector, _type=None: reached.append(selector),
         server_scoped=False,
         _rebuilding=False,
+        refresh=lambda **kwargs: rebuilds.append(kwargs),
     )
 
     tui_settings.SettingsTab._recompute(tab)
-    assert (tab.server_scoped, tab._rebuilding) == (True, True)
+    assert tab._rebuilding is True
+    assert rebuilds == [{"recompose": True}]
 
     tui_settings.SettingsTab._recompute(tab)  # the explicit second pass
 
@@ -1088,7 +1068,7 @@ def test_recompose_recomputes_once_the_children_are_back(monkeypatch):
     """Awaited, so the recompute lands after the mount; call_after_refresh ran it
     during the teardown instead."""
     order = []
-    tab = tui_settings.SettingsTab(server_scoped=True)
+    tab = tui_settings.SettingsTab()
 
     async def recompose(self):
         order.append(("recompose", tab._rebuilding))
@@ -1096,6 +1076,7 @@ def test_recompose_recomputes_once_the_children_are_back(monkeypatch):
     monkeypatch.setattr(tui_settings.ScrollableContainer, "recompose", recompose)
     monkeypatch.setattr(tui_settings.SettingsTab, "children", (object(),))
     tab._recompute = lambda: order.append(("recompute", tab._rebuilding))
+    tab._rebuilding = True  # _recompute set it when it queued the rebuild
 
     asyncio.run(tui_settings.SettingsTab.recompose(tab))
 
@@ -1105,7 +1086,7 @@ def test_recompose_recomputes_once_the_children_are_back(monkeypatch):
 def test_recompose_derives_nothing_when_the_mount_was_skipped():
     """A quit mid-rebuild leaves the tab pruned, and Widget.mount silently no-ops
     while it is -- so the children the recompute wants never arrive."""
-    tab = tui_settings.SettingsTab(server_scoped=True)
+    tab = tui_settings.SettingsTab()
     tab._recompute = lambda: pytest.fail("nothing to recompute")
 
     asyncio.run(tui_settings.SettingsTab.recompose(tab))
@@ -1118,20 +1099,19 @@ def test_select_clean_source_asks_file_or_folder_then_routes():
     pushed = []
     saved = []
     input_widget = FakeInput("")
-    screen = SimpleNamespace(query_one=lambda selector, _type=None: input_widget)
     app = SimpleNamespace(
-        _get_main_screen=lambda: screen,
+        query_one=lambda selector, _type=None: input_widget,
         push_screen=lambda modal, callback=None: pushed.append((modal, callback)),
         handle_input_update=lambda input_id, value: saved.append((input_id, value)),
     )
     input_widget.app = app
 
-    tui.Redfetch.select_clean_source(app, "clean_source_input")
+    tui.Redfetch.action_select_clean_source(app, "clean_source_input")
     chooser, chosen = pushed[0]
     assert isinstance(chooser, tui_widgets.SourceTypeScreen)
 
-    chosen(tui_widgets.SourceTypeScreen.FILE)
-    chosen(tui_widgets.SourceTypeScreen.FOLDER)
+    chosen("file")
+    chosen("folder")
     chosen(None)  # cancelled: no picker
     assert [type(modal) for modal, _ in pushed[1:]] == [tui_widgets.FileOpen, tui_widgets.FolderPicker]
     pushed[1][1](Path("rof2.zip"))
@@ -1140,9 +1120,19 @@ def test_select_clean_source_asks_file_or_folder_then_routes():
     assert saved == [("clean_source_input", "rof2.zip")]
 
 
+def test_rows_keep_brackets_and_mark_the_active_server(monkeypatch):
+    """'PEQ [TAKP]' is a real server's name, and markup would read the end as a style tag."""
+    rows = {option.id: option.prompt.plain
+            for option in _rebuild(monkeypatch, active="lazarus", aporia="PEQ [TAKP]").options}
+
+    assert rows["lazarus"] == "● Project Lazarus  D:/EQ-Laz"
+    assert rows["aporia"] == "○ PEQ [TAKP]  D:/EQ-Ap"
+    assert rows[tui.BARE_SETUP_ID].startswith("○ ")
+
+
 def test_rebuild_keeps_the_row_you_moved_to(monkeypatch):
     """A refresh mid-browse can't yank the highlight back to the active server."""
     browsing = FakeOptionList([Option(Text("Aporia"), id="aporia")], highlighted=0)
     option_list = _rebuild(monkeypatch, active="lazarus", option_list=browsing)
 
-    assert option_list.get_option_at_index(option_list.highlighted).id == "aporia"
+    assert option_list.highlighted_option.id == "aporia"

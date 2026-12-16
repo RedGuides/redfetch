@@ -1,8 +1,8 @@
 """The Account tab: who you're logged in as, and what that gets you."""
 # textual framework
-from textual import on
 from textual.app import ComposeResult
 from textual.containers import Center, ScrollableContainer
+from textual.content import Content
 from textual.widgets import Button, Label
 
 
@@ -18,6 +18,7 @@ class AccountTab(ScrollableContainer):
                 id="btn_ding",
                 variant="primary",
                 tooltip="Upgrade your RedGuides account to level 2.",
+                action="app.ding_check",
             )
             yield Button(
                 "Manage Watched Resources 👀",
@@ -25,6 +26,7 @@ class AccountTab(ScrollableContainer):
                 variant="default",
                 classes="web_link",
                 tooltip="Manage the resources you're watching.",
+                action="app.link('https://www.redguides.com/community/watched/resources')",
             )
             yield Button(
                 "Licensed Resources 🎫",
@@ -32,6 +34,7 @@ class AccountTab(ScrollableContainer):
                 variant="default",
                 classes="web_link",
                 tooltip="Manage your purchased resources.",
+                action="app.link('https://www.redguides.com/community/resources/market-place-user/licenses')",
             )
             yield Button(
                 "Manage Account 🧾",
@@ -39,54 +42,30 @@ class AccountTab(ScrollableContainer):
                 variant="default",
                 classes="web_link",
                 tooltip="Manage your RedGuides 'Level 2' subscription.",
+                action="app.link('https://www.redguides.com/community/amember-sso/?to=member')",
             )
             yield Button(
                 "RedGuides 🍻",
                 id="btn_redguides",
                 variant="default",
                 classes="web_link",
+                action="app.link('https://www.redguides.com/community')",
             )
 
     def on_mount(self) -> None:
-        # observe app-owned state directly
-        self.watch(self.app, "username", self._refresh_account_state)
-        self.watch(self.app, "is_level_2", self._refresh_account_state)
+        for attr in ("username", "is_level_2"):
+            self.watch(self.app, attr, self._refresh_account_state, init=False)
+        self._refresh_account_state()
 
     def _refresh_account_state(self) -> None:
         app = self.app
         self.query_one("#btn_ding", Button).display = app.is_level_2 is not True
         if not app.username:
-            return  # keep the "Loading..." compose default until the level check resolves
+            return  # keep "Loading..." until the username arrives
         if app.is_level_2 is True:
-            text = f"[italic][bold]{app.username}, thank you for being level 2[/bold][/italic] 💛"
+            text = "[italic][bold]$name, thank you for being level 2[/bold][/italic] 💛"
         elif app.is_level_2 is False:
-            text = f"Hey {app.username}, you're level 1 😞 some resources won't be downloaded."
+            text = "Hey $name, you're level 1 😞 some resources won't be downloaded."
         else:
-            text = f"Hey {app.username}, we couldn't verify your account level."
-        self.query_one("#account_label", Label).update(text)
-
-    #
-    # Event handlers for widgets on this tab
-    #
-
-    @on(Button.Pressed, "#btn_watched")
-    def handle_btn_watched_pressed(self, event: Button.Pressed) -> None:
-        self.app.action_link("https://www.redguides.com/community/watched/resources")
-
-    @on(Button.Pressed, "#btn_account")
-    def handle_btn_account_pressed(self, event: Button.Pressed) -> None:
-        self.app.action_link("https://www.redguides.com/community/amember-sso/?to=member")
-
-    @on(Button.Pressed, "#btn_licensed")
-    def handle_btn_licensed_pressed(self, event: Button.Pressed) -> None:
-        self.app.action_link(
-            "https://www.redguides.com/community/resources/market-place-user/licenses"
-        )
-
-    @on(Button.Pressed, "#btn_redguides")
-    def handle_btn_redguides_pressed(self, event: Button.Pressed) -> None:
-        self.app.action_link("https://www.redguides.com/community")
-
-    @on(Button.Pressed, "#btn_ding")
-    def handle_btn_ding_pressed(self, event: Button.Pressed) -> None:
-        self.app.handle_ding_check()
+            text = "Hey $name, we couldn't verify your account level."
+        self.query_one("#account_label", Label).update(Content.from_markup(text, name=app.username))

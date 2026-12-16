@@ -43,7 +43,7 @@ def pick_clean_source(field: Input, save: Callable[[str], None]) -> None:
             return
         start = utils.nearest_dir(field.value.strip())
         picker = (
-            FolderPicker(location=start) if kind == SourceTypeScreen.FOLDER
+            FolderPicker(location=start) if kind == "folder"
             else FileOpen(location=start, filters=clean_source_filters())
         )
         field.app.push_screen(picker, callback=picked)
@@ -75,14 +75,14 @@ def make_tristate(widget_id: str, value) -> RadioSet:
 
 
 def set_tristate(radio_set: RadioSet, value) -> None:
-    """Select the No/Ask/Yes button matching ``value`` without firing Changed."""
-    target = list(radio_set.query(RadioButton))[tristate_index(value)]
-    if not target.value:
-        target.value = True
+    """Select the No/Ask/Yes button for ``value``. This saves it too, unless wrapped in prevent()."""
+    list(radio_set.query(RadioButton))[tristate_index(value)].value = True
 
 
 class ServerSelect(Select[str]):
     """The server dropdown: the bare setup plus the client's configured servers."""
+
+    BORDER_TITLE = "Server"
 
     def __init__(self, options: list[tuple[str | Text, str]], value: str, widget_id: str) -> None:
         super().__init__(
@@ -111,7 +111,7 @@ def build_client_rows() -> list[tuple[str, str]]:
 
 def make_client_select(value: str, widget_id: str) -> Select[str]:
     """The client dropdown: Live / Test / RoF2. Its options never change."""
-    return Select[str](
+    select = Select[str](
         build_client_rows(),
         id=widget_id,
         classes="bordertitles",
@@ -122,6 +122,8 @@ def make_client_select(value: str, widget_id: str) -> Select[str]:
             "The game client you play. 'Live' is the normal retail client from everquest dot com."
         ),
     )
+    select.border_title = "Client"
+    return select
 
 
 def configured_servers(env: str) -> list[tuple[str, str]]:
@@ -159,8 +161,7 @@ def sync_client_select(tab: ScrollableContainer, select_id: str) -> None:
     """Point a client dropdown at the current client without emitting ``Changed``."""
     select = tab.query_one(f"#{select_id}", Select)
     with tab.prevent(Select.Changed):
-        if select.value != tab.app.current_env:
-            select.value = tab.app.current_env
+        select.value = tab.app.current_env
 
 
 def sync_server_select(tab: ScrollableContainer, select_id: str) -> None:
@@ -175,5 +176,4 @@ def sync_server_select(tab: ScrollableContainer, select_id: str) -> None:
     with tab.prevent(Select.Changed):
         if select.server_rows != rows:
             select.replace_options(rows)
-        if select.value != value:
-            select.value = value
+        select.value = value

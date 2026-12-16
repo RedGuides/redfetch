@@ -4,10 +4,7 @@ import os
 import sys
 import threading
 import traceback
-import webbrowser
-from contextlib import suppress
 from pathlib import Path
-from itertools import cycle
 
 # third-party
 import httpx
@@ -17,9 +14,9 @@ from dynaconf import ValidationError
 from textual import work
 from textual.app import App, ComposeResult, SystemCommand
 from textual.binding import Binding
-from textual.widgets import Footer, Button, Header, Input, Select, TabbedContent, TabPane, Log, ProgressBar, RadioSet
+from textual.widgets import Footer, Button, Header, Input, Label, Select, TabbedContent, TabPane, Log, ProgressBar, RadioSet
 from textual.reactive import reactive
-from textual.worker import Worker, WorkerState, WorkerFailed, get_current_worker
+from textual.worker import WorkerState, WorkerFailed, get_current_worker
 from textual.screen import Screen
 
 # local
@@ -55,7 +52,7 @@ from redfetch.tui_widgets import (
 
 
 def _startup_update_summary(execution_plan: ExecutionPlan) -> tuple[int, str]:
-    """Badge count and startup line from the full download total, so both match what pressing Update fetches — a per-reason subset silently omitted install_context_changed re-downloads."""
+    """Badge count and startup line, counting every download so both match what Update fetches."""
     count = execution_plan.action_counts().get("download", 0)
     if not count:
         return 0, "Watched resources are up to date."
@@ -68,69 +65,10 @@ def _startup_update_summary(execution_plan: ExecutionPlan) -> tuple[int, str]:
     return count, f"{count} resource{s} will {verb} if you press the big button."
 
 
-class MainScreen(Screen):
-    """The main screen containing all tabs and UI widgets."""
-
-    def compose(self) -> ComposeResult:
-        yield Header()
-        yield Footer()
-        with TabbedContent():
-            with TabPane("Fetch", id="fetch"):
-                yield FetchTab(id="fetch_scroll")
-
-            with TabPane("Settings", id="settings"):
-                yield SettingsTab(id="settings_scroll",
-                                  server_scoped=self.app.active_server is not None)
-
-            with TabPane("Servers", id="servers"):
-                yield ServersTab(id="servers_scroll")
-
-            with TabPane("Shortcuts", id="shortcuts"):
-                yield ShortcutsTab(id="shortcuts_scroll")
-
-            with TabPane("Account", id="account"):
-                yield AccountTab(id="account_grid")
-
-    def on_mount(self) -> None:
-        """Initialize the screen after widgets are mounted."""
-        # Initialize the Log widget with some content
-        log = self.query_one("#fetch_log", Log)
-        log.write_line(f"redfetch v{meta.get_current_version()} allows you to download resources from RedGuides, and more.")
-        log.write_line("It is not affiliated with or endorsed by EverQuest or its owners.")
-        env = self.app.current_env
-        log.write_line("Client: " + config.ENVS[env])
-        if servers.is_multi_server(env):
-            active = self.app.active_server
-            log.write_line(
-                "Server: "
-                + (servers.server_label(active, env) if active else config.BARE_SERVER_LABEL)
-            )
-        log.write_line("\n")
-
-        # Set border titles (settings tab handles its own dynamic titles)
-        self.query_one("#client_select_fetch").border_title = "Client"
-        self.query_one("#server_select_fetch").border_title = "Server"
-        self.query_one("#executables_grid").border_title = "Executables ⚡"
-        self.query_one("#folders_grid").border_title = "Folders 📁"
-        self.query_one("#files_grid").border_title = "Files 📎"
-        self.query_one("#server_browser").border_title = "Emu servers"
-        # The environment watcher does not run at mount.
-        self.app.apply_servers_tab_visibility()
-        # Initial widget state is applied by each tab's own on_mount watch wiring (init=True).
-
-    #
-    # UI update helpers
-    #
-
-    def reset_button(self, button_id: str, variant: str = "default") -> None:
-        button = self.query_one(f"#{button_id}", Button)
-        button.variant = variant
-
-
 class Redfetch(App):
     """The main Redfetch application."""
 
-    # Reactive state - initialized with neutral defaults; real values set when MainScreen mounts
+    # Reactive state: neutral defaults here, real values from __init__ and the startup workers
     interface_running: reactive[bool] = reactive(False, bindings=True)
     is_updating: reactive[bool] = reactive(False)
     # single source of truth for the progress bar (and its paired resource-id input)
@@ -138,9 +76,9 @@ class Redfetch(App):
     mq_down: reactive[bool | None] = reactive(None)
     download_folder: reactive[str] = reactive("")
     eq_path: reactive[str] = reactive("")
-    current_env: reactive[str] = reactive(config.settings.ENV)
-    # Active server slug on a multi-server env, else None.
-    active_server: reactive[str | None] = reactive(None)
+    current_env: reactive[str] = reactive("")
+    # Active server slug on a multi-server env, else None. Setting it always refreshes the tabs.
+    active_server: reactive[str | None] = reactive(None, always_update=True)
     # User account identity and permissions: set reactively by background workers, observed by AccountTab for live updates
     username: reactive[str] = reactive("")
     is_level_2: reactive[bool | None] = reactive(None)
@@ -155,14 +93,11 @@ class Redfetch(App):
     provision_cancellable: reactive[bool] = reactive(False)
     _provision_cancel: threading.Event
 
-    # Post-update offer handoff between the update worker and the offer worker
-    _pending_offer: post_update.PendingOffer | None = None
-    # This state tracks whether an offer is actively displayed; it's reactive to trigger FetchTab updates when changed.
+    # True while the post-update prompts are up
     _offer_active: reactive[bool] = reactive(False)
 
+    TITLE = "  redfetch"
     CSS_PATH = "tui.tcss"
-
-    MODES = {"main": MainScreen}
 
     BINDINGS = [
         ("ctrl+q", "quit", "Quit"),
@@ -172,6 +107,50 @@ class Redfetch(App):
         Binding("ctrl+r", "start_interface", "RG.com Interface", tooltip="Download resources while you browse redguides.com"),
         Binding("ctrl+r", "stop_interface", "Stop Interface", tooltip="Other buttons are disabled until you stop the interface"),
     ]
+
+    def __init__(self) -> None:
+        super().__init__()
+        # Set before compose: the tabs read these, and widgets with a CSS transition miss a later theme.
+        self.set_reactive(Redfetch.current_env, config.settings.ENV)
+        self.load_env_state()
+        self.theme = config.settings.get('THEME', 'textual-dark')
+
+    def compose(self) -> ComposeResult:
+        yield Header()
+        yield Footer()
+        with TabbedContent():
+            with TabPane("Fetch", id="fetch"):
+                yield FetchTab(id="fetch_scroll")
+
+            with TabPane("Settings", id="settings"):
+                yield SettingsTab(id="settings_scroll")
+
+            with TabPane("Servers", id="servers"):
+                yield ServersTab(id="servers_scroll")
+
+            with TabPane("Shortcuts", id="shortcuts"):
+                yield ShortcutsTab(id="shortcuts_scroll")
+
+            with TabPane("Account", id="account"):
+                yield AccountTab(id="account_grid")
+
+    def on_mount(self) -> None:
+        log = self.query_one("#fetch_log", Log)
+        log.write_line(f"redfetch v{meta.get_current_version()} allows you to download resources from RedGuides, and more.")
+        log.write_line("It is not affiliated with or endorsed by EverQuest or its owners.")
+        env = self.current_env
+        log.write_line("Client: " + config.ENVS[env])
+        if servers.is_multi_server(env):
+            active = self.active_server
+            log.write_line(
+                "Server: "
+                + (servers.server_label(active, env) if active else config.BARE_SERVER_LABEL)
+            )
+        log.write_line("\n")
+
+        self.apply_servers_tab_visibility()
+        self.load_startup_status()
+        self.check_mq_status_worker()
 
     @property
     def updates_busy(self) -> bool:
@@ -247,13 +226,13 @@ class Redfetch(App):
         yield SystemCommand(
             "Copy Log",
             "Copy the entire log to your clipboard",
-            self.handle_copy_log,
+            self.action_copy_log,
             discover=False,
         )
         yield SystemCommand(
             "Clear Log",
             "Clear all text from the log",
-            self.handle_clear_log,
+            self.action_clear_log,
             discover=False,
         )
         yield SystemCommand(
@@ -269,68 +248,21 @@ class Redfetch(App):
             discover=False,
         )
 
-    async def on_mount(self) -> None:
-        """Initialize the app and push the main screen."""
-        # Create the theme cycle from available themes
-        self.themes = cycle(self.available_themes.keys())
-
-        # Load saved theme preference
-        saved_theme = config.settings.get('THEME', 'textual-dark')
-        self.theme = saved_theme
-
-        # Initialize reactive state from config
-        self.download_folder = config.settings.from_env(self.current_env).DOWNLOAD_FOLDER or ""
-        self.eq_path = config.settings.from_env(self.current_env).EQPATH or ""
-        self.active_server = (
-            servers.get_active_server(self.current_env)
-            if servers.is_multi_server(self.current_env) else None
-        )
-
-        # Set app title
-        self.title = "  redfetch"
-
-        # Switch to the main mode and wait for it to be fully mounted
-        await self.switch_mode("main")
-
-        # Start background tasks after the UI is ready
-        self.load_startup_status()
-        self.check_mq_status_worker()
-
-    def on_unmount(self) -> None:
-        self.workers.cancel_all()
-
     #
     # Watchers
     #
-    # Only current_env is watched at the App level. The other reactives are
-    # watched by their own tab Views, so they stay live even when MainScreen isn't showing.
+    # Only current_env and theme are watched here; the tabs watch the rest.
 
-    def watch_current_env(self, old: str, new: str) -> None:
+    def watch_current_env(self, new: str) -> None:
         """Handle changes to the current environment."""
-        if old == new:
-            return
-
         # Update configuration for the new environment
         config.switch_environment(new)
 
-        settings_for_env = config.settings.from_env(new)
-
-        # Update reactive paths for the new environment
-        self.eq_path = settings_for_env.EQPATH or ""
-        # Update environment-specific download folder via helper
-        self.download_folder = utils.get_current_download_folder()
-
-        self.active_server = (
-            servers.get_active_server(new) if servers.is_multi_server(new) else None
-        )
+        self.load_env_state()
         self.apply_servers_tab_visibility()
 
         # Apply theme for new environment
-        new_theme = settings_for_env.get('THEME', 'textual-dark')
-        self.theme = new_theme
-
-        # The badge count is per-env and we don't re-run the full startup check here
-        self.update_count = None
+        self.theme = config.settings.from_env(new).get('THEME', 'textual-dark')
 
         self.check_mq_status_worker()
         self.notify(f"Client: {config.ENVS[new]}")
@@ -342,21 +274,7 @@ class Redfetch(App):
             try:
                 config.update_setting(['THEME'], theme)
             except Exception as e:
-                self.notify(f"Failed to save theme preference: {e}", severity="error")
-
-    def _get_main_screen(self) -> MainScreen | None:
-        """The MainScreen only when it's the current (top) screen. Callers that push
-        modals or need the active screen rely on the None-when-covered result."""
-        if isinstance(self.screen, MainScreen):
-            return self.screen
-        return None
-
-    def _base_main_screen(self) -> MainScreen | None:
-        """The MainScreen even when a modal covers it."""
-        stack = self.screen_stack
-        if stack and isinstance(stack[0], MainScreen):
-            return stack[0]
-        return None
+                self.notify(f"Failed to save theme preference: {e}", severity="error", markup=False)
 
     #
     # Action handlers
@@ -364,15 +282,7 @@ class Redfetch(App):
 
     def action_link(self, href: str) -> None:
         """Open a URL in the default browser."""
-        webbrowser.open(href)
-
-    def action_quit(self) -> None:
-        """Handle the quit action by canceling ongoing workers and exiting."""
-        if self.interface_running:
-            self.cancel_redguides_interface()
-        if self.is_updating:
-            self.cancel_update_watched()
-        self.exit()
+        self.open_url(href)
 
     def action_cycle_env(self) -> None:
         """Cycle to the next client; its active server resumes as-is."""
@@ -380,38 +290,18 @@ class Redfetch(App):
             return
 
         order = tuple(config.ENVS)
-        try:
-            index = order.index(self.current_env)
-        except ValueError:
-            index = 0
-        new_env = order[(index + 1) % len(order)]
-        self.current_env = new_env
+        self.current_env = order[(order.index(self.current_env) + 1) % len(order)]
 
     def action_focus_search(self) -> None:
         """Focus the log search input."""
-        main_screen = self._get_main_screen()
-        if not main_screen:
-            return
-        with suppress(Exception):
-            search_input = main_screen.query_one("#log_search", Input)
-            tabbed_content = main_screen.query_one(TabbedContent)
-            if tabbed_content.active != "fetch":
-                tabbed_content.active = "fetch"
-            search_input.focus()
+        self.query_one(TabbedContent).active = "fetch"
+        self.query_one("#log_search", Input).focus()
 
     def action_cycle_theme(self) -> None:
         """Cycle to the next theme."""
-        new_theme = next(self.themes)
-        self.theme = new_theme
-        self.notify(f"Theme changed to: {new_theme}")
-
-    def action_start_interface(self) -> None:
-        """Start the RedGuides Interface."""
-        self.handle_redguides_interface()
-
-    def action_stop_interface(self) -> None:
-        """Stop the RedGuides Interface."""
-        self.cancel_redguides_interface()
+        themes = list(self.available_themes)
+        self.theme = themes[(themes.index(self.theme) + 1) % len(themes)]
+        self.notify(f"Theme changed to: {self.theme}")
 
     def check_action(self, action: str, parameters: tuple[object, ...]) -> bool | None:
         """Check if an action may run (dynamic actions)."""
@@ -427,40 +317,29 @@ class Redfetch(App):
     #
 
     def handle_input_update(self, input_id: str, input_value: str) -> None:
-        main_screen = self._get_main_screen()
-        if not main_screen:
-            return
-
         if input_id == "dl_path_input":
             try:
                 config.update_setting(['DOWNLOAD_FOLDER'], input_value, env=self.current_env)
                 self.download_folder = input_value
-                settings_tab = main_screen.query_one(SettingsTab)
-                settings_tab.update_vvmq_path_display()
-                self.notify("Download folder updated" if input_value else "Download folder cleared")
+                self.notify("Download folder updated")
                 if detecteq.is_valid_eq_dir(input_value):
                     self.notify(
                         "Heads up: eqgame.exe is in this folder, which looks like your EverQuest directory. That's a bad place for downloads.",
                         severity="warning",
                     )
-                self._queue_signature_reconcile()
+                self._notify_next_sync()
             except ValidationError as e:
-                self.notify(f"Invalid Download Folder: {e}", severity="error")
+                self.notify(f"Invalid Download Folder: {e}", severity="error", markup=False)
         elif input_id in ("eq_path_input", "server_eq_path_input"):
             # One branch for both copies of the setting: Settings tab and Servers tab.
             if detecteq.is_valid_eq_dir(input_value):
                 try:
                     config.update_setting(['EQPATH'], input_value, env=self.current_env)
                     self.eq_path = input_value
-                    self.notify("EverQuest folder updated" if input_value else "EverQuest folder cleared")
-
-                    eq_maps_select = main_screen.query_one("#eq_maps", Select)
-                    eq_maps_select.disabled = not bool(input_value)
-                    eq_maps_select.value = self.get_current_eq_maps_value()
-                    self._queue_signature_reconcile()
-
+                    self.notify("EverQuest folder updated")
+                    self._notify_next_sync()
                 except ValidationError as e:
-                    self.notify(f"Invalid EverQuest Path: {e}", severity="error")
+                    self.notify(f"Invalid EverQuest Path: {e}", severity="error", markup=False)
             else:
                 self.notify("Invalid EverQuest folder: eqgame.exe not found", severity="error")
         elif input_id == "clean_source_input":
@@ -484,58 +363,34 @@ class Redfetch(App):
                             "Heads up: eqgame.exe is in this folder, which looks like your EverQuest directory. MacroQuest shouldn't live inside EverQuest.",
                             severity="warning",
                         )
-                    self._queue_signature_reconcile()
+                    self._notify_next_sync()
                 except ValidationError as e:
-                    self.notify(f"Invalid VVMQ Path: {e}", severity="error")
+                    self.notify(f"Invalid VVMQ Path: {e}", severity="error", markup=False)
 
-    def select_directory(self, input_id: str) -> None:
+    def action_select_directory(self, input_id: str) -> None:
         """Open a directory picker for the given input."""
-        main_screen = self._get_main_screen()
-        if not main_screen:
-            return
-
-        input_widget = main_screen.query_one(f"#{input_id}")
-        input_path = input_widget.value.strip()
-
-        if input_path:
-            path = Path(input_path)
-            if path.is_dir():
-                start_dir = path
-            else:
-                self.notify(f"Invalid directory: {input_path}", severity="error")
-                start_dir = Path.home()
-        else:
-            start_dir = Path.home()
-
+        start = utils.nearest_dir(self.query_one(f"#{input_id}", Input).value.strip())
         self.push_screen(
-            FolderPicker(location=start_dir),
+            FolderPicker(location=start),
             callback=lambda path: self.update_selected_directory(path, input_id)
         )
 
-    def select_clean_source(self, input_id: str) -> None:
+    def action_select_clean_source(self, input_id: str) -> None:
         """Pick a clean RoF2 source."""
-        main_screen = self._get_main_screen()
-        if not main_screen:
-            return
         pick_clean_source(
-            main_screen.query_one(f"#{input_id}", Input),
+            self.query_one(f"#{input_id}", Input),
             lambda path: self.handle_input_update(input_id, path),
         )
 
     def update_selected_directory(self, selected_path: Path | None, input_id: str) -> None:
-        main_screen = self._get_main_screen()
-        if not main_screen:
-            return
-
         if selected_path:
-            input_widget = main_screen.query_one(f"#{input_id}")
-            input_widget.value = str(selected_path)
-            self.notify(f"Directory selected: {selected_path}")
+            self.query_one(f"#{input_id}", Input).value = str(selected_path)
+            self.notify(f"Directory selected: {selected_path}", markup=False)
             self.handle_input_update(input_id, str(selected_path))
         else:
             self.notify("No directory selected", severity="warning")
 
-    def _queue_signature_reconcile(self) -> None:
+    def _notify_next_sync(self) -> None:
         if self.is_updating:
             return
         self.notify(f"Settings updated for {config.ENVS[self.current_env]}; changes will apply on next sync.")
@@ -546,10 +401,9 @@ class Redfetch(App):
 
     def handle_toggle_myseq(self, value: bool) -> None:
         myseq_id = utils.get_current_myseq_id()
-        if myseq_id:
-            current_opt_in = config.settings.from_env(self.current_env).SPECIAL_RESOURCES[myseq_id]['opt_in']
-            if current_opt_in != value:
-                self.update_myseq_settings(value)
+        config.update_setting(['SPECIAL_RESOURCES', myseq_id, 'opt_in'], value, env=self.current_env)
+        state = "enabled" if value else "disabled"
+        self.notify(f"MySEQ for {config.ENVS[self.current_env]} is now {state}")
 
     def handle_toggle_staff_picks(self, value: bool) -> None:
         """Toggle opt-in status for staff picks."""
@@ -563,7 +417,7 @@ class Redfetch(App):
 
         changed = False
         for rid in pack_ids:
-            current_opt_in = current_specials.get(rid, {}).get('opt_in', False)
+            current_opt_in = current_specials[rid].get("opt_in", False)
             if current_opt_in != value:
                 config.update_setting(['SPECIAL_RESOURCES', rid, 'opt_in'], value, env=env)
                 changed = True
@@ -572,45 +426,16 @@ class Redfetch(App):
             state = "enabled" if value else "disabled"
             self.notify(f"Staff Picks for {config.ENVS[env]} are now {state}")
 
-    def handle_toggle_navmesh(self, value: bool) -> None:
-        current_opt_in = config.settings.from_env(self.current_env).get('NAVMESH_DOWNLOADS', None)
-        # a first toggle always saves
-        if current_opt_in != value:
-            config.update_setting(['NAVMESH_DOWNLOADS'], value, env=self.current_env)
-            state = "enabled" if value else "disabled"
-            self.notify(f"navmesh downloads for {config.ENVS[self.current_env]} are now {state}")
-
-    def handle_toggle_ui_downloads(self, value: bool) -> None:
-        current = config.settings.from_env(self.current_env).get('UI_DOWNLOADS', None)
-        if current != value:
-            config.update_setting(['UI_DOWNLOADS'], value, env=self.current_env)
-            state = "enabled" if value else "disabled"
-            self.notify(f"UI downloads for {config.ENVS[self.current_env]} are now {state}")
-
-    def handle_toggle_auto_update(self, value: bool) -> None:
-        current = config.settings.from_env(self.current_env).get('AUTO_UPDATE', None)
-        # a first toggle always saves
-        if current != value:
-            config.update_setting(['AUTO_UPDATE'], value, env=self.current_env)
-            state = "enabled" if value else "disabled"
-            self.notify(f"Background updates for {config.ENVS[self.current_env]} are now {state}")
-
     def handle_toggle_auto_run_vvmq(self, value: str) -> None:
-        main_screen = self._get_main_screen()
         current_value = config.normalize_tristate(
             config.settings.from_env(self.current_env).get('AUTO_RUN_VVMQ'))
         if current_value != value:
             config.update_setting(['AUTO_RUN_VVMQ'], value, env=self.current_env)
             self.notify(f"Start MQ post-update set to {tristate_label(value)}.")
-        if main_screen:
-            with main_screen.prevent(RadioSet.Changed):
-                set_tristate(main_screen.query_one("#auto_run_vvmq", RadioSet), value)
+        with self.prevent(RadioSet.Changed):
+            set_tristate(self.query_one("#auto_run_vvmq", RadioSet), value)
 
     def handle_toggle_post_update_launch(self, target: str, enabled: bool) -> None:
-        target = str(target).strip().lower()
-        if not target:
-            return
-
         targets = shortcuts.get_post_update_targets(self.current_env)
         if enabled and target not in targets:
             targets.append(target)
@@ -624,7 +449,7 @@ class Redfetch(App):
         if config.settings.from_env(self.current_env).get("POST_UPDATE_LAUNCH", {}).get("target"):
             config.update_setting(["POST_UPDATE_LAUNCH", "target"], None, env=self.current_env)
 
-        label = shortcuts.POST_UPDATE_LABELS.get(target, target)
+        label = shortcuts.POST_UPDATE_LABELS[target]
         if not enabled:
             self.notify(f"Post-update launch of {label} disabled.")
         elif target == "custom":
@@ -644,28 +469,28 @@ class Redfetch(App):
                     severity="warning",
                 )
 
+    def handle_toggle_desktop_shortcut(self, value: bool) -> None:
+        """Create or remove the Desktop shortcut; the switch only exists on Windows."""
+        if value:
+            shortcut_path = desktop_shortcut.create_shortcut()
+            self.notify(f"Desktop shortcut created: {shortcut_path}", markup=False)
+        else:
+            desktop_shortcut.remove_shortcut()
+            self.notify("Desktop shortcut removed.")
+        # The switch already reflects the user's toggle; SettingsTab.on_show re-probes the fs.
+
     #
     # Settings updaters
     #
 
-    def update_myseq_settings(self, opt_in: bool) -> None:
-        myseq_id = utils.get_current_myseq_id()
-        if myseq_id:
-            config.update_setting(['SPECIAL_RESOURCES', myseq_id, 'opt_in'], opt_in, env=self.current_env)
-            state = "enabled" if opt_in else "disabled"
-            self.notify(f"MySEQ for {config.ENVS[self.current_env]} is now {state}")
-        else:
-            self.notify("MySEQ is not available for this client", severity="error")
-
-    def update_eq_maps_settings(self, selected_value: str | None) -> None:
-        # None/NULL fall out on their own
+    def update_eq_maps_settings(self, selected_value) -> None:
         brewall_opt_in = selected_value in ("brewall", "all")
         good_opt_in = selected_value in ("good", "all")
 
         config.update_setting(['SPECIAL_RESOURCES', config.MAPS_MAP["brewall"], 'opt_in'], brewall_opt_in, env=self.current_env)
         config.update_setting(['SPECIAL_RESOURCES', config.MAPS_MAP["good"], 'opt_in'], good_opt_in, env=self.current_env)
 
-        if selected_value is None or selected_value == Select.NULL:
+        if selected_value == Select.NULL:
             self.notify("EQ Maps settings cleared")
         else:
             self.notify(f"EQ Maps settings updated: Brewall's Maps: {brewall_opt_in}, Good's Maps: {good_opt_in}")
@@ -681,31 +506,23 @@ class Redfetch(App):
 
     def apply_servers_tab_visibility(self) -> None:
         """Show the Servers tab only for multi-server clients."""
-        main_screen = self._base_main_screen()
-        if not main_screen:
-            return
-        tabbed = main_screen.query_one(TabbedContent)
+        tabbed = self.query_one(TabbedContent)
         if servers.is_multi_server(self.current_env):
             tabbed.show_tab("servers")
         else:
             tabbed.hide_tab("servers")
 
-    def refresh_after_server_change(self) -> None:
-        """Refresh tabs even when a server switch leaves watched values unchanged."""
-        settings_for_env = config.settings.from_env(self.current_env)
+    def load_env_state(self) -> None:
+        """Read the current client's folders and server from settings; the tabs follow."""
+        env = self.current_env
+        settings_for_env = config.settings.from_env(env)
         self.eq_path = settings_for_env.EQPATH or ""
-        self.download_folder = utils.get_current_download_folder()
-        self.active_server = (
-            servers.get_active_server(self.current_env)
-            if servers.is_multi_server(self.current_env) else None
-        )
-        self.update_count = None  # the plan behind the badge changed
-        main_screen = self._base_main_screen()
-        if main_screen:
-            main_screen.query_one(FetchTab)._recompute()
-            main_screen.query_one(SettingsTab)._recompute()
-            main_screen.query_one(ShortcutsTab)._recompute()
-            main_screen.query_one(ServersTab)._recompute()
+        self.download_folder = settings_for_env.DOWNLOAD_FOLDER or ""
+        # These were about the last client or server.
+        self.update_count = None
+        self.watched_flash = None
+        # Last, so the tabs it refreshes see the rest.
+        self.active_server = servers.get_active_server(env) if servers.is_multi_server(env) else None
 
     def switch_active_server(self, slug: str) -> None:
         if slug == servers.get_active_server(self.current_env):
@@ -716,11 +533,11 @@ class Redfetch(App):
         try:
             notices = servers.switch_server(slug)
         except (servers.ServerSwitchError, ValueError) as exc:
-            self.notify(str(exc), severity="error")
+            self.notify(str(exc), severity="error", markup=False)
             return
-        for notice in notices or []:
-            self.notify(notice, severity="warning")
-        self.refresh_after_server_change()
+        for notice in notices:
+            self.notify(notice, severity="warning", markup=False)
+        self.load_env_state()
         label = servers.server_label(slug, self.current_env)
         self.notify(f"Server: {label}", markup=False)  # labels are free text
 
@@ -731,11 +548,11 @@ class Redfetch(App):
         try:
             notices = servers.switch_to_generic(env)
         except (servers.ServerSwitchError, ValueError) as exc:
-            self.notify(str(exc), severity="error")
+            self.notify(str(exc), severity="error", markup=False)
             return
-        for notice in notices or []:
-            self.notify(notice, severity="warning")
-        self.refresh_after_server_change()
+        for notice in notices:
+            self.notify(notice, severity="warning", markup=False)
+        self.load_env_state()
         self.notify(f"Server: {config.BARE_SERVER_LABEL}")
 
     def install_active_patcher(self) -> None:
@@ -837,7 +654,7 @@ class Redfetch(App):
         except ValueError as exc:
             self.notify(
                 f"{payload['destination']} was created, but adding the server failed: "
-                f'{exc} Add it with "use an existing folder".',
+                f'{exc} Add it with "Use an existing EverQuest folder".',
                 severity="error", markup=False,
             )
             return
@@ -848,7 +665,7 @@ class Redfetch(App):
         finally:
             self.provision_running = False
             self.provision_cancellable = False
-            self.refresh_after_server_change()
+            self.load_env_state()
         # After the finally: switching is refused while provision_running is set.
         if switch_after:
             self.switch_active_server(slug)
@@ -864,16 +681,11 @@ class Redfetch(App):
     def on_provision_progress(self, message: ProvisionProgress) -> None:
         if message.label == provision.FINISHING_LABEL:
             self.provision_cancellable = False
-        main_screen = self._base_main_screen()
-        if main_screen:
-            main_screen.query_one(ServersTab).show_provision_progress(
-                message.label, message.fraction
-            )
+        self.query_one(ServersTab).show_provision_progress(message.label, message.fraction)
 
     def handle_client_selected(self, token: str) -> None:
         """Switch clients; the incoming client's active server resumes untouched."""
-        if token != self.current_env:
-            self.current_env = token  # watch_current_env does the switch
+        self.current_env = token  # watch_current_env does the switch
 
     def handle_server_selected(self, value: str) -> None:
         """Switch to the server the user picked from the dropdown, or leave the current server if they picked the bare setup."""
@@ -884,22 +696,22 @@ class Redfetch(App):
                 self.switch_to_bare_setup(env)
                 if servers.get_active_server(env):
                     # Blocked: put the dropdown back on the server we're still on.
-                    self.refresh_after_server_change()
+                    self.load_env_state()
             return
         self.switch_active_server(value)
         if self.active_server != value:
             # Restore the dropdowns if the switch was blocked.
-            self.refresh_after_server_change()
+            self.load_env_state()
 
     #
     # File/folder operations
     #
 
-    def copy_to_clipboard_with_fallback(self, text: str) -> None:
-        """Textual's native copy uses OSC 52, which the legacy Windows console ignores"""
+    def copy_to_clipboard(self, text: str) -> bool:
+        """Textual copies with OSC 52, which the legacy Windows console ignores."""
+        super().copy_to_clipboard(text)
         if sys.platform != "win32":
-            self.copy_to_clipboard(text)
-            return
+            return True
         import win32clipboard  # pywin32; Windows-only
         try:
             win32clipboard.OpenClipboard()
@@ -908,36 +720,22 @@ class Redfetch(App):
             finally:
                 win32clipboard.CloseClipboard()
         except Exception as e:
-            self.notify(f"Failed to copy to clipboard: {e}", severity="error")
+            self.notify(f"Failed to copy to clipboard: {e}", severity="error", markup=False)
+            return False
+        return True
 
-    def handle_copy_log(self) -> None:
-        """Handler for copying log content."""
-        main_screen = self._get_main_screen()
-        if not main_screen:
+    def action_copy_log(self) -> None:
+        copy_button = self.query_one("#copy_log", Button)
+        if not self.copy_to_clipboard("\n".join(self.query_one("#fetch_log", Log).lines)):
             return
-
-        copy_button = main_screen.query_one("#copy_log", Button)
-        log_widget = main_screen.query_one("#fetch_log", Log)
-        log_content = "\n".join(log_widget.lines)
-        self.copy_to_clipboard_with_fallback(log_content)
         self.notify("Log contents copied to clipboard")
         copy_button.variant = "success"
         self.set_timer(3, lambda: setattr(copy_button, "variant", "default"))
 
-    def handle_clear_log(self) -> None:
-        """Handler for clearing log content."""
-        main_screen = self._get_main_screen()
-        if not main_screen:
-            return
-
-        clear_button = main_screen.query_one("#clear_log", Button)
-        log_widget = main_screen.query_one("#fetch_log", Log)
-        log_widget.clear()
-        main_screen.clear_selection()
-
-        # Clear FetchTab's log search state
-        fetch_tab = main_screen.query_one(FetchTab)
-        fetch_tab.reset_log_search_state()
+    def action_clear_log(self) -> None:
+        clear_button = self.query_one("#clear_log", Button)
+        self.query_one("#fetch_log", Log).clear()
+        self.default_screen.clear_selection()
         self.notify("Log cleared")
         clear_button.variant = "success"
         self.set_timer(3, lambda: setattr(clear_button, "variant", "default"))
@@ -984,15 +782,14 @@ class Redfetch(App):
         try:
             detail = shortcuts.open_target(openable)
         except Exception as exc:
-            self.notify(f"Couldn't open {openable.label}: {exc}", severity="error")
+            self.notify(f"Couldn't open {openable.label}: {exc}", severity="error", markup=False)
             return
         if openable.filename is not None:
-            self.notify(f"{openable.filename} opened{(' ' + detail) if detail else ''}.")
+            self.notify(f"{openable.filename} opened{(' ' + detail) if detail else ''}.", markup=False)
 
-    def handle_uninstall(self) -> None:
-        """Handle the uninstall button press."""
-        def handle_uninstall_response(response: str) -> None:
-            if response == UninstallScreen.RESPONSE_YES:
+    def action_uninstall(self) -> None:
+        def handle_uninstall_response(confirmed: bool | None) -> None:
+            if confirmed:
                 try:
                     with self.suspend():
                         meta.uninstall()
@@ -1000,71 +797,14 @@ class Redfetch(App):
                     print("bye bye!")
                     self.exit()
             else:
-                # username is always a reactive
                 username = self.username or "You"
-                self.notify(f"{username} enjoys clicking things for no reason.")
+                self.notify(f"{username} enjoys clicking things for no reason.", markup=False)
 
         self.push_screen(UninstallScreen(), handle_uninstall_response)
 
     #
-    # Worker handlers
+    # Background work
     #
-
-    def on_worker_state_changed(self, event: Worker.StateChanged) -> None:
-        worker = event.worker
-        state = event.state
-        group = getattr(worker, "group", None)
-        main_screen = self._get_main_screen()
-
-        if state == WorkerState.SUCCESS:
-            if worker.name == "_update_watched_worker":
-                # consume here, not in update_complete: a covering screen would drop the offer
-                pending, self._pending_offer = self._pending_offer, None
-                if main_screen:
-                    self.update_complete(worker.result, main_screen.query_one("#update_watched", Button))
-                # Use pending.decision (not worker.result)
-                if pending is not None and pending.decision is not post_update.Decision.NONE:
-                    self._offer_active = True  # holds is_updating until the offer worker finishes
-                    self._post_update_worker(pending)
-                elif worker.result:
-                    self.set_timer(6, self._clear_watched_flash)
-            elif worker.name == "_update_single_resource_worker" and main_screen:
-                self.update_complete(worker.result, main_screen.query_one("#update_resource_id", Button))
-            elif worker.name == "_redguides_interface_worker":
-                self.notify("RedGuides Interface is now running.")
-
-        elif state == WorkerState.ERROR:
-            error_message = f"Worker {worker.name} encountered an error: {worker.error}"
-            self.notify(error_message, severity="error")
-            print(error_message)
-
-            if worker.name == "_update_watched_worker":
-                self.watched_flash = "error"
-            elif worker.name == "_update_single_resource_worker" and main_screen:
-                main_screen.query_one("#update_resource_id", Button).variant = "error"
-
-        elif state == WorkerState.CANCELLED:
-            self.notify(f"Worker {worker.name} was cancelled.", severity="warning")
-
-        if group in {"update_watched_group", "single_update_group", "maintenance_group"}:
-            if state in {WorkerState.SUCCESS, WorkerState.ERROR, WorkerState.CANCELLED}:
-                # hide the bar on any terminal state — ERROR skips update_complete entirely
-                self.progress_visible = False
-                # a dispatched offer keeps the gate until the offer worker finishes
-                if not self._offer_active:
-                    self.is_updating = False
-        elif group == "post_update_group":
-            if state in {WorkerState.SUCCESS, WorkerState.ERROR, WorkerState.CANCELLED}:
-                self._offer_active = False
-                self.is_updating = False
-
-        if group == "interface_group":
-            if worker.name == "_redguides_interface_worker":
-                if state in {WorkerState.SUCCESS, WorkerState.ERROR, WorkerState.CANCELLED}:
-                    self.interface_running = False
-            elif worker.name == "_prepare_redguides_interface_worker":
-                if state in {WorkerState.ERROR, WorkerState.CANCELLED}:
-                    self.interface_running = False
 
     @work(exclusive=True, group="mq_status_group")
     async def check_mq_status_worker(self):
@@ -1076,49 +816,51 @@ class Redfetch(App):
         """Handle the update process for watched resources."""
         if self.updates_busy:
             return
+        if self.mq_down:
+            # Only the palette gets here on patch day; the button is disabled.
+            self.notify("MQ appears to be down for a patch, so it's not likely to work.", severity="warning")
         self.notify("Updating watched resources...")
         self.is_updating = True
         self._update_watched_worker()
 
-    @work(exclusive=True, group="update_watched_group")
-    async def _update_watched_worker(self) -> SyncOutcome:
+    @work(group="update_group")
+    async def _update_watched_worker(self) -> None:
         print("Starting update of all watched & special resources, please wait...")
+        try:
+            outcome = await self.run_synchronization()
+            # Decide and ask while is_updating still blocks client switches and a second update.
+            pending = await post_update.prepare(outcome)
+            self.progress_visible = False
+            if outcome:
+                self.update_count = 0
+            self.watched_flash = self._report_outcome(outcome)
+            offering = pending.decision is not post_update.Decision.NONE
+            if offering:
+                self._offer_active = True
+                await post_update.execute(pending, _TuiPostUpdate(self))
+            if outcome or offering:
+                self.set_timer(6, self._clear_watched_flash)
+        finally:
+            self.progress_visible = False
+            self._offer_active = False
+            self.is_updating = False
 
-        outcome = await self.run_synchronization()
-        # scan + decide now, while is_updating still gates env switching and re-clicks
-        self._pending_offer = await post_update.prepare(outcome)
-        return outcome
-
-    def cancel_update_watched(self):
-        cancelled_workers = self.workers.cancel_group(self, "update_watched_group")
-        if cancelled_workers:
+    def cancel_update(self) -> None:
+        if self.workers.cancel_group(self, "update_group"):
             self.notify("Update canceled.", severity="warning")
 
-    def on_sync_event(self, event: SyncEvent) -> None:
-        """Handle events from the sync process to update the UI."""
-        event_type, resource_id, _details = event
-        # _base_main_screen so the bar advances
-        main_screen = self._base_main_screen()
-        try:
-            if event_type == "total":
-                total_tasks = int(resource_id)
-                if total_tasks > 0:
-                    # visibility is state-derived; _update_from_state pairs the bar with the input
-                    self.progress_visible = True
-                    if main_screen:
-                        progress_bar = main_screen.query_one(FetchTab).query_one("#update_progress", ProgressBar)
-                        progress_bar.total = total_tasks
-                        progress_bar.progress = 0
-            elif event_type == "add_total" and main_screen:
-                # Extend total (e.g., for navmesh phase)
-                additional = int(resource_id)
-                if additional > 0:
-                    progress_bar = main_screen.query_one(FetchTab).query_one("#update_progress", ProgressBar)
-                    progress_bar.total = (progress_bar.total or 0) + additional
-            elif event_type == "done" and main_screen:
-                main_screen.query_one(FetchTab).query_one("#update_progress", ProgressBar).advance(1)
-        except Exception:
-            pass  # progress display is nice but never let it break the sync
+    def _show_sync_progress(self, event: SyncEvent) -> None:
+        """Move the progress bar along with the sync."""
+        event_type, value, _details = event
+        progress_bar = self.query_one("#update_progress", ProgressBar)
+        if event_type == "total" and value > 0:
+            self.progress_visible = True
+            progress_bar.update(total=value, progress=0)
+        elif event_type == "add_total":
+            # Extend total (e.g., for navmesh phase)
+            progress_bar.update(total=(progress_bar.total or 0) + value)
+        elif event_type == "done":
+            progress_bar.advance(1)
 
     async def run_synchronization(self, resource_ids=None) -> SyncOutcome:
         try:
@@ -1136,66 +878,36 @@ class Redfetch(App):
             result = await sync.run_sync(
                 db_path, headers,
                 resource_ids=resource_ids,
-                on_event=self.on_sync_event,
+                on_event=self._show_sync_progress,
             )
             return result
         except Exception:
             traceback.print_exc()
             return SyncOutcome(success=False)
 
-    @work(group="post_update_group", exclusive=True)
-    async def _post_update_worker(self, pending: post_update.PendingOffer) -> None:
-        try:
-            await post_update.execute(pending, _TuiPostUpdate(self))
-        finally:
-            self.set_timer(6, self._clear_watched_flash)
-
     def _clear_watched_flash(self) -> None:
         """Drop the post-sync flash."""
         self.watched_flash = None
 
-    def update_complete(self, result, button: Button) -> None:
-        # bar/input visibility follows progress_visible, cleared on worker completion below
-        main_screen = self._get_main_screen()
-        status = getattr(result, "status", "ok" if result else "failed")
-        is_watched = button.id == "update_watched"
-        if result:
+    def _report_outcome(self, outcome: SyncOutcome) -> str | None:
+        """Toast how an update went, and return the variant for its button."""
+        if outcome:
             self.notify("All resources updated successfully.")
-            if is_watched:
-                self.update_count = 0  # everything watched is now fetched — clear the badge
-                self.watched_flash = "success"
-            else:
-                button.variant = "success"
-            if button.id == "update_resource_id" and main_screen:
-                input_widget = main_screen.query_one("#resource_id_input", Input)
-                input_widget.value = ""
-                self.set_timer(6, lambda: main_screen.reset_button("update_resource_id", "default"))
-        elif status in ("busy", "cancelled"):
-            # not a failure: a peer holds the update lock, or the user stopped it.
-            if is_watched:
-                self.watched_flash = None  # settle to the count-derived resting variant
-            else:
-                button.variant = "primary"
-            if status == "busy":
-                self.notify("Another update is already in progress; try again shortly.", severity="warning")
-            if button.id == "update_resource_id" and main_screen:
-                main_screen.query_one("#resource_id_input", Input).value = ""
-        else:
-            if is_watched:
-                self.watched_flash = "error"
-            else:
-                button.variant = "error"
-            print("Some resources failed to update.")
-            self.notify("Failed to update some resources.", severity="error")
+            return "success"
+        if outcome.status == "busy":
+            self.notify("Another update is already in progress; try again shortly.", severity="warning")
+        if outcome.status in ("busy", "cancelled"):
+            return None
+        print("Some resources failed to update.")
+        self.notify("Failed to update some resources.", severity="error")
+        return "error"
 
     def handle_update_resource_id(self) -> None:
-        main_screen = self._get_main_screen()
         # Can be invoked via palette even when the button is disabled.
-        if self.updates_busy or not main_screen:
+        if self.updates_busy:
             return
 
-        input_widget = main_screen.query_one("#resource_id_input", Input)
-        input_value = input_widget.value.strip()
+        input_value = self.query_one("#resource_id_input", Input).value.strip()
         if not input_value:
             self.notify("Please enter a Resource ID or URL", severity="error")
             return
@@ -1203,7 +915,7 @@ class Redfetch(App):
         try:
             resource_id = utils.parse_resource_id(input_value)
         except ValueError as e:
-            self.notify(str(e), severity="error")
+            self.notify(str(e), severity="error", markup=False)
             return
 
         print("Downloading resource please wait...")
@@ -1211,76 +923,74 @@ class Redfetch(App):
         self.is_updating = True
         self._update_single_resource_worker(resource_id)
 
-    @work(exclusive=True, group="single_update_group")
-    async def _update_single_resource_worker(self, resource_id: str) -> SyncOutcome:
-        result = await self.run_synchronization([resource_id])
-        return result
-
-    def cancel_redguides_interface(self):
-        self.workers.cancel_group(self, "interface_group")
-
-    def handle_toggle_desktop_shortcut(self, value: bool) -> None:
-        """Ensure the Desktop shortcut is enabled/disabled (Windows-only)."""
-        if sys.platform != "win32":
-            self.notify("Desktop shortcuts are only supported on Windows.", severity="warning")
+    @work(group="update_group")
+    async def _update_single_resource_worker(self, resource_id: str) -> None:
+        try:
+            outcome = await self.run_synchronization([resource_id])
+        finally:
+            self.progress_visible = False
+            self.is_updating = False
+        if not self.is_running:  # quitting cancels the sync, and the button is gone
             return
+        button = self.query_one("#update_resource_id", Button)
+        variant = self._report_outcome(outcome)
+        button.variant = variant or "primary"
+        if variant != "error":
+            self.query_one("#resource_id_input", Input).value = ""
+        if outcome:
+            self.set_timer(6, lambda: setattr(button, "variant", "default"))
 
-        if value:
-            shortcut_path = desktop_shortcut.create_shortcut()
-            self.notify(f"Desktop shortcut created: {shortcut_path}")
-        else:
-            desktop_shortcut.remove_shortcut()
-            self.notify("Desktop shortcut removed.")
-        # The switch already reflects the user's toggle; SettingsTab.on_show re-probes the fs.
-
-    def handle_reset_downloads(self) -> None:
+    def action_reset_downloads(self) -> None:
         if self.updates_busy:
             return
         self.notify("Resetting all download dates...")
         self.is_updating = True
         self._reset_downloads_worker()
 
-    @work(exclusive=True, group="maintenance_group")
-    async def _reset_downloads_worker(self) -> bool:
+    @work
+    async def _reset_downloads_worker(self) -> None:
         try:
             print("Resetting all download dates")
             db_name = store.db_name(self.current_env)
             db_path = store.get_db_path(db_name)
             await store.reset_download_dates_async(db_path)
             self.notify("All download dates have been reset successfully.")
-            return True
         except Exception as e:
             print(f"Error in _reset_downloads_worker: {e}")
             self.notify("Failed to reset download dates.", severity="error")
-            return False
+        finally:
+            self.is_updating = False
 
-    def handle_redguides_interface(self) -> None:
+    def action_stop_interface(self) -> None:
+        if self.workers.cancel_group(self, "interface_group"):
+            self.notify("RedGuides Interface stopped.")
+
+    def action_start_interface(self) -> None:
         if self.provision_running:
             # The command palette bypasses the disabled key binding.
             self.notify("Wait for the server setup to finish.", severity="warning")
             return
+        if self.interface_running:
+            return
         self.interface_running = True
         self.notify("Starting RedGuides Interface...")
-        self._prepare_redguides_interface_worker()
+        self._redguides_interface_worker()
 
-    @work(exclusive=True, group="interface_group")
-    async def _prepare_redguides_interface_worker(self) -> bool:
-        db_name = store.db_name(self.current_env)
-        await asyncio.to_thread(store.initialize_db, db_name)
-        headers = await auth.get_api_headers()
-        category_map = config.CATEGORY_MAP
-        self._redguides_interface_worker(
-            db_name,
-            headers,
-            category_map,
-        )
-        return True
-
-    @work(exclusive=True, group="interface_group")
-    async def _redguides_interface_worker(self, db_name, headers, category_map) -> bool:
+    @work(group="interface_group")
+    async def _redguides_interface_worker(self) -> None:
         from redfetch.listener import run_server_async
-        await run_server_async(db_name, headers, category_map)
-        return True
+        try:
+            db_name = store.db_name(self.current_env)
+            await asyncio.to_thread(store.initialize_db, db_name)
+            headers = await auth.get_api_headers()
+            await run_server_async(db_name, headers, config.CATEGORY_MAP)
+        except Exception as exc:
+            # Such as an expired login, or another program on the port.
+            traceback.print_exc()
+            self.notify(f"Couldn't run the RedGuides Interface: {exc}", severity="error", markup=False)
+        finally:
+            if self.is_running:  # on quit, the screens can be gone before the server has closed
+                self.interface_running = False
 
     @work
     async def load_startup_status(self):
@@ -1288,7 +998,9 @@ class Redfetch(App):
         try:
             username = await auth.get_username()
         except RuntimeError:
-            print("Couldn't verify your RedGuides account right now.")
+            message = "Couldn't verify your RedGuides account right now."
+            print(message)
+            self.query_one("#account_label", Label).update(message)
             return
 
         try:
@@ -1314,7 +1026,7 @@ class Redfetch(App):
         self.update_count, summary = _startup_update_summary(prepared.execution_plan)
         print(summary)
 
-    def handle_ding_check(self) -> None:
+    def action_ding_check(self) -> None:
         """Check if user has upgraded to level 2 and update UI accordingly."""
         self.notify("Checking your level... 🎲")
         self._check_ding_level_worker()
@@ -1329,9 +1041,11 @@ class Redfetch(App):
         try:
             headers = await auth.get_api_headers()
             sync_info = await api.get_sync_info(headers)
+            if sync_info.is_level_2:
+                self.username = self.username or await auth.get_username()
         except RuntimeError as exc:
             # Auth is unrecoverable this session (e.g. token refresh failed).
-            self.notify(str(exc), severity="error", timeout=10)
+            self.notify(str(exc), severity="error", timeout=10, markup=False)
             return
         except (httpx.HTTPStatusError, httpx.RequestError):
             self.notify(
@@ -1342,8 +1056,7 @@ class Redfetch(App):
             return
 
         if sync_info.is_level_2:
-            # User is now level 2! AccountTab + FetchTab react to the reactives below.
-            self.username = self.username or await auth.get_username()
+            # User is now level 2! AccountTab + FetchTab react to this.
             self.is_level_2 = True
             self.notify("🎉 DING! Welcome to level 2!", severity="information")
         else:

@@ -1,19 +1,5 @@
-/* Remove custom color definitions that overlap with theme colors */
-
-/* You can define custom variables if needed */
-/* $primary-red: $primary; */
-/* $secondary-red: $secondary; */
-
-/* App-wide minimums */
-Redfetch {
-    min-width: 80;
-    min-height: 24;
-}
-
 Header {
     color: $error-lighten-1;
-    text-align: center;
-    content-align: center middle;
 }
 
 TabbedContent {
@@ -38,19 +24,11 @@ TabbedContent Tab:hover {
     color: $text-primary;
 }
 
-/* Pointer shapes when supported by the terminal */
-Button,
-Switch,
-Select,
-TabbedContent Tab {
+/* Pointer shapes when supported by the terminal; Textual sets the rest */
+Select {
     pointer: pointer;
 }
 
-Input {
-    pointer: text;
-}
-
-Button:disabled,
 Switch:disabled,
 Select:disabled,
 Input:disabled {
@@ -67,24 +45,12 @@ Label {
 
 .left_middle {
     content-align: left middle;
-    column-span: 1;
-    grid-gutter: 0;
-}
-
-.hidden {
-    display: none;
 }
 
 /* Fetch Grid */
 
-#fetch_scroll {
-    height: 1fr;
-    overflow-y: auto;
-}
-
 #fetch_layout {
     /* Two-row grid: controls on top (auto), log takes the rest (1fr) */
-    layout: grid;
     grid-rows: auto 1fr;
     /* Match row spacing inside the fetch grid */
     grid-gutter: 1;
@@ -93,7 +59,6 @@ Label {
 }
 
 #fetch_grid {
-    layout: grid;
     grid-size: 3;
     grid-rows: auto;
     grid-gutter: 1 0;
@@ -101,21 +66,9 @@ Label {
     height: auto;
 }
 
-/* Right-hand cell of the fetch grid; mirrors the client select on the left
-   so the welcome column stays centered, server select hugging the edge. */
-#fetch_server_slot {
-    height: auto;
-    align-horizontal: right;
-}
-
-#client_select_fetch, #server_select_fetch {
-    content-align: center middle;
+#client_select, #server_select, #client_select_fetch, #server_select_fetch {
     width: 25;
     min-width: 15;
-}
-
-#centermiddle_welcome {
-    height: auto;
 }
 
 #update_watched {
@@ -127,8 +80,6 @@ Label {
 #update_resource_id {
     min-width: 18;
     width: 100%;
-    column-span: 1;
-    margin-right: 0;
 }
 
 #resource_id_input, #update_progress {
@@ -139,39 +90,34 @@ Label {
 }
 
 #fetch_log_container {
-    layout: grid;
     grid-rows: 1 1fr;
     grid-gutter: 0;
     min-height: 10;
 }
 
 #log_toolbar {
-    layout: grid;
     background: $secondary-background-darken-2;
     grid-size: 5;
     grid-columns: 6fr 3 3 4fr 4fr;
     grid-rows: 1;
 }
 
-#copy_log, #clear_log, #log_search {
+#copy_log, #clear_log, #log_search, #log_search_prev, #log_search_next {
     width: 100%;
     height: 1;
     color: $text-muted;
     background: $secondary-background-darken-1 39%;
     border: none;
+}
+
+#copy_log, #clear_log, #log_search {
     border-left: vkey $secondary-background-darken-1;
     border-right: vkey $secondary-background-darken-1;
 }
 
 #log_search_prev, #log_search_next {
-    width: 100%;
-    height: 1;
-    color: $text-muted;
-    background: $secondary-background-darken-1 39%;
-    border: none;
     text-wrap: nowrap;
     text-overflow: clip;
-    content-align: center middle;
 }
 
 #copy_log, #clear_log {
@@ -182,10 +128,8 @@ Label {
 #fetch_log {
     border: vkey $secondary-background-darken-1;
     border-bottom: none;
-    border-right: vkey $secondary-background-darken-1;
     border-top: none;
     background: $secondary-background-darken-3 59%;
-    column-span: 5;
     color: $text-muted;
     height: 1fr;
     min-height: 8;
@@ -193,73 +137,30 @@ Label {
 }
 
 /* Settings Grid */
-#settings_scroll {
-    height: 1fr;
-    overflow-y: auto;
-}
-
-#client_select, #server_select {
-    content-align: center middle;
-    width: 25;
-    min-width: 15;
-}
-
 /* Server rows need more width than the dropdown itself.
    SelectOverlay is a private Textual widget  */
-#server_select > SelectOverlay,
-#server_select_fetch > SelectOverlay {
+ServerSelect > SelectOverlay {
     width: 34;
 }
 
 /* Settings boxes are label/control (or button/input) pairs */
-#server_settings_grid {
-    margin-bottom: 1;
-    layout: grid;
+#server_settings_grid, #inputs_grid, #settings_grid, #special_resources_grid {
     grid-size: 2;
     grid-columns: auto 1fr;
     grid-rows: auto;
     grid-gutter: 1;
-    min-width: 50;
-}
-#inputs_grid {
     margin-bottom: 1;
-    layout: grid;
-    grid-size: 2;
-    grid-columns: auto 1fr;
-    grid-rows: auto;
-    grid-gutter: 1;
-    border: round $secondary-background;
     min-width: 50;
 }
-
-#settings_grid {
-    layout: grid;
-    grid-size: 2;
-    grid-columns: auto 1fr;
-    grid-rows: auto;
+#settings_grid, #special_resources_grid {
     grid-gutter: 1 2;
-    border: round $secondary-background;
-    margin-bottom: 1;
-    min-width: 50;
-}
-#special_resources_grid {
-    layout: grid;
-    grid-size: 2;
-    grid-columns: auto 1fr;
-    grid-rows: auto;
-    grid-gutter: 1 2;
-    border: round $secondary-background;
-    margin-bottom: 1;
-    min-width: 50;
 }
 #maintenance_grid {
-    grid-size: 4;   
-    border: round $secondary-background;
+    grid-size: 4;
     min-width: 50;
 }
 /* Client and server dropdowns sit side by side */
 #dropdowns_grid {
-    height: auto;
     min-width: 30;
     margin-bottom: 1;
 }
@@ -286,55 +187,27 @@ Label {
 
 #shortcuts_scroll {
     align: center middle;
-    overflow-y: auto;
 }
 
-#executables_grid {
-    layout: grid;
-    content-align: center middle;
-    grid-size: 3; 
-    grid-rows: auto;        
+#executables_grid, #folders_grid, #files_grid {
+    grid-size: 3;
+    grid-rows: auto;
     grid-gutter: 1 2;  /* row-gap col-gap: wider column gap so it looks equal to the row gap (cells are ~2x taller than wide) */
     max-width: 120;
     min-width: 60;
-    border: round $error-darken-3;
     border-title-color: $text-accent;
     border-title-style: bold;
+}
+#executables_grid {
+    border: round $error-darken-3;
     margin-bottom: 1;
 }
 #folders_grid {
-    layout: grid;
-    content-align: center middle;
-    grid-size: 3; 
-    grid-rows: auto;        
-    grid-gutter: 1 2;  /* row-gap col-gap: wider column gap so it looks equal to the row gap (cells are ~2x taller than wide) */
-    max-width: 120;
-    min-width: 60;
     border: round $warning-darken-3;
-    border-title-color: $text-accent;
-    border-title-style: bold;
     margin-bottom: 1;
 }
 #files_grid {
-    layout: grid;
-    content-align: center middle;
-    grid-size: 3; 
-    grid-rows: auto;        
-    grid-gutter: 1 2;  /* row-gap col-gap: wider column gap so it looks equal to the row gap (cells are ~2x taller than wide) */
-    max-width: 120;
-    min-width: 60;
     border: round $primary-background-lighten-1;
-    border-title-color: $text-accent;
-    border-title-style: bold;
-}
-#shortcuts_scroll Label {
-    column-span: 3;
-    width: 100%;
-    content-align: center middle;
-    height: 3;     
-    color: $text;      
-    text-style: bold;
-    border: round $primary-background-lighten-1;     /* Adds a border with the accent color */
 }
 #shortcuts_scroll Button {
     width: 1fr;      /* fill the column so the inter-button gap is always just the gutter */
@@ -353,7 +226,7 @@ Label {
     border-top: tall $error 35%;
 }
 #shortcuts_scroll Button.folder {
-    background: $warning-darken-3; /* Use a theme variable for folders */
+    background: $warning-darken-3;
     border-top: tall $warning 55%;
     border-bottom: tall $warning-darken-3 35%;
     color: $text;
@@ -372,17 +245,7 @@ Label {
 
 /* Servers Tab */
 
-#servers_scroll {
-    height: 1fr;
-    overflow-y: auto;
-}
-
-#servers_layout {
-    height: auto;
-}
-
 #dx9_notice {
-    height: auto;
     margin-bottom: 1;
 }
 
@@ -394,11 +257,7 @@ Label {
 
 /* The list and its toolbar share one box */
 #server_browser {
-    height: auto;
     margin-bottom: 1;
-    border: round $secondary-background;
-    border-title-color: $text-secondary;
-    border-title-style: bold;
 }
 
 #server_list {
@@ -409,13 +268,12 @@ Label {
     border: none;
 }
 
-#server_actions {
-    height: auto;
+#server_actions, #server_tools_row {
     padding: 0 1;
     background: $boost;
 }
 
-#server_actions Button {
+#server_actions Button, #server_tools_row Button, #server_eq_path_row Button {
     margin-right: 2;
 }
 
@@ -423,28 +281,9 @@ Label {
     color: $text-error;
 }
 
-#active_server_panel {
-    height: auto;
-    border: round $secondary-background;
-    border-title-color: $text-secondary;
-    border-title-style: bold;
-}
-
-#server_tools_row {
-    height: auto;
-    padding: 0 1;
-    background: $boost;
-}
-
-#server_tools_row Button {
-    margin-right: 2;
-}
-
-#server_provision_row {
-    height: auto;
+#server_provision_row, #server_eq_path_row {
     margin-top: 1;
     padding: 0 1;
-    align: left middle;
 }
 
 #server_provision_row #provision_status {
@@ -456,26 +295,19 @@ Label {
     margin-left: 2;
 }
 
-#server_eq_path_row {
-    height: auto;
-    margin-top: 1;
-    padding: 0 1;
-}
-
-#server_eq_path_row Input {
+#server_eq_path_row Input, #add_source_row Input, #add_folder_row Input {
     width: 1fr;
 }
 
-#server_eq_path_row Button {
-    margin-right: 2;
-}
+/* Every dialog of ours; the folder and file pickers keep their own look */
 
-/* Server dialogs (add / rename / delete) */
-
-AddServerScreen, RenameServerScreen, ConfirmDeleteServerScreen {
+AddServerScreen, RenameServerScreen, ConfirmDeleteServerScreen,
+RunVVMQScreen, CloseEQScreen, SourceTypeScreen, UninstallScreen {
     align: center top;
     background: $background-darken-2 70%;
 }
+
+/* Server dialogs (add / rename / delete) */
 
 #server_dialog {
     margin: 4 1;
@@ -483,13 +315,8 @@ AddServerScreen, RenameServerScreen, ConfirmDeleteServerScreen {
     /* Wide enough for a real path in the source and destination boxes. */
     width: 80;
     max-width: 100%;
-    height: auto;
     border: thick $primary-background-darken-3;
     background: $surface;
-}
-
-#server_dialog > * {
-    margin-bottom: 1;
 }
 
 /* The body scrolls: a custom server created from a clean copy is a tall form. */
@@ -498,7 +325,7 @@ AddServerScreen, RenameServerScreen, ConfirmDeleteServerScreen {
     max-height: 24;
 }
 
-#server_dialog_body > * {
+#server_dialog > *, #server_dialog_body > * {
     margin-bottom: 1;
 }
 
@@ -512,14 +339,6 @@ AddServerScreen, RenameServerScreen, ConfirmDeleteServerScreen {
     color: $text-accent;
     width: 1fr;
     margin-bottom: 0;
-}
-
-#add_source_row {
-    height: auto;
-}
-
-#add_source_row Input {
-    width: 1fr;
 }
 
 /* Kept narrow so the path box gets the space. */
@@ -539,20 +358,11 @@ AddServerScreen, RenameServerScreen, ConfirmDeleteServerScreen {
     width: 1fr;
 }
 
-#add_folder_row {
-    height: auto;
-}
-
-#add_folder_row Input {
-    width: 1fr;
-}
-
 #add_folder_row Button {
     margin-left: 1;
 }
 
 #server_dialog_buttons {
-    height: auto;
     align-horizontal: center;
 }
 
@@ -568,73 +378,42 @@ AddServerScreen, RenameServerScreen, ConfirmDeleteServerScreen {
 }
 
 #account_grid {
-    content-align: center middle;
     padding: 2;
-    overflow-y: auto;
     min-width: 40;
 }
 
-#btn_ding {
+#account_grid Button {
     width: 35;
     min-width: 25;
-    height: 5;
     margin: 1 0;
     padding: 0 1;
-    border: tall $primary-background-lighten-2;
     color: $text;
     text-style: bold;
     transition: background 0.3, color 0.3;
+    &:hover {
+        background: $background-darken-1;
+        color: $accent-lighten-1;
+    }
+}
+
+#btn_ding {
+    height: 5;
+    border: tall $primary-background-lighten-2;
 }
 
 .web_link {
-    width: 35;
-    min-width: 25;
     height: 3;
-    margin: 1 0;
-    padding: 0 1;
     border: tall $background;
     background: $background-lighten-1 50%;
-    color: $text;
-    text-style: bold;
-    transition: background 0.3, color 0.3;
-}
-
-#account_grid Button:hover {
-    background: $background-darken-1;
-    color: $accent-lighten-1;
 }
 
 /* modalscreen popups */
 
-RunVVMQScreen {
-    align: center top;
-    background: $background-darken-2 70%; 
-}
-
-RunVVMQScreen Button {
+RunVVMQScreen Button, SourceTypeScreen Button, UninstallScreen Button {
     width: 100%;
 }
 
-CloseEQScreen {
-    align: center top;
-    background: $background-darken-2 70%;
-}
-
-CloseEQScreen Center {
-    column-span: 2;
-    width: 1fr;
-}
-
-SourceTypeScreen {
-    align: center top;
-    background: $background-darken-2 70%;
-}
-
-SourceTypeScreen Button {
-    width: 100%;
-}
-
-SourceTypeScreen Center {
+CloseEQScreen Center, SourceTypeScreen Center {
     column-span: 2;
     width: 1fr;
 }
@@ -661,7 +440,7 @@ SourceTypeScreen Center {
     height: 9;
 }
 
-#nomq:hover {
+#nomq:hover, #no_uninstall:hover {
     background: $surface-darken-1;
     border-top: tall $surface;
 }
@@ -688,15 +467,6 @@ SourceTypeScreen Center {
     border-top: tall $error 15%;
 }
 
-UninstallScreen {
-    align: center top;
-    background: $background-darken-2 70%; 
-}
-
-UninstallScreen Button {
-    width: 100%;
-}
-
 #uninstall_dialog {
     grid-size: 2;
     grid-gutter: 0 1;
@@ -708,19 +478,15 @@ UninstallScreen Button {
     background: $surface;
 }
 
-#uninstall_message {
+#uninstall_message, #confirm_uninstall {
     color: $text-error;
     column-span: 2;
-    height: 1fr;
     width: 100%;
     content-align: center middle;
 }
 
-#confirm_uninstall {
-    color: $text-error;
-    column-span: 2;
-    width: 100%;
-    content-align: center middle;
+#uninstall_message {
+    height: 1fr;
 }
 
 #yes_uninstall {
@@ -733,9 +499,4 @@ UninstallScreen Button {
 #yes_uninstall:hover {
     background: $error-darken-1 35%;
     border-top: tall $error 35%;
-}
-
-#no_uninstall:hover {
-    background: $surface-darken-1;
-    border-top: tall $surface;
 }

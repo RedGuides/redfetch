@@ -12,10 +12,11 @@ from types import SimpleNamespace
 
 import pytest
 
+from redfetch import tui
 from redfetch import tui_servers
 
 from conftest import FakeInput, _eq_folder
-from test_tui_routing import FakeApp, tui
+from test_tui_routing import FakeApp
 
 AddServerScreen = tui_servers.AddServerScreen
 
@@ -31,7 +32,7 @@ def _provision_app(monkeypatch, **flags):
         current_env="EMU",
         notify=lambda msg, **kw: notices.append((str(msg), kw)),
         post_message=lambda message: posted.append(message),
-        refresh_after_server_change=lambda: posted.append("refresh"),
+        load_env_state=lambda: posted.append("refresh"),
         _provision_cancel=None,
         _provision_worker=lambda payload, **kw: posted.append(("worker", payload, kw)),
     )
@@ -141,7 +142,7 @@ def test_worker_points_at_the_folder_when_registration_fails(monkeypatch):
     _run_worker(monkeypatch, app, ValueError("that name is taken"), switch_after=True)
 
     message, kwargs = log.notices[0]
-    assert "D:/EQ-Laz" in message and "use an existing folder" in message
+    assert "D:/EQ-Laz" in message and "Use an existing EverQuest folder" in message
     assert kwargs == {"severity": "error", "markup": False}
     assert app.provision_running is False  # the finally still ran
     assert log.switched == []
@@ -189,7 +190,7 @@ def test_cancel_sets_the_flag_during_the_copy(monkeypatch):
 def test_the_move_report_takes_cancel_off_the_table(monkeypatch):
     """The one progress label the app reads, rather than just displays."""
     app, _log = _provision_app(monkeypatch, provision_running=True, provision_cancellable=True)
-    app._base_main_screen = lambda: None
+    app.query_one = lambda _type: SimpleNamespace(show_provision_progress=lambda *a: None)
 
     tui.Redfetch.on_provision_progress(
         app, tui_servers.ProvisionProgress(tui.provision.FINISHING_LABEL, None))
@@ -199,11 +200,13 @@ def test_the_move_report_takes_cancel_off_the_table(monkeypatch):
 
 def test_ordinary_progress_leaves_cancel_alone(monkeypatch):
     app, _log = _provision_app(monkeypatch, provision_running=True, provision_cancellable=True)
-    app._base_main_screen = lambda: None
+    shown = []
+    app.query_one = lambda _type: SimpleNamespace(show_provision_progress=lambda *a: shown.append(a))
 
     tui.Redfetch.on_provision_progress(app, tui_servers.ProvisionProgress("Copying", 0.5))
 
     assert app.provision_cancellable is True
+    assert shown == [("Copying", 0.5)]
 
 
 # --- the lockdown census ------------------------------------------------------
@@ -226,7 +229,7 @@ def test_single_resource_update_refuses_during_a_provision():
     app = FakeApp(
         provision_running=True,
         notify=lambda *a, **k: None,
-        _get_main_screen=lambda: SimpleNamespace(query_one=lambda sel, _t=None: FakeInput("123")),
+        query_one=lambda sel, _t=None: FakeInput("123"),
         _update_single_resource_worker=lambda rid: started.append(rid),
     )
     tui.Redfetch.handle_update_resource_id(app)
@@ -240,8 +243,20 @@ def test_clearing_the_download_cache_refuses_during_a_provision():
         notify=lambda *a, **k: None,
         _reset_downloads_worker=lambda: started.append("reset"),
     )
-    tui.Redfetch.handle_reset_downloads(app)
+    tui.Redfetch.action_reset_downloads(app)
     assert started == []
+
+
+def test_clearing_the_download_cache_unlocks_the_app_again(monkeypatch):
+    """is_updating locks every update, setting and client switch."""
+    async def reset(db_path):
+        pass
+
+    monkeypatch.setattr(tui.store, "get_db_path", lambda name: name)
+    monkeypatch.setattr(tui.store, "reset_download_dates_async", reset)
+    app = SimpleNamespace(current_env="EMU", is_updating=True, notify=lambda *a, **k: None)
+    asyncio.run(tui.Redfetch._reset_downloads_worker.__wrapped__(app))
+    assert app.is_updating is False
 
 
 def test_the_rg_interface_refuses_to_start_during_a_provision():
@@ -251,9 +266,9 @@ def test_the_rg_interface_refuses_to_start_during_a_provision():
     app = SimpleNamespace(
         provision_running=True, interface_running=False,
         notify=lambda *a, **k: None,
-        _prepare_redguides_interface_worker=lambda: started.append("interface"),
+        _redguides_interface_worker=lambda: started.append("interface"),
     )
-    tui.Redfetch.handle_redguides_interface(app)
+    tui.Redfetch.action_start_interface(app)
     assert started == [] and app.interface_running is False
 
 

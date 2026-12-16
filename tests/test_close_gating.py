@@ -3,6 +3,7 @@
 import asyncio
 import os
 import sys
+from types import SimpleNamespace
 
 import pytest
 
@@ -665,7 +666,8 @@ FRESH = frozenset({"fresh.exe"})
 def exec_env(monkeypatch):
     """Windows, non-CI, MQ configured, EQ not running, AUTO_RUN_VVMQ "ask"."""
     monkeypatch.delenv("CI", raising=False)
-    monkeypatch.setattr(post_update.sys, "platform", "win32")
+    # Not the real sys: asyncio may not have picked its event loop yet, and would pick Windows'.
+    monkeypatch.setattr(post_update, "sys", SimpleNamespace(platform="win32"))
     monkeypatch.setattr(post_update.config, "settings", _AutoRunSettings("ask"))
     monkeypatch.setattr(post_update.shortcuts, "macroquest_running", lambda running: False)
 
@@ -1022,39 +1024,29 @@ def test_watched_flow_delegates_offer_on_partial_failure(monkeypatch):
     assert len(offered) == 1
 
 
-# --- TUI surface adapter: modal responses -> the protocol's vocabulary ------------------
-
-class _StubApp:
-    def __init__(self, response=None):
-        self._response = response
-
-    async def push_screen_wait(self, screen):
-        return self._response
+# --- the TUI's prompts and shortcut launcher ---------------------------------------------
 
 
-@pytest.fixture
-def tui_surface_cls():
-    # tui reads config.settings at import; stub it if tests run unconfigured
-    from redfetch import config
-
-    if config.settings is None:
-        config.settings = _AutoRunSettings("ask")
+@pytest.mark.parametrize("answer, restart", [("yes", True), ("no", False)])
+def test_tui_restarts_macroquest_only_on_yes(answer, restart):
     from redfetch.tui_modals import _TuiPostUpdate
 
-    return _TuiPostUpdate
+    async def push_screen_wait(screen):
+        return answer
+
+    surface = _TuiPostUpdate(SimpleNamespace(push_screen_wait=push_screen_wait))
+    assert asyncio.run(surface.confirm_restart()) is restart
 
 
-@pytest.mark.parametrize(
-    "response, expected",
-    [("run", "yes"), ("always", "always"), ("never", "never"), ("skip", "no")],
-)
-def test_tui_ask_cold_start_maps_modal_responses(tui_surface_cls, response, expected):
-    surface = tui_surface_cls(_StubApp(response))
-    assert asyncio.run(surface.ask_cold_start()) == expected
+def test_tui_post_update_notices_keep_brackets(capsys):
+    """They quote launch errors and paths, which markup would eat the [brackets] out of."""
+    from redfetch.tui_modals import _TuiPostUpdate
+    shown = []
+    surface = _TuiPostUpdate(SimpleNamespace(notify=lambda msg, **kw: shown.append((msg, kw["markup"]))))
+    surface.notify("Failed to start EQ [TAKP]", error=True)
+    assert shown == [("Failed to start EQ [TAKP]", False)]
 
-
-def test_tui_run_target_dispatches_startup_and_gates_reentry(tui_surface_cls):
-    from types import SimpleNamespace
+def test_tui_run_target_dispatches_startup_and_gates_reentry():
     from textual.worker import WorkerState
     from redfetch.tui import Redfetch
 

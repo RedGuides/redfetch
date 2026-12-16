@@ -761,6 +761,8 @@ def test_cli_run_launch_failure_exits_1(stub_init):
 
 
 def test_cli_run_bare_lists(stub_init):
+    from types import SimpleNamespace
+    stub_init.setattr(config, "settings", SimpleNamespace(ENV="LIVE", from_env=lambda env: {}))
     stub_init.setattr(shortcuts, "runnable_available", lambda r: True)
     result = runner.invoke(main.app, ["run"])
     assert result.exit_code == 0, result.output

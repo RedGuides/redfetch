@@ -14,7 +14,8 @@ class ShortcutsTab(ScrollableContainer):
     """Content for the Shortcuts tab."""
 
     def compose(self) -> ComposeResult:
-        with ItemGrid(id="executables_grid"):
+        with ItemGrid(id="executables_grid") as grid:
+            grid.border_title = "Executables ⚡"
             for runnable in shortcuts.RUNNABLES:
                 yield Button(
                     runnable.label,
@@ -22,7 +23,8 @@ class ShortcutsTab(ScrollableContainer):
                     classes="executable",
                     tooltip=runnable.tooltip,
                 )
-        with ItemGrid(id="folders_grid"):
+        with ItemGrid(id="folders_grid") as grid:
+            grid.border_title = "Folders 📁"
             for openable in shortcuts.OPENABLES:
                 if openable.css == "folder":
                     yield Button(
@@ -31,7 +33,8 @@ class ShortcutsTab(ScrollableContainer):
                         classes="folder",
                         tooltip=openable.tooltip,
                     )
-        with ItemGrid(id="files_grid"):
+        with ItemGrid(id="files_grid") as grid:
+            grid.border_title = "Files 📎"
             for openable in shortcuts.OPENABLES:
                 if openable.css == "file":
                     yield Button(
@@ -45,7 +48,8 @@ class ShortcutsTab(ScrollableContainer):
         # active_server matters even when eq_path doesn't change.
         for attr in ("is_updating", "download_folder", "eq_path", "current_env",
                      "active_server", "provision_running", "patcher_install_running"):
-            self.watch(self.app, attr, self._recompute)
+            self.watch(self.app, attr, self._recompute, init=False)
+        self._recompute()
 
     def on_show(self) -> None:
         self._recompute()  # external installs/deletes fire no reactive; re-probe fs on show
@@ -55,8 +59,6 @@ class ShortcutsTab(ScrollableContainer):
         self.disabled = self.app.updates_busy
         for runnable in shortcuts.RUNNABLES:
             button = self.query_one(f"#run_{runnable.key}", Button)
-            # Use Content, not escape(): Rich only escapes [a-z#/@]-initial tags,
-            # but Textual strips all [...], mangling "PEQ [TAKP]".
             button.tooltip = Content(shortcuts.runnable_tooltip(runnable))
             # Entries this client or server has no use for hide instead of erroring.
             button.display = shortcuts.runnable_visible(runnable)
@@ -64,7 +66,6 @@ class ShortcutsTab(ScrollableContainer):
         for openable in shortcuts.OPENABLES:
             button = self.query_one(f"#open_{openable.key}", Button)
             button.disabled = not shortcuts.openable_available(openable)
-            # Content(): an entry that reads its file can put anything in the hover text.
             button.tooltip = Content(shortcuts.openable_tooltip(openable))
 
     #
@@ -73,12 +74,8 @@ class ShortcutsTab(ScrollableContainer):
 
     @on(Button.Pressed, ".executable")
     def handle_run_pressed(self, event: Button.Pressed) -> None:
-        runnable = shortcuts.find_runnable(event.button.id.removeprefix("run_"))
-        if runnable:
-            self.app.run_target(runnable)
+        self.app.run_target(shortcuts.find_runnable(event.button.id.removeprefix("run_")))
 
     @on(Button.Pressed, ".folder, .file")
     def handle_open_pressed(self, event: Button.Pressed) -> None:
-        openable = shortcuts.find_openable(event.button.id.removeprefix("open_"))
-        if openable:
-            self.app.open_target(openable)
+        self.app.open_target(shortcuts.find_openable(event.button.id.removeprefix("open_")))

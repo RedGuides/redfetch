@@ -4,13 +4,12 @@ from pathlib import Path
 
 # third-party
 from rich.console import detect_legacy_windows
-from rich.markup import escape
 from rich.text import Text
 
 # textual framework
 from textual import on
 from textual.app import ComposeResult
-from textual.containers import Horizontal, ScrollableContainer, Vertical, VerticalScroll
+from textual.containers import HorizontalGroup, ScrollableContainer, VerticalGroup, VerticalScroll
 from textual.content import Content
 from textual.message import Message
 from textual.screen import ModalScreen
@@ -32,6 +31,10 @@ from redfetch.tui_modals import FolderPicker
 from redfetch.tui_widgets import BARE_SETUP_ID, pick_clean_source
 
 
+# Server rows. The names and paths go in as variables, so their [brackets] stay text.
+ACTIVE_ROW = "[$success]●[/] [b]$label[/b]  [dim]$eqpath[/dim]"
+READY_ROW = "○ $label  [dim]$eqpath[/dim]"
+
 # The Servers tab surfaces the Shortcuts tab's eqhost.txt entry, rather than its own.
 EQHOST_SHORTCUT = shortcuts.find_openable("eqhost")
 PATCHER_SHORTCUT = shortcuts.find_runnable("patcher")
@@ -52,8 +55,8 @@ class ServersTab(ScrollableContainer):
 
     def compose(self) -> ComposeResult:
         input_verb = "Enter" if detect_legacy_windows() else "Paste"
-        with Vertical(id="servers_layout"):
-            with Horizontal(id="dx9_notice"):
+        with VerticalGroup(id="servers_layout"):
+            with HorizontalGroup(id="dx9_notice"):
                 yield Label(
                     "DirectX 9 wasn't detected on your computer, which EverQuest needs. "
                     f"[@click=app.link('{utils.DX9_INSTALLER_URL}')]Get it from Microsoft[/]",
@@ -65,10 +68,11 @@ class ServersTab(ScrollableContainer):
                     variant="default",
                     tooltip="Hide this warning for good.",
                 )
-            with Vertical(id="server_browser"):
+            with VerticalGroup(id="server_browser", classes="bordertitles") as browser:
+                browser.border_title = "Emu servers"
                 yield OptionList(id="server_list")
                 # Compact toolbar for the highlighted row
-                with Horizontal(id="server_actions"):
+                with HorizontalGroup(id="server_actions"):
                     yield Button(
                         "＋ Add",
                         id="server_add",
@@ -88,26 +92,27 @@ class ServersTab(ScrollableContainer):
                         tooltip="Remove a custom server from settings or reset a known one back to available. "
                                 "The EverQuest folder is not deleted.",
                     )
-            with Vertical(id="active_server_panel"):
+            with VerticalGroup(id="active_server_panel", classes="bordertitles"):
                 # _refresh_buttons sets their tooltips.
-                with Horizontal(id="server_tools_row"):
+                with HorizontalGroup(id="server_tools_row"):
                     yield Button("⇣ Get patcher", id="server_patcher", compact=True)
                     yield Button(PATCHER_SHORTCUT.label, id="server_run_patcher", compact=True)
                     yield Button(EQHOST_SHORTCUT.label, id="server_eqhost", compact=True)
                     yield Button("Allow 4GB Memory", id="server_laa", compact=True)
                     yield Button("↗ Setup guide", id="server_guide", compact=True)
                 # Only visible during a provision, which is the one action long enough to watch.
-                with Horizontal(id="server_provision_row", classes="hidden"):
+                with HorizontalGroup(id="server_provision_row"):
                     # markup=False: the labels quote server names and paths.
                     yield Label("", id="provision_status", markup=False)
                     yield ProgressBar(total=1.0, show_eta=False, id="provision_progress")
                     yield Button("Cancel", id="provision_cancel", variant="error", compact=True)
                 # The same setting as the Settings tab's copy: the active server's folder.
-                with Horizontal(id="server_eq_path_row"):
+                with HorizontalGroup(id="server_eq_path_row"):
                     yield Button(
                         "EverQuest Folder…",
                         id="server_select_eq_path",
                         compact=True,
+                        action="app.select_directory('server_eq_path_input')",
                         tooltip="The active server's EverQuest directory, the one with eqgame.exe.",
                     )
                     yield Input(
@@ -120,26 +125,24 @@ class ServersTab(ScrollableContainer):
     def on_mount(self) -> None:
         for attr in ("is_updating", "interface_running", "current_env", "active_server",
                      "eq_path", "provision_running", "provision_cancellable"):
-            self.watch(self.app, attr, self._recompute)
+            self.watch(self.app, attr, self._recompute, init=False)
         for attr in ("patcher_install_running", "laa_enable_running"):
             self.watch(self.app, attr, self._refresh_buttons, init=False)
+        self._recompute()
 
     def on_show(self) -> None:
-        self._recompute()  # Pick up external config edits.
+        self._recompute()  # files may have changed on disk
 
     def _highlighted_slug(self) -> str | None:
-        option_list = self.query_one("#server_list", OptionList)
-        if option_list.highlighted is None:
-            return None
-        return option_list.get_option_at_index(option_list.highlighted).id
+        option = self.query_one("#server_list", OptionList).highlighted_option
+        return option.id if option else None
 
     def _recompute(self) -> None:
         app = self.app
         # Keep Cancel accessible during setup.
         self.disabled = app.is_updating or app.interface_running
         self.query_one("#dx9_notice").display = utils.dx9_notice_wanted()
-        provisioning = app.provision_running
-        self.query_one("#server_provision_row").set_class(not provisioning, "hidden")
+        self.query_one("#server_provision_row").display = app.provision_running
         self.query_one("#provision_cancel", Button).disabled = not app.provision_cancellable
         if not servers.is_multi_server(app.current_env):
             return
@@ -163,60 +166,57 @@ class ServersTab(ScrollableContainer):
         previous = self._highlighted_slug()
         listed = servers.list_servers(env)
         active = servers.get_active_server(env)
-        option_list.clear_options()
-        # escape() + Text.from_markup share rich's limited [a-z#/@] tag set.
-        # Content.from_markup would eat all [...], breaking names like "PEQ [TAKP]".
+
+        def row(slug: str, markup: str, label: str, eqpath: str = "") -> Option:
+            return Option(Content.from_markup(markup, label=label, eqpath=eqpath), id=slug)
+
         bare_label = config.BARE_SERVER_LABEL
         if active is None:
-            bare = f"[green]●[/green] [b]{bare_label}[/b]  [dim]{escape(app.eq_path)}[/dim]"
+            rows = [row(BARE_SETUP_ID, ACTIVE_ROW, bare_label, app.eq_path)]
         else:
-            bare = f"○ {bare_label}  [dim]{escape(servers.generic_eqpath(env))}[/dim]"
-        option_list.add_option(Option(Text.from_markup(bare), id=BARE_SETUP_ID))
-        slugs = [BARE_SETUP_ID, *sorted(listed)]
-        for slug in slugs[1:]:
-            entry = listed[slug]
-            label = escape(entry.get("label") or slug)  # Tolerate hand-edited entries.
-            eqpath = escape(str(entry.get("eqpath") or ""))
+            rows = [row(BARE_SETUP_ID, READY_ROW, bare_label, servers.generic_eqpath(env))]
+        for slug, entry in sorted(listed.items()):
+            label = entry.get("label") or slug  # Tolerate hand-edited entries.
             if slug == active:
                 # The active snapshot lags live settings until switch-away.
-                eqpath = escape(app.eq_path)
-                prompt = f"[green]●[/green] [b]{label}[/b]  [dim]{eqpath}[/dim]"
+                rows.append(row(slug, ACTIVE_ROW, label, app.eq_path))
             elif servers.is_server_configured(slug, env):
-                prompt = f"○ {label}  [dim]{eqpath}[/dim]"
+                rows.append(row(slug, READY_ROW, label, entry["eqpath"]))
             elif servers.is_known_server(slug, env):
-                prompt = f"[dim]  {label} — available[/dim]"
+                rows.append(row(slug, "[dim]  $label — available[/dim]", label))
             else:
-                prompt = f"○ {label}  [dim]— not set up[/dim]"
-            option_list.add_option(Option(Text.from_markup(prompt), id=slug))
+                rows.append(row(slug, "○ $label  [dim]— not set up[/dim]", label))
+        option_list.set_options(rows)
+        slugs = [option.id for option in rows]
         if previous in slugs:
             option_list.highlighted = slugs.index(previous)
         else:
             # highlight the active server on first view
             option_list.highlighted = slugs.index(active) if active in slugs else 0
 
-    def _refresh_buttons(self) -> None:
+    def _refresh_row_buttons(self) -> None:
+        """Enable Rename and Remove for the highlighted row."""
         env = self.app.current_env
         slug = self._highlighted_slug()
         bare = slug == BARE_SETUP_ID
-        known = bool(slug) and not bare and servers.is_known_server(slug, env)
-        configured = bool(slug) and not bare and servers.is_server_configured(slug, env)
-        # Keep the server and its folder fixed while setup runs.
+        known = not bare and servers.is_known_server(slug, env)
+        configured = not bare and servers.is_server_configured(slug, env)
         provisioning = self.app.provision_running
-        for widget_id in ("#server_list", "#server_add", "#server_select_eq_path",
-                          "#server_eq_path_input"):
-            self.query_one(widget_id).disabled = provisioning
         # The bare setup has no entry to rename or delete.
-        self.query_one("#server_rename", Button).disabled = (
-            provisioning or not slug or known or bare
-        )
+        self.query_one("#server_rename", Button).disabled = provisioning or known or bare
         # Unconfigured known servers have nothing to delete.
         self.query_one("#server_delete", Button).disabled = (
-            provisioning or not slug or bare or (known and not configured)
+            provisioning or bare or (known and not configured)
         )
+
+    def _refresh_buttons(self) -> None:
+        self._refresh_row_buttons()
+        # Keep the server and its folder fixed while setup runs.
+        self.query("#server_list, #server_add, #server_select_eq_path, #server_eq_path_input").set(
+            disabled=self.app.provision_running)
         # The panel is the active server's, whichever row is highlighted.
-        context = servers.active_server_context(env)
-        # Text(), not markup for server names like "PEQ [TAKP]"
-        self.query_one("#active_server_panel").border_title = Text(
+        context = servers.active_server_context(self.app.current_env)
+        self.query_one("#active_server_panel").border_title = Content(
             f"Active server: {context.label}"
         )
         self._refresh_patcher_button(context)
@@ -257,7 +257,7 @@ class ServersTab(ScrollableContainer):
             button.tooltip = "This server has no patcher, according to my settings.local.toml"
 
     def _refresh_run_patcher_button(self) -> None:
-        """Run the active server's patcher, once it's on disk."""
+        """Enable Run patcher once the patcher is on disk."""
         button = self.query_one("#server_run_patcher", Button)
         if not shortcuts.runnable_visible(PATCHER_SHORTCUT):
             button.disabled = True
@@ -268,11 +268,10 @@ class ServersTab(ScrollableContainer):
             button.tooltip = "Get the patcher first, then run it."
             return
         button.disabled = self.app.server_files_busy
-        # Content preserves literal brackets in user-supplied names.
         button.tooltip = Content(shortcuts.runnable_tooltip(PATCHER_SHORTCUT))
 
     def _refresh_eqhost_button(self) -> None:
-        """Open the active server's eqhost.txt, naming the login server it holds."""
+        """Enable the eqhost.txt button when the file exists."""
         button = self.query_one("#server_eqhost", Button)
         if not shortcuts.openable_available(EQHOST_SHORTCUT):
             button.disabled = True
@@ -309,25 +308,19 @@ class ServersTab(ScrollableContainer):
         # Alive during a provision: a web page is worth reading while the copy runs.
         button.disabled = not context.guide
         if context.guide:
-            # Content(), not escape() since the label comes from settings
             button.tooltip = Content(f"Open {context.label}'s setup guide in your browser.")
         else:
             button.tooltip = "This server has no guide, according to my settings.local.toml"
 
     def on_option_list_option_highlighted(self, event: OptionList.OptionHighlighted) -> None:
-        self._refresh_buttons()
+        self._refresh_row_buttons()
 
     def on_option_list_option_selected(self, event: OptionList.OptionSelected) -> None:
-        if event.option_id:
-            self._switch(event.option_id)
+        self._switch(event.option_id)
 
     #
     # Actions
     #
-
-    @on(Button.Pressed, "#server_select_eq_path")
-    def handle_select_eq_path_pressed(self, event: Button.Pressed) -> None:
-        self.app.select_directory("server_eq_path_input")
 
     @on(Button.Pressed, "#dx9_dismiss")
     def handle_dx9_dismiss_pressed(self, event: Button.Pressed) -> None:
@@ -365,7 +358,7 @@ class ServersTab(ScrollableContainer):
         self._configure_server()
 
     def _configure_server(self, slug: str | None = None) -> None:
-        """Selecting an unconfigured row also switches to it after setup."""
+        """Open the Add dialog. Given a row's slug, set up that server and switch to it."""
         env = self.app.current_env
 
         def done(result: dict | None) -> None:
@@ -382,13 +375,13 @@ class ServersTab(ScrollableContainer):
                     patcher_url=result["patcher_url"], patcher_exe=result["patcher_exe"],
                 )
             except ValueError as exc:
-                self.app.notify(str(exc), severity="error")
+                self.app.notify(str(exc), severity="error", markup=False)
                 return
             if slug:
                 self.app.notify(f"{servers.server_label(slug, env)} set up.", markup=False)
             else:
                 self.app.notify(f"Server '{result['slug']}' added.")
-            self.app.refresh_after_server_change()
+            self.app.load_env_state()
             if slug:
                 self.app.switch_active_server(slug)
 
@@ -414,9 +407,7 @@ class ServersTab(ScrollableContainer):
 
     @on(Button.Pressed, "#server_guide")
     def handle_guide_pressed(self, event: Button.Pressed) -> None:
-        guide = servers.active_server_context(self.app.current_env).guide
-        if guide:
-            self.app.action_link(guide)
+        self.app.action_link(servers.active_server_context(self.app.current_env).guide)
 
     @on(Button.Pressed, "#provision_cancel")
     def handle_provision_cancel_pressed(self, event: Button.Pressed) -> None:
@@ -426,8 +417,6 @@ class ServersTab(ScrollableContainer):
     def handle_rename_pressed(self, event: Button.Pressed) -> None:
         env = self.app.current_env
         slug = self._highlighted_slug()
-        if not slug:
-            return
 
         def done(new_slug: str | None) -> None:
             if not new_slug or new_slug == slug or self._busy():
@@ -435,10 +424,10 @@ class ServersTab(ScrollableContainer):
             try:
                 servers.rename_server(slug, new_slug, env=env)
             except ValueError as exc:
-                self.app.notify(str(exc), severity="error")
+                self.app.notify(str(exc), severity="error", markup=False)
                 return
             self.app.notify(f"Server '{slug}' renamed to '{new_slug}'.")
-            self.app.refresh_after_server_change()
+            self.app.load_env_state()
 
         self.app.push_screen(RenameServerScreen(slug), done)
 
@@ -446,8 +435,6 @@ class ServersTab(ScrollableContainer):
     def handle_delete_pressed(self, event: Button.Pressed) -> None:
         env = self.app.current_env
         slug = self._highlighted_slug()
-        if not slug:
-            return
         label = servers.server_label(slug, env)
         known = servers.is_known_server(slug, env)
         is_active = servers.get_active_server(env) == slug
@@ -457,7 +444,7 @@ class ServersTab(ScrollableContainer):
             try:
                 servers.delete_server(slug, env=env)
             except ValueError as exc:
-                self.app.notify(str(exc), severity="error")
+                self.app.notify(str(exc), severity="error", markup=False)
                 return
             message = (
                 f"{label} reset; it's back in the available list."
@@ -466,13 +453,10 @@ class ServersTab(ScrollableContainer):
             if is_active:
                 message += f" Now on {config.BARE_SERVER_LABEL}."
             self.app.notify(message, markup=False)
-            self.app.refresh_after_server_change()
+            self.app.load_env_state()
 
         self.app.push_screen(
-            ConfirmDeleteServerScreen(
-                label, known=known, is_active=is_active, lands_on=config.BARE_SERVER_LABEL,
-            ),
-            done,
+            ConfirmDeleteServerScreen(label, known=known, is_active=is_active), done,
         )
 
 
@@ -503,46 +487,49 @@ class AddServerScreen(ModalScreen[dict | None]):
             ]
             options.append(("Custom server…", self.CUSTOM))
         provisioning = self._default_mode() == self.PROVISION
-        with Vertical(id="server_dialog"):
+        with VerticalGroup(id="server_dialog"):
             yield Label("Add an emu server", id="server_dialog_title")
             # can_focus=False, or the scroll container steals the dialog's opening focus.
             with VerticalScroll(id="server_dialog_body", can_focus=False):
                 yield Select[str](options, id="add_known", allow_blank=False,
                                   value=options[0][1], disabled=bool(self._locked))
-                yield Input(placeholder="Name (e.g. The Grind)", id="add_label")
-                yield Input(placeholder="Short name: a-z 0-9 - _ (e.g. thegrind)", id="add_slug")
+                yield Input(placeholder="Name (e.g. The Grind)", id="add_label", classes="custom_only")
+                yield Input(placeholder="Short name: a-z 0-9 - _ (e.g. thegrind)", id="add_slug",
+                            classes="custom_only")
                 with RadioSet(id="add_mode"):
                     yield RadioButton("Use an existing EverQuest folder",
                                       value=not provisioning, id="add_mode_browse")
                     yield RadioButton("Create a new folder from a clean RoF2 copy",
                                       value=provisioning, id="add_mode_provision")
-                yield Label(provision.STEPS_NOTE, id="add_provision_steps")
+                yield Label(provision.STEPS_NOTE, id="add_provision_steps", classes="provision_only")
                 # Source first, then destination: the order the copy runs in.
-                yield Label("Source — your clean RoF2 copy", id="add_source_label")
-                with Horizontal(id="add_source_row"):
+                yield Label("Source — your clean RoF2 copy", id="add_source_label", classes="provision_only")
+                with HorizontalGroup(id="add_source_row", classes="provision_only"):
                     yield Input(value=provision.clean_source(),
                                 placeholder="A zip, an iso, a DVD drive, or a folder",
                                 id="add_source")
                     yield Button("Browse", id="add_source_browse", variant="default")
                 # _sync_mode names it: the same box is a destination or an existing folder.
                 yield Label("", id="add_folder_label")
-                with Horizontal(id="add_folder_row"):
+                with HorizontalGroup(id="add_folder_row"):
                     yield Input(placeholder="EverQuest folder for this server", id="add_folder")
                     yield Button("Browse", id="add_browse", variant="default")
-                yield Input(placeholder="Patcher download link (optional, needs the file name)", id="add_patcher_url")
-                yield Input(placeholder="Patcher file name (optional, e.g. ThePatcher.exe)", id="add_patcher_exe")
+                yield Input(placeholder="Patcher download link (optional, needs the file name)",
+                            id="add_patcher_url", classes="custom_only")
+                yield Input(placeholder="Patcher file name (optional, e.g. ThePatcher.exe)",
+                            id="add_patcher_exe", classes="custom_only")
             # markup=False: these errors quote what the user typed, brackets and all.
             yield Label("", id="server_dialog_error", markup=False)
-            with Horizontal(id="server_dialog_buttons"):
+            with HorizontalGroup(id="server_dialog_buttons"):
                 yield Button("Add", id="add_confirm", variant="primary")
-                yield Button("Cancel", id="add_cancel", variant="default")
+                yield Button("Cancel", id="add_cancel", variant="default", action="screen.dismiss")
 
     def on_mount(self) -> None:
         self._sync_mode()
         self._sync_destination()
 
     def _default_mode(self) -> str:
-        """The clean copy leads once one is remembered."""
+        """Copy from the clean RoF2 copy by default once one is saved."""
         return self.PROVISION if provision.clean_source() else self.BROWSE
 
     def _is_custom(self) -> bool:
@@ -557,13 +544,9 @@ class AddServerScreen(ModalScreen[dict | None]):
         return str(self.query_one("#add_known", Select).value)
 
     def _sync_mode(self) -> None:
-        custom = self._is_custom()
         provisioning = self._is_provision()
-        for widget_id in ("#add_label", "#add_slug", "#add_patcher_url", "#add_patcher_exe"):
-            self.query_one(widget_id, Input).display = custom
-        for widget_id in ("#add_source_label", "#add_source_row"):
-            self.query_one(widget_id).display = provisioning
-        self.query_one("#add_provision_steps", Label).display = provisioning
+        self.query(".custom_only").set(display=self._is_custom())
+        self.query(".provision_only").set(display=provisioning)
         # A folder that doesn't exist yet is nothing to browse to.
         self.query_one("#add_browse", Button).display = not provisioning
         self.query_one("#add_folder_label", Label).update(
@@ -608,8 +591,7 @@ class AddServerScreen(ModalScreen[dict | None]):
 
     @on(Button.Pressed, "#add_browse")
     def handle_browse(self, event: Button.Pressed) -> None:
-        current = self.query_one("#add_folder", Input).value.strip()
-        start = Path(current) if current and Path(current).is_dir() else Path.home()
+        start = utils.nearest_dir(self.query_one("#add_folder", Input).value.strip())
 
         def picked(path: Path | None) -> None:
             if path:
@@ -630,6 +612,8 @@ class AddServerScreen(ModalScreen[dict | None]):
         except provision.ProvisionError as exc:
             self.query_one("#server_dialog_error", Label).update(str(exc))
 
+    @on(Button.Pressed, "#add_confirm")
+    @on(Input.Submitted)
     def _confirm(self) -> None:
         error = self.query_one("#server_dialog_error", Label)
         folder = self.query_one("#add_folder", Input).value.strip()
@@ -683,17 +667,6 @@ class AddServerScreen(ModalScreen[dict | None]):
              "patcher_url": patcher_url, "patcher_exe": patcher_exe}
         )
 
-    @on(Button.Pressed, "#add_confirm")
-    def handle_confirm(self, event: Button.Pressed) -> None:
-        self._confirm()
-
-    def on_input_submitted(self, event: Input.Submitted) -> None:
-        self._confirm()
-
-    @on(Button.Pressed, "#add_cancel")
-    def handle_cancel(self, event: Button.Pressed) -> None:
-        self.dismiss(None)
-
 
 class RenameServerScreen(ModalScreen[str | None]):
     """Rename a custom server."""
@@ -705,15 +678,17 @@ class RenameServerScreen(ModalScreen[str | None]):
         self._slug = slug
 
     def compose(self) -> ComposeResult:
-        with Vertical(id="server_dialog"):
+        with VerticalGroup(id="server_dialog"):
             yield Label(f"Rename '{self._slug}'", id="server_dialog_title", markup=False)
             yield Input(placeholder="New short name: a-z 0-9 - _", id="rename_slug")
             # markup=False: validate_server_slug quotes the raw slug the user typed.
             yield Label("", id="server_dialog_error", markup=False)
-            with Horizontal(id="server_dialog_buttons"):
+            with HorizontalGroup(id="server_dialog_buttons"):
                 yield Button("Rename", id="rename_confirm", variant="primary")
-                yield Button("Cancel", id="rename_cancel", variant="default")
+                yield Button("Cancel", id="rename_cancel", variant="default", action="screen.dismiss")
 
+    @on(Button.Pressed, "#rename_confirm")
+    @on(Input.Submitted)
     def _confirm(self) -> None:
         new_slug = self.query_one("#rename_slug", Input).value.strip()
         try:
@@ -723,30 +698,17 @@ class RenameServerScreen(ModalScreen[str | None]):
             return
         self.dismiss(new_slug)
 
-    @on(Button.Pressed, "#rename_confirm")
-    def handle_confirm(self, event: Button.Pressed) -> None:
-        self._confirm()
 
-    @on(Button.Pressed, "#rename_cancel")
-    def handle_cancel(self, event: Button.Pressed) -> None:
-        self.dismiss(None)
-
-    def on_input_submitted(self, event: Input.Submitted) -> None:
-        self._confirm()
-
-
-class ConfirmDeleteServerScreen(ModalScreen[bool]):
+class ConfirmDeleteServerScreen(ModalScreen[bool | None]):
     """Confirm a server reset or deletion."""
 
     BINDINGS = [("escape", "dismiss", "Cancel")]
 
-    def __init__(self, label: str, *, known: bool, is_active: bool,
-                 lands_on: str) -> None:
+    def __init__(self, label: str, *, known: bool, is_active: bool) -> None:
         super().__init__()
         self._label = label
         self._known = known
         self._is_active = is_active
-        self._lands_on = lands_on
 
     def compose(self) -> ComposeResult:
         if self._known:
@@ -760,17 +722,10 @@ class ConfirmDeleteServerScreen(ModalScreen[bool]):
                 "Nothing on disk is deleted."
             )
         if self._is_active:
-            message += f"\n\nThis is your active server, so you'll switch to {self._lands_on}."
-        with Vertical(id="server_dialog"):
+            message += f"\n\nThis is your active server, so you'll switch to {config.BARE_SERVER_LABEL}."
+        with VerticalGroup(id="server_dialog"):
             yield Label(message, id="server_dialog_title", markup=False)
-            with Horizontal(id="server_dialog_buttons"):
-                yield Button("Reset" if self._known else "Remove", id="delete_confirm", variant="error")
-                yield Button("Cancel", id="delete_cancel", variant="default")
-
-    @on(Button.Pressed, "#delete_confirm")
-    def handle_confirm(self, event: Button.Pressed) -> None:
-        self.dismiss(True)
-
-    @on(Button.Pressed, "#delete_cancel")
-    def handle_cancel(self, event: Button.Pressed) -> None:
-        self.dismiss(False)
+            with HorizontalGroup(id="server_dialog_buttons"):
+                yield Button("Reset" if self._known else "Remove", id="delete_confirm", variant="error",
+                             action="screen.dismiss(True)")
+                yield Button("Cancel", id="delete_cancel", variant="default", action="screen.dismiss")

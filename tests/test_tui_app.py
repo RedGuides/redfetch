@@ -1,0 +1,876 @@
+"""The whole app, mounted for real on temporary settings with the network stubbed.
+
+test_tui_routing.py and test_tui_provision.py drive single methods with stand-ins, so
+they can't see what Textual does between the pieces: workers ending, dialogs covering
+the tabs, markup in toasts. Each test pins something only the running app shows.
+"""
+import asyncio
+import sys
+from types import SimpleNamespace
+
+import pytest
+from textual.screen import ModalScreen
+from textual.widgets import (
+    Button, Input, Label, Log, OptionList, ProgressBar, Select, Switch, TabbedContent,
+)
+
+from redfetch import config
+from redfetch import listener
+from redfetch import post_update
+from redfetch import tui
+from redfetch import tui_modals
+from redfetch import tui_servers
+from redfetch.sync_types import SyncOutcome
+
+from conftest import _eq_folder, _install_settings
+from test_laa import _eq
+
+SIZE = (130, 55)
+REAL_STARTUP_STATUS = tui.Redfetch.load_startup_status
+
+
+@pytest.fixture
+def app(tmp_path, monkeypatch):
+    """The real app on RoF2 with one custom server, and nothing that leaves this computer."""
+    folder = _eq(tmp_path)
+    _install_settings(
+        tmp_path, monkeypatch, current_env="EMU",
+        local_toml=(
+            f"[DEFAULT]\nDOWNLOAD_FOLDER = '{tmp_path}'\n"
+            f"[EMU]\nEQPATH = '{folder}'\n"
+            f"[EMU.SERVERS.takp]\nlabel = 'PEQ [TAKP]'\nopt_in = true\neqpath = '{folder}'\n"
+        ),
+    )
+    monkeypatch.setattr(config, "write_env_to_file", lambda env: None)
+    monkeypatch.setattr(tui.utils, "dx9_notice_wanted", lambda: False)
+    monkeypatch.setattr(tui.Redfetch, "load_startup_status", lambda self: None)
+    monkeypatch.setattr(tui.store, "initialize_db", lambda db_name: None)
+
+    async def mq_is_up():
+        return False
+
+    async def headers():
+        return {}
+
+    async def no_offer(outcome):
+        return post_update.PendingOffer(post_update.Decision.NONE, None, None)
+
+    monkeypatch.setattr(tui.net, "is_mq_down", mq_is_up)
+    monkeypatch.setattr(tui.auth, "get_api_headers", headers)
+    monkeypatch.setattr(tui.post_update, "prepare", no_offer)
+
+    app = tui.Redfetch()
+    app.animation_level = "none"
+    app.toasts = []
+    notify = app.notify
+
+    def record(message, **kwargs):
+        app.toasts.append(str(message))
+        notify(message, **kwargs)
+
+    app.notify = record
+    return app
+
+
+def _drive(app, steps, **kwargs):
+    """Run the app headless and hand the test a pilot."""
+    async def main():
+        async with app.run_test(size=SIZE, **kwargs) as pilot:
+            await pilot.pause()
+            await steps(pilot)
+
+    asyncio.run(main())
+
+
+async def _until(pilot, condition):
+    """Wait until condition() holds; fail the test if it never does."""
+    for _ in range(200):
+        if condition():
+            return
+        await pilot.pause(0.02)
+    pytest.fail("timed out waiting for the app")
+
+
+# --- workers ------------------------------------------------------------------
+
+
+def _expired_login(monkeypatch):
+    async def refuse():
+        raise RuntimeError("Your login expired.")
+    monkeypatch.setattr(tui.auth, "get_api_headers", refuse)
+    return "login expired"
+
+
+def _port_in_use(monkeypatch):
+    async def refuse(*args):
+        raise OSError("port 7734 is already in use")
+    monkeypatch.setattr(listener, "run_server_async", refuse)
+    return "7734"
+
+
+@pytest.mark.parametrize("failure", [_expired_login, _port_in_use])
+def test_an_interface_that_cant_start_is_a_toast(app, monkeypatch, failure):
+    """@work closes the app on an uncaught error, so Ctrl+R used to take it down."""
+    reason = failure(monkeypatch)
+
+    async def steps(pilot):
+        await pilot.press("ctrl+r")
+        await _until(pilot, lambda: not app.interface_running)
+        assert app.is_running
+        assert any(reason in toast for toast in app.toasts)
+
+    _drive(app, steps)
+
+
+def test_stopping_the_interface_says_it_stopped(app, monkeypatch):
+    """run_server_async swallows the cancel, so its worker ends as a success. That used to
+    toast "RedGuides Interface is now running." when it had just stopped."""
+    serving = asyncio.Event()
+
+    async def serve(*args):
+        serving.set()
+        try:
+            await asyncio.Event().wait()
+        except asyncio.CancelledError:
+            pass
+
+    monkeypatch.setattr(listener, "run_server_async", serve)
+
+    async def steps(pilot):
+        await pilot.press("ctrl+r")
+        await _until(pilot, serving.is_set)
+        assert app.interface_running
+        app.toasts.clear()
+
+        await pilot.press("ctrl+r")  # the same key stops it
+        await _until(pilot, lambda: not app.interface_running)
+        assert app.toasts == ["RedGuides Interface stopped."]
+
+    _drive(app, steps)
+
+
+def test_starting_the_interface_twice_keeps_the_first(app, monkeypatch):
+    """The command palette still finds Start while it runs. A second start used to cancel
+    the running server, whose cleanup then marked the interface as stopped while the new
+    one served."""
+    started = []
+
+    async def serve(*args):
+        started.append(args)
+        await asyncio.Event().wait()
+
+    monkeypatch.setattr(listener, "run_server_async", serve)
+
+    async def steps(pilot):
+        app.action_start_interface()
+        await _until(pilot, lambda: started)
+        app.action_start_interface()
+        await pilot.pause(0.1)
+        assert len(started) == 1
+        assert app.interface_running
+
+    _drive(app, steps)
+
+
+async def _quit_during(app, start, busy, closed):
+    """Quit while a job runs, and let its cleanup outlast the screens."""
+    async with app.run_test(size=SIZE) as pilot:
+        await pilot.pause()
+        start()
+        await _until(pilot, busy.is_set)
+        await pilot.press("ctrl+q")
+    await asyncio.wait_for(closed.wait(), 5)
+    await asyncio.sleep(0.05)
+
+
+def _slow_to_stop(busy, closed, result=None):
+    """A job that swallows its cancel and takes half a second to clean up."""
+    async def job(*args, **kwargs):
+        busy.set()
+        try:
+            await asyncio.Event().wait()
+        except asyncio.CancelledError:
+            pass
+        await asyncio.sleep(0.5)
+        closed.set()
+        return result
+    return job
+
+
+def test_quitting_while_the_interface_closes_exits_cleanly(app, monkeypatch):
+    """Marking the interface as stopped refreshes the footer, which raised "No screens on
+    stack" when the server outlived the screens."""
+    busy, closed = asyncio.Event(), asyncio.Event()
+    monkeypatch.setattr(listener, "run_server_async", _slow_to_stop(busy, closed))
+    asyncio.run(_quit_during(app, app.action_start_interface, busy, closed))
+    assert app.return_code == 0
+
+
+def test_quitting_during_a_single_update_exits_cleanly(app, monkeypatch):
+    """run_sync turns the cancel into an outcome, so the worker goes on to report it. It
+    looked for its button after the screens were gone, and the app exited with a traceback."""
+    busy, closed = asyncio.Event(), asyncio.Event()
+    stopped = SyncOutcome(success=False, status="cancelled")
+    monkeypatch.setattr(tui.Redfetch, "run_synchronization", _slow_to_stop(busy, closed, stopped))
+
+    def start():
+        app.query_one("#resource_id_input", Input).value = "123"
+        app.handle_update_resource_id()
+
+    asyncio.run(_quit_during(app, start, busy, closed))
+    assert app.return_code == 0
+
+
+def _sync_returns(monkeypatch, outcome):
+    """Replace the sync; it finishes when the returned event is set."""
+    finish = asyncio.Event()
+
+    async def run(self, resource_ids=None):
+        self._show_sync_progress(("total", 2, None))
+        self._show_sync_progress(("done", "1", "downloaded"))
+        await finish.wait()
+        return outcome
+
+    monkeypatch.setattr(tui.Redfetch, "run_synchronization", run)
+    return finish
+
+
+def test_a_finished_update_is_reported_under_a_dialog(app, monkeypatch):
+    """The result used to be dropped: no toast, and the button kept advertising updates
+    that were already in."""
+    finish = _sync_returns(monkeypatch, SyncOutcome(success=True))
+
+    async def steps(pilot):
+        # What the app loaded at launch; without it the big button starts disabled.
+        assert app.eq_path and app.download_folder
+        assert not app.query_one("#update_watched", Button).disabled
+
+        bar = app.query_one("#update_progress", ProgressBar)
+        box = app.query_one("#resource_id_input", Input)
+        assert (bar.display, box.display) == (False, True)
+        app.update_count = 5
+        app.handle_update_watched()
+        app.push_screen(tui_modals.UninstallScreen())
+        await _until(pilot, lambda: app.progress_visible)
+        assert (bar.display, box.display) == (True, False)
+        assert (bar.total, bar.progress) == (2, 1)
+        finish.set()
+        await _until(pilot, lambda: not app.is_updating)
+        assert "All resources updated successfully." in app.toasts
+        assert app.update_count == 0
+        assert app.watched_flash == "success"
+        assert (bar.display, box.display) == (False, True)
+
+    _drive(app, steps)
+
+
+def test_a_finished_single_update_is_reported_under_a_dialog(app, monkeypatch):
+    finish = _sync_returns(monkeypatch, SyncOutcome(success=True))
+
+    async def steps(pilot):
+        box = app.query_one("#resource_id_input", Input)
+        box.value = "123"
+        app.handle_update_resource_id()
+        app.push_screen(tui_modals.UninstallScreen())
+        await pilot.pause()
+        finish.set()
+        await _until(pilot, lambda: not app.is_updating)
+        assert "All resources updated successfully." in app.toasts
+        assert app.query_one("#update_resource_id", Button).variant == "success"
+        assert box.value == ""
+
+    _drive(app, steps)
+
+
+@pytest.mark.parametrize("status, flash, toast", [
+    ("failed", "error", "Failed to update some resources."),
+    ("busy", None, "Another update is already in progress; try again shortly."),
+])
+def test_an_update_that_didnt_happen_keeps_its_badge(app, monkeypatch, status, flash, toast):
+    _sync_returns(monkeypatch, SyncOutcome(success=False, status=status)).set()
+
+    async def steps(pilot):
+        app.update_count = 5
+        app.handle_update_watched()
+        await _until(pilot, lambda: not app.is_updating)
+        assert toast in app.toasts
+        assert (app.update_count, app.watched_flash) == (5, flash)
+
+        # The red button is about this client's update, not the next one's.
+        await pilot.press("ctrl+s")
+        assert (app.update_count, app.watched_flash) == (None, None)
+
+    _drive(app, steps)
+
+
+@pytest.mark.parametrize("start", ["handle_update_watched", "handle_update_resource_id"])
+def test_the_stop_button_stops_either_update(app, monkeypatch, start):
+    """It offers "Stop Update" during both, but only ever stopped the watched one."""
+    async def run(self, resource_ids=None):
+        try:
+            await asyncio.Event().wait()
+        except asyncio.CancelledError:
+            return SyncOutcome(success=False, status="cancelled")
+
+    monkeypatch.setattr(tui.Redfetch, "run_synchronization", run)
+
+    async def steps(pilot):
+        app.query_one("#resource_id_input", Input).value = "123"
+        getattr(app, start)()
+        await pilot.pause(0.1)
+        app.toasts.clear()
+        assert "Stop" in app.query_one("#update_watched", Button).label.plain
+        await pilot.click("#update_watched")
+        await _until(pilot, lambda: not app.is_updating)
+        assert app.toasts == ["Update canceled."]
+        assert app.watched_flash is None
+
+    _drive(app, steps)
+
+
+def test_the_interface_takes_over_the_update_buttons(app):
+    """While it runs, updates start from redguides.com, and the Ctrl+R tooltip says the other
+    buttons are disabled. One that was already running can still be stopped."""
+    async def steps(pilot):
+        big = app.query_one("#update_watched", Button)
+        box = app.query_one("#resource_id_input", Input)
+        single = app.query_one("#update_resource_id", Button)
+        box.value = "123"
+        await pilot.pause()
+        assert not (big.disabled or box.disabled or single.disabled)
+
+        app.interface_running = True
+        assert big.disabled and box.disabled and single.disabled
+        assert "redguides.com" in big.tooltip
+
+        app.is_updating = True
+        assert "Stop" in big.label.plain and not big.disabled
+        app.is_updating = False
+
+        app.interface_running = False
+        assert not (big.disabled or box.disabled or single.disabled)
+
+    _drive(app, steps)
+
+
+def test_patch_day_stops_the_button_but_not_the_palette(app, monkeypatch):
+    """The button protects people who don't know better. The palette warns, as the CLI does."""
+    _sync_returns(monkeypatch, SyncOutcome(success=True)).set()
+
+    async def steps(pilot):
+        app.mq_down = True
+        await pilot.pause()
+        assert app.query_one("#update_watched", Button).disabled
+        app.handle_update_watched()  # what the palette runs
+        await _until(pilot, lambda: not app.is_updating)
+        assert any("down for a patch" in toast for toast in app.toasts)
+        assert "All resources updated successfully." in app.toasts
+
+    _drive(app, steps)
+
+
+@pytest.mark.parametrize("prompt, button, answer", [
+    ("ask_cold_start", "#alwaysmq", "always"),
+    ("confirm_restart", "#yesmq", True),
+])
+def test_the_offer_holds_the_update_until_its_answered(app, monkeypatch, prompt, button, answer):
+    """Switching clients mid-prompt would start the wrong client's MacroQuest."""
+    _sync_returns(monkeypatch, SyncOutcome(success=True)).set()
+    pending = post_update.PendingOffer(post_update.Decision.COLD_START, set(), "D:/MQ")
+
+    async def prepare(outcome):
+        return pending
+
+    answers = []
+
+    async def execute(offer, surface):
+        assert offer is pending
+        answers.append(await getattr(surface, prompt)())
+
+    monkeypatch.setattr(tui.post_update, "prepare", prepare)
+    monkeypatch.setattr(tui.post_update, "execute", execute)
+
+    async def steps(pilot):
+        app.handle_update_watched()
+        await _until(pilot, lambda: isinstance(app.screen, tui_modals.RunVVMQScreen))
+        await pilot.pause()  # laid out, so the click lands
+        assert app.is_updating and not app.progress_visible
+        assert "Finishing update" in app.query_one("#update_watched", Button).label.plain
+        await pilot.click(button)
+        await _until(pilot, lambda: not app.is_updating)
+        assert answers == [answer]
+        assert not app._offer_active  # or the next update can't be stopped
+
+    _drive(app, steps)
+
+
+def test_ding_survives_a_failed_username_lookup(app, monkeypatch):
+    """The level check was guarded, but not the lookup that follows reaching level 2."""
+    async def level_2(headers):
+        return SimpleNamespace(is_level_2=True)
+
+    async def refuse():
+        raise RuntimeError("Username not found.")
+
+    monkeypatch.setattr(tui.api, "get_sync_info", level_2)
+    monkeypatch.setattr(tui.auth, "get_username", refuse)
+
+    async def steps(pilot):
+        app.query_one("#btn_ding", Button).press()
+        await _until(pilot, lambda: "Username not found." in app.toasts)
+        assert app.is_running
+
+    _drive(app, steps)
+
+
+def test_the_account_tab_says_when_the_lookup_failed(app, monkeypatch):
+    """It said "Loading..." for as long as redfetch was open."""
+    async def refuse():
+        raise RuntimeError("Username not found.")
+
+    monkeypatch.setattr(tui.Redfetch, "load_startup_status", REAL_STARTUP_STATUS)
+    monkeypatch.setattr(tui.auth, "get_username", refuse)
+
+    async def steps(pilot):
+        label = app.query_one("#account_label", Label)
+        await _until(pilot, lambda: "Couldn't verify" in str(label.render()))
+
+    _drive(app, steps)
+
+
+def test_no_toast_names_a_worker(app, monkeypatch):
+    """Cycling the client cancels the running MQ check, and "Worker check_mq_status_worker
+    was cancelled." means nothing to a user."""
+    async def slow():
+        await asyncio.sleep(0.2)
+        return False
+
+    monkeypatch.setattr(tui.net, "is_mq_down", slow)
+
+    async def steps(pilot):
+        for _ in range(3):
+            await pilot.press("ctrl+s")
+        assert app.current_env == "EMU"
+        await _until(pilot, lambda: app.mq_down is False)
+        assert len(app.toasts) == 3  # one per client
+        assert not [toast for toast in app.toasts if "worker" in toast.lower()]
+
+    _drive(app, steps)
+
+
+# --- themes, toasts and labels ------------------------------------------------
+
+
+def test_the_theme_key_starts_from_the_current_theme():
+    """It used to start from the top of the list, so on the default theme the first press
+    did nothing."""
+    for start, after in [("a", "b"), ("c", "a")]:
+        app = SimpleNamespace(available_themes=dict.fromkeys("abc"), theme=start,
+                              notify=lambda *a, **k: None)
+        tui.Redfetch.action_cycle_theme(app)
+        assert app.theme == after
+
+
+def _shown_toasts(app):
+    return [str(toast.render()) for toast in app.screen.query("Toast")]
+
+
+def test_toasts_keep_brackets(app, tmp_path):
+    """Toasts parse markup by default, which reads "[TAKP]" as a style tag and drops it. A
+    "[/]" is worse: it closes a tag that isn't open, and the error took the app down."""
+    folder = _eq_folder(tmp_path, "EQ [TAKP]")
+
+    async def steps(pilot):
+        app.update_selected_directory(folder, "eq_path_input")
+        await _until(pilot, lambda: f"Directory selected: {folder}" in _shown_toasts(app))
+        app.query_one("#log_search", Input).value = "[/]"
+        app.query_one(tui.FetchTab).action_search_next()
+        await _until(pilot, lambda: "'[/]' not found in log." in _shown_toasts(app))
+
+    _drive(app, steps, notifications=True)
+
+
+def test_a_username_keeps_its_brackets(app):
+    async def steps(pilot):
+        app.username = "Bob [TAKP]"
+        for level_2 in (None, False, True):
+            app.is_level_2 = level_2
+            await pilot.pause()
+            for label in ("#welcome_label", "#account_label"):
+                assert "Bob [TAKP]" in str(app.query_one(label, Label).render()), (label, level_2)
+
+    _drive(app, steps)
+
+
+# --- the tabs -----------------------------------------------------------------
+
+
+def test_switching_clients_loads_the_new_one(app, tmp_path):
+    async def steps(pilot):
+        app.switch_active_server("takp")
+        app.download_folder = "left over"
+        await pilot.press("ctrl+s")
+        assert app.current_env == "LIVE"
+        assert (app.eq_path, app.download_folder) == ("", str(tmp_path))
+        assert app.active_server is None
+        assert app.query_one(TabbedContent).get_tab("servers").display is False
+
+    _drive(app, steps)
+
+
+def test_a_server_switch_reaches_every_tab(app):
+    """Both servers share a folder, so the active server is the only thing that changes."""
+    async def steps(pilot):
+        app.update_count = 5
+        app.switch_active_server("takp")
+        assert app.update_count is None  # it counted for the other server
+        await pilot.pause()
+        for dropdown in ("#server_select", "#server_select_fetch"):
+            assert app.query_one(dropdown).value == "takp"
+        assert "PEQ [TAKP]" in str(app.query_one("#active_server_panel").border_title)
+        assert app.query_one("#server_settings_grid")
+
+    _drive(app, steps)
+
+
+def test_a_refused_server_pick_goes_back(app, monkeypatch):
+    """Nothing the tabs watch changes when a switch is refused, so the dropdown needs
+    telling that it's still on the old server. The reason can quote a server's name."""
+    reason = "PEQ [TAKP] isn't set up."
+
+    def refuse(slug):
+        raise tui.servers.ServerSwitchError(reason)
+
+    monkeypatch.setattr(tui.servers, "switch_server", refuse)
+
+    async def steps(pilot):
+        dropdown = app.query_one("#server_select_fetch")
+        dropdown.value = "takp"
+        await _until(pilot, lambda: reason in _shown_toasts(app))
+        await _until(pilot, lambda: dropdown.value == tui.BARE_SETUP_ID)
+
+    _drive(app, steps, notifications=True)
+
+
+def test_switching_mid_rebuild_keeps_the_settings_tab(app, monkeypatch):
+    """The tab rebuilds itself when a server comes or goes, and a slow computer gives you
+    time to switch again before it's done. Each of these used to crash: the first asked for
+    the label of no server at all, the second looked for a box that wasn't built."""
+    mount_all = tui.SettingsTab.mount_all
+
+    def slow_mount(self, widgets, **kwargs):
+        widgets = list(widgets)
+
+        async def later():
+            await asyncio.sleep(0.1)
+            await mount_all(self, widgets, **kwargs)
+        return later()
+
+    async def steps(pilot):
+        monkeypatch.setattr(tui.SettingsTab, "mount_all", slow_mount)
+        app.switch_active_server("takp")
+        app.switch_to_bare_setup("EMU")
+        await pilot.pause(0.05)  # the rebuild is under way, without a server
+        app.switch_active_server("takp")
+        tab = app.query_one(tui.SettingsTab)
+        await _until(pilot, lambda: tab.query("#server_settings_grid #eq_maps") and not tab._rebuilding)
+        assert app.query_one("#eq_path_input", Input).value == app.eq_path
+        app.switch_to_bare_setup("EMU")
+        await _until(pilot, lambda: tab.query("#inputs_grid #eq_path_input") and not tab._rebuilding)
+
+    _drive(app, steps)
+
+
+def test_a_rebuilt_dropdown_isnt_a_pick(app):
+    """A dropdown announces its value when it mounts. On a slow computer, the Settings tab's
+    rebuilt ones did that after you'd picked something else, and switched you back."""
+    async def steps(pilot):
+        app.query_one(TabbedContent).active = "settings"
+        await pilot.pause()
+        clients = app.query_one("#client_select", Select)
+        clients.post_message(Select.Changed(clients, "LIVE"))
+        servers = app.query_one("#server_select", Select)
+        servers.post_message(Select.Changed(servers, "takp"))
+        await pilot.pause()
+        assert (app.current_env, app.active_server) == ("EMU", None)
+
+        # A person's pick still counts, by keyboard or by mouse.
+        servers.focus()
+        await pilot.press("enter", "down", "enter")
+        await _until(pilot, lambda: app.active_server == "takp")
+        await pilot.pause()
+        await pilot.click("#client_select SelectCurrent")
+        options = app.query_one("#client_select SelectOverlay")
+        await _until(pilot, lambda: options.region)
+        await pilot.click(offset=options.region.offset + (4, 1))
+        await _until(pilot, lambda: app.current_env == "LIVE")
+
+    _drive(app, steps)
+
+
+@pytest.mark.parametrize("folder, reason", [("", "not set"), ("{file}/sub", "Failed to create")])
+def test_a_download_folder_that_wont_load_is_refused(app, tmp_path, folder, reason):
+    """redfetch creates this folder on launch, and stops if it can't. Saving one that can't
+    be made used to lock you out until you edited settings.local.toml by hand."""
+    (tmp_path / "a file").write_text("")
+    before = (tmp_path / "settings.local.toml").read_text(encoding="utf-8")
+
+    async def steps(pilot):
+        app.handle_input_update("dl_path_input", folder.format(file=tmp_path / "a file"))
+        assert any(reason in toast for toast in app.toasts)
+        assert app.download_folder == str(tmp_path)
+
+    _drive(app, steps)
+    assert (tmp_path / "settings.local.toml").read_text(encoding="utf-8") == before
+
+
+def test_a_new_folder_reaches_the_settings_tab(app, tmp_path):
+    """The app saves the folder; the Settings tab picks it up by watching."""
+    moved = _eq_folder(tmp_path, "moved")
+    downloads = tmp_path / "downloads"
+
+    async def steps(pilot):
+        app.eq_path = ""
+        await pilot.pause()
+        assert app.query_one("#eq_maps").disabled  # maps go into the EverQuest folder
+        app.handle_input_update("server_eq_path_input", str(moved))
+        app.handle_input_update("dl_path_input", str(downloads))
+        await pilot.pause()
+        assert app.query_one("#eq_path_input", Input).value == str(moved)
+        assert app.query_one("#dl_path_input", Input).value == str(downloads)
+        assert str(downloads) in app.query_one("#vvmq_path_input", Input).value
+        assert app.query_one("#eq_maps").disabled is False
+
+    _drive(app, steps)
+
+
+def test_moving_through_the_server_list_only_updates_the_row_buttons(app, monkeypatch):
+    """The tools belong to the active server, whichever row is highlighted."""
+    reads = []
+    real = tui.laa.status
+
+    async def steps(pilot):
+        server_list = app.query_one("#server_list", OptionList)
+        monkeypatch.setattr(tui.laa, "status", lambda path: reads.append(path) or real(path))
+        server_list.highlighted = server_list.get_option_index("takp")
+        await pilot.pause()
+        assert app.query_one("#server_rename", Button).disabled is False
+        server_list.highlighted = 0
+        await pilot.pause()
+        assert app.query_one("#server_rename", Button).disabled is True
+        assert reads == []
+
+        # Setup owns the list and the folder while it runs.
+        app.provision_running = True
+        for widget in ("#server_list", "#server_add", "#server_select_eq_path", "#server_eq_path_input"):
+            assert app.query_one(widget).disabled, widget
+
+    _drive(app, steps)
+
+
+# --- dialogs ------------------------------------------------------------------
+
+
+def _delete_dialog():
+    return tui_servers.ConfirmDeleteServerScreen(
+        "PEQ [TAKP]", known=False, is_active=False)
+
+
+def test_each_dialog_button_gives_its_answer(app):
+    """The buttons name their answer in an action string, which nothing checks until
+    it's pressed."""
+    def ask(decision):
+        return lambda: tui_modals.RunVVMQScreen(decision)
+
+    expected = [
+        (ask(post_update.Decision.COLD_START), "#yesmq", "yes"),
+        (ask(post_update.Decision.COLD_START), "#nomq", "no"),
+        (ask(post_update.Decision.COLD_START), "#alwaysmq", "always"),
+        (ask(post_update.Decision.COLD_START), "#nevermq", "never"),
+        (ask(post_update.Decision.RESTART), "#yesmq", "yes"),
+        (ask(post_update.Decision.RESTART), "#nomq", "no"),
+        (tui_modals.SourceTypeScreen, "#source_file", "file"),
+        (tui_modals.SourceTypeScreen, "#source_folder", "folder"),
+        (tui_modals.SourceTypeScreen, "#source_cancel", None),
+        (tui_modals.UninstallScreen, "#yes_uninstall", True),
+        (tui_modals.UninstallScreen, "#no_uninstall", False),
+        (lambda: tui_servers.RenameServerScreen("takp"), "#rename_cancel", None),
+        (tui_servers.AddServerScreen, "#add_cancel", None),
+        (_delete_dialog, "#delete_confirm", True),
+        (_delete_dialog, "#delete_cancel", None),
+    ]
+
+    async def steps(pilot):
+        for dialog, button, answer in expected:
+            answers = []
+            app.push_screen(dialog(), answers.append)
+            await pilot.pause()
+            app.screen.query_one(button, Button).press()
+            await _until(pilot, lambda: answers)
+            assert answers == [answer], button
+            assert not isinstance(app.screen, ModalScreen)
+
+    _drive(app, steps)
+
+
+@pytest.mark.parametrize("dialog, box, button", [
+    (tui_servers.AddServerScreen, "#add_folder", "#add_confirm"),
+    (lambda: tui_servers.RenameServerScreen("takp"), "#rename_slug", "#rename_confirm"),
+], ids=["add", "rename"])
+def test_enter_and_the_button_both_confirm(app, dialog, box, button):
+    """Both are left empty here, so confirming shows an error instead of closing."""
+    async def steps(pilot):
+        app.push_screen(dialog())
+        await pilot.pause()
+        error = app.screen.query_one("#server_dialog_error", Label)
+        app.screen.query_one(box, Input).focus()
+        await pilot.press("enter")
+        await _until(pilot, lambda: str(error.render()))
+        error.update("")
+        app.screen.query_one(button, Button).press()
+        await _until(pilot, lambda: str(error.render()))
+
+    _drive(app, steps)
+
+
+def test_the_add_dialog_shows_only_the_boxes_it_needs(app):
+    """Custom servers add four boxes; a clean copy swaps the folder's Browse for a source."""
+    custom = {"#add_label", "#add_slug", "#add_patcher_url", "#add_patcher_exe"}
+    copying = {"#add_source_label", "#add_source_row", "#add_provision_steps"}
+
+    async def steps(pilot):
+        dialog = tui_servers.AddServerScreen()
+        app.push_screen(dialog)
+        await pilot.pause()
+
+        def shown():
+            optional = custom | copying | {"#add_browse"}
+            return {i for i in optional if dialog.query_one(i).display}
+
+        assert shown() == {"#add_browse"}
+        dialog.query_one("#add_known").value = dialog.CUSTOM
+        await pilot.pause()
+        assert shown() == custom | {"#add_browse"}
+        dialog.query_one("#add_mode_provision").value = True
+        await pilot.pause()
+        assert shown() == custom | copying
+
+    _drive(app, steps)
+
+
+def test_every_button_action_exists(app):
+    """A button whose action is misspelled does nothing when pressed, and says nothing."""
+    async def steps(pilot):
+        buttons = [button for button in app.query(Button) if button.action]
+        assert buttons
+        for button in buttons:
+            target, name, _ = app._parse_action(button.action, button.parent)
+            assert hasattr(target, f"action_{name}"), button.id
+
+    _drive(app, steps)
+
+
+def test_account_links_open_in_the_browser(app, monkeypatch):
+    import webbrowser
+    opened = []
+    monkeypatch.setattr(webbrowser, "open", lambda address, *a, **k: opened.append(address))
+    community = "https://www.redguides.com/community"
+    links = {
+        "#btn_watched": f"{community}/watched/resources",
+        "#btn_licensed": f"{community}/resources/market-place-user/licenses",
+        "#btn_account": f"{community}/amember-sso/?to=member",
+        "#btn_redguides": community,
+    }
+
+    async def steps(pilot):
+        for button, url in links.items():
+            app.query_one(button, Button).press()
+            await _until(pilot, lambda: opened)
+            assert opened.pop() == url
+
+    _drive(app, steps)
+
+
+def test_a_settings_switch_saves_once(app):
+    async def steps(pilot):
+        for name, key in [("auto_update", "AUTO_UPDATE"), ("navmesh", "NAVMESH_DOWNLOADS"),
+                          ("ui_downloads", "UI_DOWNLOADS")]:
+            app.toasts.clear()
+            switch = app.query_one(f"#{name}", Switch)
+            wanted = not switch.value
+            switch.value = wanted
+            await pilot.pause()
+            assert config.settings.from_env("EMU").get(key) is wanted
+            assert len(app.toasts) == 1, app.toasts
+
+    _drive(app, steps)
+
+
+def test_the_log_search_finds_lines_written_since(app):
+    """Matches were only looked up when the search term changed."""
+    async def steps(pilot):
+        log = app.query_one("#fetch_log", Log)
+        tab = app.query_one(tui.FetchTab)
+        app.query_one("#log_search", Input).value = "Needle"
+        seen = []
+
+        def step(action):
+            action()
+            (selection,) = app.screen.selections.values()
+            seen.append(log.lines[selection.start.y])
+
+        log.write_lines(["needle one", "hay"])
+        step(tab.action_search_next)
+        log.write_line("needle two")
+        step(tab.action_search_next)
+        step(tab.action_search_next)  # round to the top
+        step(tab.action_search_prev)  # and back
+        assert seen == ["needle one", "needle two", "needle one", "needle two"]
+
+    _drive(app, steps)
+
+
+def _clipboard(monkeypatch, open_clipboard=lambda: None):
+    copied = []
+    monkeypatch.setitem(sys.modules, "win32clipboard", SimpleNamespace(
+        CF_UNICODETEXT=13,
+        OpenClipboard=open_clipboard, CloseClipboard=lambda: None,
+        SetClipboardText=lambda text, kind: copied.append(text),
+    ))
+    monkeypatch.setattr(sys, "platform", "win32")
+    return copied
+
+
+def test_copy_log_only_claims_what_it_copied(app, monkeypatch):
+    """Another program can hold the clipboard. That showed an error, then "Log contents
+    copied to clipboard" and a green button."""
+    def taken():
+        raise RuntimeError("clipboard busy")
+
+    button = SimpleNamespace(variant="default")
+    log = SimpleNamespace(lines=["one", "two"])
+    app.query_one = lambda selector, _type=None: log if selector == "#fetch_log" else button
+    app.set_timer = lambda *args: None
+
+    _clipboard(monkeypatch, open_clipboard=taken)
+    app.action_copy_log()
+    assert app.toasts == ["Failed to copy to clipboard: clipboard busy"]
+    assert button.variant == "default"
+
+    app.toasts.clear()
+    copied = _clipboard(monkeypatch)
+    app.action_copy_log()
+    assert copied == ["one\ntwo"]
+    assert app.toasts == ["Log contents copied to clipboard"]
+    assert button.variant == "success"
+
+
+def test_copied_text_reaches_the_windows_clipboard(app, monkeypatch):
+    """Ctrl+C on selected text goes through the same method as the Copy Log button. Textual
+    copies with OSC 52, which the old Windows console ignores."""
+    copied = _clipboard(monkeypatch)
+
+    app.copy_to_clipboard("some log")
+
+    assert copied == ["some log"]
+    assert app.clipboard == "some log"

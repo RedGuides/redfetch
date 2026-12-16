@@ -646,6 +646,10 @@ def update_setting(setting_path, setting_value, env=None):
     if settings is None or config_dir is None:
         raise RuntimeError("Configuration has not been initialized.")
 
+    if setting_path[0].upper() == "DOWNLOAD_FOLDER" and setting_value is not None:
+        # A folder that fails this check at launch would lock the user out.
+        setting_value = normalize_and_create_path(setting_value)
+
     config_file = os.path.join(config_dir, 'settings.local.toml')
     ensure_config_file_exists(config_file)
     config_data = load_config(config_file)

@@ -12,6 +12,7 @@ from typing import Annotated
 import asyncio
 
 # third-party imports
+from dynaconf import ValidationError
 from rich.prompt import Prompt
 from rich.console import Console
 from rich.markup import escape
@@ -104,10 +105,10 @@ _OldClientFlag = Annotated[Env | None, typer.Option(
 
 @contextmanager
 def _usage_errors():
-    """When libraries throw a ValueError, convert it to BadParameter."""
+    """When a value is refused, convert the error to BadParameter."""
     try:
         yield
-    except ValueError as exc:
+    except (ValueError, ValidationError) as exc:
         raise typer.BadParameter(str(exc)) from exc
 
 
@@ -580,8 +581,7 @@ def config_command(
             new_value = config.apply_list_edits(setting_path, add_entries, remove_entries, env=env)
         else:
             new_value = config.coerce_setting_value(setting_path, values, env=env)
-
-    config.update_setting(setting_path, new_value, env)
+        config.update_setting(setting_path, new_value, env)
     console.print(f"Updated setting {path} to {new_value!r}{' for client ' + config.ENVS[env] if env else ''}.")
 
 
