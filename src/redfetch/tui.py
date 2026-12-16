@@ -611,7 +611,7 @@ class Redfetch(App):
         if not target:
             return
 
-        targets = utils.get_post_update_targets(self.current_env)
+        targets = shortcuts.get_post_update_targets(self.current_env)
         if enabled and target not in targets:
             targets.append(target)
         elif not enabled and target in targets:
@@ -624,7 +624,7 @@ class Redfetch(App):
         if config.settings.from_env(self.current_env).get("POST_UPDATE_LAUNCH", {}).get("target"):
             config.update_setting(["POST_UPDATE_LAUNCH", "target"], None, env=self.current_env)
 
-        label = utils.POST_UPDATE_PRESET_LABELS.get(target, target)
+        label = shortcuts.POST_UPDATE_LABELS.get(target, target)
         if not enabled:
             self.notify(f"Post-update launch of {label} disabled.")
         elif target == "custom":

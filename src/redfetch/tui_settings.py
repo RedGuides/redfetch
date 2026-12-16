@@ -19,6 +19,7 @@ from redfetch import desktop_shortcut
 from redfetch import navmesh
 from redfetch import provision
 from redfetch import servers
+from redfetch import shortcuts
 from redfetch import utils
 from redfetch.tui_widgets import (
     ServerSelect, TRISTATE_VALUES, make_client_select, make_tristate,
@@ -31,7 +32,7 @@ def make_launch_toggles(selected: set[str]) -> Horizontal:
     return Horizontal(
         *(
             Checkbox(label, value=(value in selected), id=f"launch_{value}", compact=True)
-            for value, label in utils.post_update_launch_choices()
+            for value, label in shortcuts.POST_UPDATE_LABELS.items()
         ),
         id="post_update_launch",
     )
@@ -235,7 +236,7 @@ class SettingsTab(ScrollableContainer):
                 config.settings.from_env(current_env).get("AUTO_RUN_VVMQ"),
             )
             yield Label("Also start post-update:", classes="left_middle")
-            yield make_launch_toggles(set(utils.get_post_update_targets(current_env)))
+            yield make_launch_toggles(set(shortcuts.get_post_update_targets(current_env)))
             if sys.platform == "win32":
                 yield Label("Desktop shortcut:", classes="left_middle")
                 yield Switch(
@@ -328,9 +329,9 @@ class SettingsTab(ScrollableContainer):
             set_tristate(auto_run_vvmq_radio, settings_for_env.get("AUTO_RUN_VVMQ"))
 
         # Keep the per-env launch toggles from writing back during app sync.
-        enabled_targets = set(utils.get_post_update_targets(app.current_env))
+        enabled_targets = set(shortcuts.get_post_update_targets(app.current_env))
         with self.prevent(Checkbox.Changed):
-            for value, _label in utils.post_update_launch_choices():
+            for value in shortcuts.POST_UPDATE_LABELS:
                 checkbox = self.query_one(f"#launch_{value}", Checkbox)
                 checkbox.value = value in enabled_targets
 

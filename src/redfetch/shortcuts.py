@@ -1,4 +1,4 @@
-"""Shared shortcut registry for the TUI and CLI."""
+"""Shared shortcut registry for the TUI and CLI, and what starts along with MacroQuest."""
 from __future__ import annotations
 
 # standard
@@ -90,9 +90,15 @@ def _seed_meshgen_ini() -> None:
         pass  # unwritable config dir, etc. — MeshGenerator will just prompt as before
 
 
+def _patcher_exe() -> str:
+    """The active server's patcher file name, or "" when it has none or the name isn't a bare file name."""
+    exe = servers.active_server_context(config.settings.ENV).patcher_exe
+    return exe if servers.is_bare_file_name(exe) else ""
+
+
 def _patcher_visible() -> bool:
     """No exe to name means no patcher to show."""
-    return bool(utils.get_patcher_exe())
+    return bool(_patcher_exe())
 
 
 def _launchpad_visible() -> bool:
@@ -157,7 +163,7 @@ RUNNABLES: tuple[Runnable, ...] = (
     Runnable(
         "patcher", "Emu Patcher 🩹", "", _eq_dir,
         tooltip="Run the emu server's own patcher.",
-        resolve_executable=utils.get_patcher_exe,
+        resolve_executable=_patcher_exe,
         visible=_patcher_visible,
         new_console=True,
     ),
@@ -261,7 +267,7 @@ def openable_tooltip(o: Openable) -> str:
     return (o.resolve_tooltip() if o.resolve_tooltip else "") or o.tooltip
 
 
-# ---- availability (drives TUI disable + CLI listing) -----------------------
+# ---- availability ----------------------------------------------------------
 
 def runnable_visible(r: Runnable) -> bool:
     """False for an entry that doesn't apply to the active client and server."""
@@ -281,7 +287,7 @@ def openable_available(o: Openable) -> bool:
     return os.path.isdir(folder)
 
 
-# ---- launch: bare executables -----------------------------------------------
+# ---- launch: just the program ----------------------------------------------
 
 def run(r: Runnable, extra: Sequence[str] | None = None) -> None:
     """Launch a registered executable."""
@@ -295,7 +301,110 @@ def run(r: Runnable, extra: Sequence[str] | None = None) -> None:
     )
 
 
-# ---- full startup: MacroQuest + companion loadout --------------------------
+# ---- post-update launch: what starts along with MacroQuest -----------------
+
+# "Also start post-update" toggles: RUNNABLES keys, then the user's own command.
+POST_UPDATE_LABELS = {
+    "eqbcs": "EQBCS",
+    "myseq": "MySEQ",
+    "patcher": "Emu Patcher",
+    "custom": "Custom",
+}
+
+
+def get_post_update_targets(env: str | None = None) -> list[str]:
+    """Return enabled post-update targets for ``env`` (``targets``, or legacy ``target``)."""
+    env = env or config.settings.ENV
+    cfg = config.settings.from_env(env).get("POST_UPDATE_LAUNCH", {})
+    raw = cfg.get("targets")
+    if raw is None:
+        single = cfg.get("target")
+        raw = [single] if single else []
+    elif isinstance(raw, str):
+        raw = [raw]
+
+    result: list[str] = []
+    for item in raw:
+        value = str(item).strip().lower()
+        if value and value != "none" and value not in result:
+            result.append(value)
+    return result
+
+
+@dataclass(frozen=True, slots=True)
+class LaunchCommand:
+    """A resolved post-update launch."""
+    command: list[str] | str    # argv, or a Windows command line for custom targets
+    cwd: str | None = None
+    new_console: bool = False   # console programs need their own window
+
+    @property
+    def program(self) -> str:
+        """The program (first token) of the command."""
+        if not isinstance(self.command, str):
+            return self.command[0]
+        if self.command.startswith('"'):
+            return self.command[1:].partition('"')[0]
+        return self.command.split(None, 1)[0]
+
+
+@dataclass(frozen=True, slots=True)
+class FilteredLaunch:
+    """A launch plan split by what's already running."""
+    to_run: list[LaunchCommand]
+    skipped: list[str]          # paths of programs already running
+
+
+def _resolve_launch_target(target: str) -> LaunchCommand | None:
+    """Launch command for ``target``, or None to skip it."""
+    if target not in POST_UPDATE_LABELS:
+        print(f"Unknown POST_UPDATE_LAUNCH target: {target}; skipping.")
+        return None
+    if target != "custom":
+        r = find_runnable(target)
+        folder, exe = r.resolve_dir(), runnable_executable(r)
+        if not utils.validate_file_in_path(folder, exe):
+            return None
+        return LaunchCommand([os.path.join(folder, exe)], folder, new_console=r.new_console)
+
+    command = config.active_settings().get("POST_UPDATE_LAUNCH", {}).get("command")
+    if isinstance(command, str):
+        command = command.strip()
+    if not command:
+        print("Post-update launch is set to Custom, but no command is configured; skipping.")
+        return None
+    launch = LaunchCommand(command if isinstance(command, str) else [str(part) for part in command])
+    if not launch.program.lower().endswith(".ps1"):
+        return launch
+    powershell = "powershell -NoProfile -ExecutionPolicy Bypass -File"
+    if isinstance(command, str):
+        return LaunchCommand(f"{powershell} {command}")
+    return LaunchCommand([*powershell.split(), *launch.command])
+
+
+def resolve_post_update_launch() -> list[LaunchCommand]:
+    """Resolve enabled targets to launch commands, skipping unresolvable ones."""
+    launches = (_resolve_launch_target(target) for target in get_post_update_targets())
+    return [launch for launch in launches if launch]
+
+
+def resolve_post_update_launch_filtered(running: set[str]) -> FilteredLaunch:
+    """Split the launch plan by which programs are already running."""
+    to_run: list[LaunchCommand] = []
+    skipped: list[str] = []
+    for launch in resolve_post_update_launch():
+        if processes.is_executable_running(launch.program, running):
+            skipped.append(launch.program)
+        else:
+            to_run.append(launch)
+    return FilteredLaunch(to_run, skipped)
+
+
+def macroquest_running(running: set[str]) -> bool:
+    """True when the active client's MacroQuest is running, as MacroQuest.exe or under a random name."""
+    vvmq = utils.get_vvmq_path()
+    return bool(vvmq) and processes.macroquest_session_running(vvmq, running)
+
 
 class LaunchMessage(NamedTuple):
     text: str
@@ -308,9 +417,9 @@ class StartupResult:
     mq_up: bool
 
 
-def launch_loadout(running: set[str] | None = None) -> list[LaunchMessage]:
+def launch_loadout(running: set[str]) -> list[LaunchMessage]:
     """Start configured companion programs."""
-    filtered = utils.resolve_post_update_launch_filtered(running=running)
+    filtered = resolve_post_update_launch_filtered(running)
     messages: list[LaunchMessage] = []
     for program in filtered.skipped:
         messages.append(LaunchMessage(f"{ntpath.basename(program)} is already running; not starting another."))
@@ -340,7 +449,7 @@ def start_vvmq(running: set[str] | None = None) -> StartupResult:
         running = processes.running_executable_paths()
 
     messages: list[LaunchMessage] = []
-    if utils.should_offer_mq_start(running):
+    if not macroquest_running(running):
         try:
             processes.run_executable(mq_folder, "MacroQuest.exe")
             messages.append(LaunchMessage("MacroQuest started."))

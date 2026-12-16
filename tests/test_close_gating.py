@@ -7,9 +7,9 @@ import sys
 import pytest
 
 from conftest import _install_settings
-from redfetch import main, post_update, processes, sync, utils
+from redfetch import main, post_update, processes, shortcuts, sync
+from redfetch.shortcuts import FilteredLaunch, LaunchCommand
 from redfetch.sync_types import ExecutionResult, ExecutionResultItem, SyncOutcome
-from redfetch.utils import FilteredLaunch, LaunchCommand
 
 # for tests whose fake paths/case-folding only behave under ntpath (CI also runs on ubuntu)
 windows_paths = pytest.mark.skipif(sys.platform != "win32", reason="Windows path semantics")
@@ -192,7 +192,7 @@ def test_running_executable_paths_normalizes_and_dedupes(monkeypatch):
     assert len(paths) == 1  # case-insensitive dedupe, None skipped
 
 
-# --- macroquest_session_running: the loader never runs as the canonical MacroQuest.exe ---
+# --- macroquest_session_running: as MacroQuest.exe itself, or under a random name ---
 
 def _norm_set(*paths):
     return {os.path.normcase(os.path.normpath(p)) for p in paths}
@@ -415,45 +415,110 @@ def test_executable_running_is_seen_through_a_short_path(tmp_path):
 
 # --- resolve_post_update_launch_filtered ----------------------------------------------
 
-def test_filter_skips_running_preset_keeps_idle(monkeypatch, tmp_path):
+def test_filter_skips_running_program_keeps_idle(monkeypatch, tmp_path):
     eqbcs = tmp_path / "EQBCS.exe"
     myseq = tmp_path / "MySEQ.exe"
     eqbcs.touch()
     myseq.touch()
 
     monkeypatch.setattr(
-        utils, "resolve_post_update_launch",
-        lambda env=None: [
+        shortcuts, "resolve_post_update_launch",
+        lambda: [
             LaunchCommand([str(eqbcs)], str(tmp_path)),
             LaunchCommand([str(myseq)], str(tmp_path)),
         ],
     )
     # EQBCS is already running; MySEQ is not.
-    monkeypatch.setattr(
-        processes, "running_executable_paths",
-        lambda: {os.path.normcase(os.path.normpath(str(eqbcs)))},
-    )
-
-    filtered = utils.resolve_post_update_launch_filtered("LIVE")
+    filtered = shortcuts.resolve_post_update_launch_filtered(_norm_set(str(eqbcs)))
     assert filtered.to_run == [LaunchCommand([str(myseq)], str(tmp_path))]
     assert filtered.skipped == [str(eqbcs)]
 
 
-def test_filter_always_runs_non_file_program(monkeypatch, tmp_path):
+def test_filter_always_runs_non_file_program(monkeypatch):
     # A custom powershell command: program token is "powershell", not a file on disk.
     custom = "powershell -NoProfile -File C:\\scripts\\go.ps1"
     monkeypatch.setattr(
-        utils, "resolve_post_update_launch", lambda env=None: [LaunchCommand(custom)]
+        shortcuts, "resolve_post_update_launch", lambda: [LaunchCommand(custom)]
     )
-    # Even if "powershell" happened to be a running exe name, a non-file program is never skipped.
-    monkeypatch.setattr(processes, "running_executable_paths", lambda: set())
+    # Running programs are listed by full path, so a bare name never matches one, even with PowerShell open.
+    running = _norm_set("C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe")
 
-    filtered = utils.resolve_post_update_launch_filtered("LIVE")
+    filtered = shortcuts.resolve_post_update_launch_filtered(running)
     assert filtered.to_run == [LaunchCommand(custom)]
     assert filtered.skipped == []
 
 
-# --- the emu patcher preset: resolved from the active server at launch time ------------
+# --- launch targets: the shortcuts that have a toggle in Settings ----------------------
+
+def test_every_launch_choice_but_custom_is_a_shortcut():
+    *programs, last = shortcuts.POST_UPDATE_LABELS
+    assert all(shortcuts.find_runnable(key).key == key for key in programs)
+    assert last == "custom"  # stays last in the settings row
+
+
+def test_a_shortcut_without_a_toggle_is_not_a_launch_target(tmp_path, monkeypatch, capsys):
+    """Both tables share a lookup, so "vvmq" or an alias like "bcs" would start too if not refused."""
+    _install_settings(tmp_path, monkeypatch, env="LIVE", local_toml=(
+        f'[DEFAULT]\nDOWNLOAD_FOLDER = "{tmp_path.as_posix()}"\n'
+    ))
+    mq = tmp_path / "VanillaMQ_LIVE"
+    mq.mkdir()
+    for exe in ("MacroQuest.exe", "EQBCS.exe"):
+        (mq / exe).write_bytes(b"MZ")
+
+    assert shortcuts._resolve_launch_target("eqbcs") == LaunchCommand([str(mq / "EQBCS.exe")], str(mq))
+    for target in ("vvmq", "bcs"):
+        assert shortcuts._resolve_launch_target(target) is None
+        assert f"Unknown POST_UPDATE_LAUNCH target: {target}" in capsys.readouterr().out
+
+
+def test_readme_loadout_resolves_every_target_in_order(tmp_path, monkeypatch):
+    """The README's own example: two shortcuts around the user's command, started in the order listed."""
+    _install_settings(tmp_path, monkeypatch, env="LIVE", local_toml=(
+        f'[DEFAULT]\nDOWNLOAD_FOLDER = "{tmp_path.as_posix()}"\n'
+        '[LIVE.POST_UPDATE_LAUNCH]\n'
+        'targets = ["myseq", "custom", "eqbcs"]\n'
+        "command = ['C:\\Python\\python.exe', 'C:\\redfetch\\after_update.py']\n"
+    ))
+    mq, seq = tmp_path / "VanillaMQ_LIVE", tmp_path / "MySEQ_LIVE"
+    for folder, exe in ((mq, "EQBCS.exe"), (seq, "MySEQ.exe")):
+        folder.mkdir()
+        (folder / exe).write_bytes(b"MZ")
+
+    assert shortcuts.resolve_post_update_launch() == [
+        LaunchCommand([str(seq / "MySEQ.exe")], str(seq)),
+        LaunchCommand(["C:\\Python\\python.exe", "C:\\redfetch\\after_update.py"]),
+        LaunchCommand([str(mq / "EQBCS.exe")], str(mq)),
+    ]
+
+
+@pytest.mark.parametrize("command_toml, expected", [
+    ("""'"C:\\My Scripts\\go.ps1" -Fast'""",
+     'powershell -NoProfile -ExecutionPolicy Bypass -File "C:\\My Scripts\\go.ps1" -Fast'),
+    ("['C:\\My Scripts\\go.ps1', '-Fast']",
+     ["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", "C:\\My Scripts\\go.ps1", "-Fast"]),
+    # Anything else goes to Windows as typed; splitting it like a Linux shell would eat the backslashes.
+    ("""' C:\\Tools\\sync.exe --flag '""", "C:\\Tools\\sync.exe --flag"),
+])
+def test_custom_command_runs_as_typed_except_ps1(tmp_path, monkeypatch, command_toml, expected):
+    """Windows won't start a .ps1 by itself, so a custom script goes to PowerShell, quoted path and all."""
+    _install_settings(tmp_path, monkeypatch, env="LIVE", local_toml=(
+        f"[LIVE.POST_UPDATE_LAUNCH]\ncommand = {command_toml}\n"
+    ))
+    assert shortcuts._resolve_launch_target("custom") == LaunchCommand(expected)
+
+
+@pytest.mark.parametrize("command_toml", ["''", "'  '", "[]"])
+def test_custom_without_a_command_is_skipped(tmp_path, monkeypatch, capsys, command_toml):
+    """Ticking Custom in Settings doesn't ask for a command, so this is easy to reach."""
+    _install_settings(tmp_path, monkeypatch, env="LIVE", local_toml=(
+        f"[LIVE.POST_UPDATE_LAUNCH]\ncommand = {command_toml}\n"
+    ))
+    assert shortcuts._resolve_launch_target("custom") is None
+    assert "no command is configured" in capsys.readouterr().out
+
+
+# --- the emu patcher: resolved from the active server at launch time -------------------
 
 def _install_emu_with_eq_folder(tmp_path, monkeypatch, active_server='ACTIVE_SERVER = "lazarus"'):
     """Real settings on the EMU client, with an EQ folder on disk."""
@@ -465,17 +530,11 @@ def _install_emu_with_eq_folder(tmp_path, monkeypatch, active_server='ACTIVE_SER
     return eq
 
 
-def test_patcher_is_offered_as_a_launch_choice():
-    choices = utils.post_update_launch_choices()
-    assert ("patcher", "Emu Patcher") in choices
-    assert choices[-1] == ("custom", "Custom")  # custom stays last in the settings row
-
-
 def test_patcher_target_resolves_the_active_servers_own_patcher(tmp_path, monkeypatch):
     eq = _install_emu_with_eq_folder(tmp_path, monkeypatch)
     (eq / "LazarusPatcherCLI.exe").write_bytes(b"MZ")
 
-    launch = utils._resolve_launch_target("patcher")
+    launch = shortcuts._resolve_launch_target("patcher")
     folder = eq.as_posix()
     assert launch == LaunchCommand(
         [os.path.join(folder, "LazarusPatcherCLI.exe")], folder, new_console=True
@@ -484,12 +543,12 @@ def test_patcher_target_resolves_the_active_servers_own_patcher(tmp_path, monkey
 
 def test_patcher_target_skips_until_the_patcher_is_on_disk(tmp_path, monkeypatch):
     _install_emu_with_eq_folder(tmp_path, monkeypatch)
-    assert utils._resolve_launch_target("patcher") is None
+    assert shortcuts._resolve_launch_target("patcher") is None
 
 
 def test_patcher_target_skips_when_no_server_is_active(tmp_path, monkeypatch):
     _install_emu_with_eq_folder(tmp_path, monkeypatch, active_server="")
-    assert utils._resolve_launch_target("patcher") is None
+    assert shortcuts._resolve_launch_target("patcher") is None
 
 
 # --- vvmq_was_updated: resource-level "did we write MacroQuest.exe" --------------------
@@ -608,7 +667,7 @@ def exec_env(monkeypatch):
     monkeypatch.delenv("CI", raising=False)
     monkeypatch.setattr(post_update.sys, "platform", "win32")
     monkeypatch.setattr(post_update.config, "settings", _AutoRunSettings("ask"))
-    monkeypatch.setattr(post_update.utils, "should_offer_mq_start", lambda running=None: True)
+    monkeypatch.setattr(post_update.shortcuts, "macroquest_running", lambda running: False)
 
     calls = {"restarted": [], "started": [], "eq_pids": [], "persisted": [], "loadouts": [], "commands": []}
     monkeypatch.setattr(
@@ -628,11 +687,11 @@ def exec_env(monkeypatch):
         post_update.processes, "run_command",
         lambda command, cwd=None, new_console=False: calls["commands"].append((command, cwd)) or True,
     )
-    def _resolve_loadout(env=None, running=None):
+    def _resolve_loadout(running):
         calls["loadouts"].append(running)
         return FilteredLaunch([], [])
 
-    monkeypatch.setattr(post_update.utils, "resolve_post_update_launch_filtered", _resolve_loadout)
+    monkeypatch.setattr(post_update.shortcuts, "resolve_post_update_launch_filtered", _resolve_loadout)
     return monkeypatch, calls
 
 
@@ -727,7 +786,7 @@ def test_execute_cold_start_aborts_when_mq_appeared_during_prompt(exec_env):
     # The user started MQ themselves while the prompt sat open: launching a second
     # loader would trip MQ's blocking alternate-loader dialog.
     monkeypatch, calls = exec_env
-    monkeypatch.setattr(post_update.utils, "should_offer_mq_start", lambda running=None: False)
+    monkeypatch.setattr(post_update.shortcuts, "macroquest_running", lambda running: True)
     surface = FakeSurface(cold_choice="yes")
     _execute(surface, post_update.Decision.COLD_START)
     assert calls["started"] == [] and calls["loadouts"] == []
@@ -795,8 +854,8 @@ def test_execute_cold_start_choice_matrix(exec_env, choice, starts, persisted):
 def test_execute_loadout_runs_commands_and_notifies_skips(exec_env):
     monkeypatch, calls = exec_env
     monkeypatch.setattr(
-        post_update.utils, "resolve_post_update_launch_filtered",
-        lambda env=None, running=None: FilteredLaunch(
+        post_update.shortcuts, "resolve_post_update_launch_filtered",
+        lambda running: FilteredLaunch(
             [LaunchCommand(["C:\\x\\EQBCS.exe"], "C:\\x")], ["C:\\y\\MySEQ.exe"]
         ),
     )
@@ -808,8 +867,6 @@ def test_execute_loadout_runs_commands_and_notifies_skips(exec_env):
 
 
 def test_loadout_adapter_forwards_shared_messages(monkeypatch):
-    from redfetch import shortcuts
-
     monkeypatch.setattr(
         post_update.shortcuts, "launch_loadout",
         lambda running=None: [
@@ -824,7 +881,6 @@ def test_loadout_adapter_forwards_shared_messages(monkeypatch):
 
 def test_execute_cold_start_routes_loadout_through_shared_routine(exec_env):
     monkeypatch, calls = exec_env
-    from redfetch import shortcuts
 
     monkeypatch.setattr(
         post_update.shortcuts, "launch_loadout",
@@ -838,8 +894,8 @@ def test_execute_cold_start_routes_loadout_through_shared_routine(exec_env):
 def test_execute_loadout_failure_notifies_and_continues(exec_env):
     monkeypatch, calls = exec_env
     monkeypatch.setattr(
-        post_update.utils, "resolve_post_update_launch_filtered",
-        lambda env=None, running=None: FilteredLaunch(
+        post_update.shortcuts, "resolve_post_update_launch_filtered",
+        lambda running: FilteredLaunch(
             [LaunchCommand("missing-tool --flag"), LaunchCommand(["C:\\x\\EQBCS.exe"], "C:\\x")], []
         ),
     )
@@ -866,7 +922,7 @@ def test_execute_loadout_failure_notifies_and_continues(exec_env):
 def test_offer_wires_scan_decision_and_folder(exec_env, mq_running, expected):
     monkeypatch, calls = exec_env
     monkeypatch.setattr(post_update.processes, "running_executable_paths", lambda: SNAPSHOT)
-    monkeypatch.setattr(post_update.utils, "macroquest_running", lambda running=None: mq_running)
+    monkeypatch.setattr(post_update.shortcuts, "macroquest_running", lambda running: mq_running)
     monkeypatch.setattr(post_update.utils, "get_vvmq_path", lambda: "C:\\VanillaMQ")
     captured = {}
 
@@ -908,7 +964,7 @@ def test_prepare_offers_cold_start_on_successful_noop_when_mq_down(exec_env):
     """A successful no-op can still offer to launch MQ when MQ is down."""
     monkeypatch, calls = exec_env
     monkeypatch.setattr(post_update.processes, "running_executable_paths", lambda: SNAPSHOT)
-    monkeypatch.setattr(post_update.utils, "macroquest_running", lambda running=None: False)
+    monkeypatch.setattr(post_update.shortcuts, "macroquest_running", lambda running: False)
     monkeypatch.setattr(post_update.utils, "get_vvmq_path", lambda: "C:\\VanillaMQ")
     pending = asyncio.run(post_update.prepare(SyncOutcome(success=True, vvmq_updated=False)))
     assert pending.decision is post_update.Decision.COLD_START

@@ -6,8 +6,8 @@ from types import SimpleNamespace
 import pytest
 from typer.testing import CliRunner
 
-from redfetch import shortcuts, processes, config, main, servers, utils
-from redfetch.utils import FilteredLaunch, LaunchCommand
+from redfetch import shortcuts, processes, config, main, servers
+from redfetch.shortcuts import FilteredLaunch, LaunchCommand
 
 windows_only = pytest.mark.skipif(os.name != "nt", reason="uses the Win32 profile API")
 
@@ -202,7 +202,6 @@ def test_patcher_entry_reads_the_global_env(monkeypatch):
         ENV="EMU", from_env=lambda env: {"EQPATH": folders[env]},
     ))
     assert shortcuts.find_runnable("patcher").resolve_dir() == "C:/EQ"
-    assert utils.get_patcher_dir() == "C:/EQ"
 
 
 # --- the launchpad entry ----------------------------------------------------
@@ -247,8 +246,8 @@ def test_gui_executables_keep_the_shared_console(monkeypatch, tmp_path):
 # --- launch_loadout(): the shared companion routine --------------------------
 
 def test_launch_loadout_empty_when_nothing_configured(monkeypatch):
-    monkeypatch.setattr(shortcuts.utils, "resolve_post_update_launch_filtered",
-                        lambda env=None, running=None: FilteredLaunch([], []))
+    monkeypatch.setattr(shortcuts, "resolve_post_update_launch_filtered",
+                        lambda running: FilteredLaunch([], []))
     assert shortcuts.launch_loadout(frozenset()) == []
 
 
@@ -260,8 +259,8 @@ def test_launch_loadout_reports_launches_skips_and_failures_in_order(monkeypatch
 
     monkeypatch.setattr(shortcuts.processes, "run_command", _run)
     monkeypatch.setattr(
-        shortcuts.utils, "resolve_post_update_launch_filtered",
-        lambda env=None, running=None: FilteredLaunch(
+        shortcuts, "resolve_post_update_launch_filtered",
+        lambda running: FilteredLaunch(
             [LaunchCommand(["C:\\x\\EQBCS.exe"], "C:\\x"), LaunchCommand("bad --flag")],
             ["C:\\y\\MySEQ.exe"],
         ),
@@ -281,8 +280,8 @@ def test_launch_loadout_gives_console_programs_their_own_window(monkeypatch):
         lambda command, cwd=None, new_console=False: consoles.append(new_console) or True,
     )
     monkeypatch.setattr(
-        shortcuts.utils, "resolve_post_update_launch_filtered",
-        lambda env=None, running=None: FilteredLaunch(
+        shortcuts, "resolve_post_update_launch_filtered",
+        lambda running: FilteredLaunch(
             [
                 LaunchCommand(["C:\\EQ\\ThePatcher.exe"], "C:\\EQ", new_console=True),
                 LaunchCommand(["C:\\x\\EQBCS.exe"], "C:\\x"),
@@ -294,6 +293,23 @@ def test_launch_loadout_gives_console_programs_their_own_window(monkeypatch):
     assert consoles == [True, False]
 
 
+# --- macroquest_running(): picks restart or cold start, and stops a second MacroQuest ---
+
+@pytest.mark.parametrize("folder, session, expected", [
+    ("C:\\VanillaMQ", True, True),
+    ("C:\\VanillaMQ", False, False),
+    (None, True, False),  # no MQ folder for this client, so nothing to look for
+])
+def test_macroquest_running_asks_about_the_active_clients_folder(monkeypatch, folder, session, expected):
+    running = frozenset({"c:\\x\\eqgame.exe"})
+    monkeypatch.setattr(shortcuts.utils, "get_vvmq_path", lambda: folder)
+    monkeypatch.setattr(
+        shortcuts.processes, "macroquest_session_running",
+        lambda mq_folder, paths: session and (mq_folder, paths) == ("C:\\VanillaMQ", running),
+    )
+    assert shortcuts.macroquest_running(running) is expected
+
+
 # --- start_vvmq(): full startup (MacroQuest + companion loadout) -------------
 
 @pytest.fixture
@@ -301,7 +317,7 @@ def vvmq_env(monkeypatch):
     calls = {"started": [], "commands": []}
     monkeypatch.setattr(shortcuts.sys, "platform", "win32")
     monkeypatch.setattr(shortcuts.utils, "get_vvmq_path", lambda: "C:\\VanillaMQ")
-    monkeypatch.setattr(shortcuts.utils, "should_offer_mq_start", lambda running=None: True)
+    monkeypatch.setattr(shortcuts, "macroquest_running", lambda running: False)
     monkeypatch.setattr(
         shortcuts.processes, "run_executable",
         lambda folder, exe, *a, **k: calls["started"].append((folder, exe)) or True,
@@ -311,8 +327,8 @@ def vvmq_env(monkeypatch):
         lambda command, cwd=None, new_console=False: calls["commands"].append((command, cwd)) or True,
     )
     monkeypatch.setattr(
-        shortcuts.utils, "resolve_post_update_launch_filtered",
-        lambda env=None, running=None: FilteredLaunch([], []),
+        shortcuts, "resolve_post_update_launch_filtered",
+        lambda running: FilteredLaunch([], []),
     )
     return monkeypatch, calls
 
@@ -324,8 +340,8 @@ def _start(running=frozenset()):
 def test_start_vvmq_starts_mq_then_loadout(vvmq_env):
     monkeypatch, calls = vvmq_env
     monkeypatch.setattr(
-        shortcuts.utils, "resolve_post_update_launch_filtered",
-        lambda env=None, running=None: FilteredLaunch(
+        shortcuts, "resolve_post_update_launch_filtered",
+        lambda running: FilteredLaunch(
             [LaunchCommand(["C:\\VanillaMQ\\EQBCS.exe"], "C:\\VanillaMQ")], []
         ),
     )
@@ -339,10 +355,10 @@ def test_start_vvmq_starts_mq_then_loadout(vvmq_env):
 
 def test_start_vvmq_skips_mq_when_running_but_still_launches_loadout(vvmq_env):
     monkeypatch, calls = vvmq_env
-    monkeypatch.setattr(shortcuts.utils, "should_offer_mq_start", lambda running=None: False)
+    monkeypatch.setattr(shortcuts, "macroquest_running", lambda running: True)
     monkeypatch.setattr(
-        shortcuts.utils, "resolve_post_update_launch_filtered",
-        lambda env=None, running=None: FilteredLaunch(
+        shortcuts, "resolve_post_update_launch_filtered",
+        lambda running: FilteredLaunch(
             [LaunchCommand(["C:\\VanillaMQ\\EQBCS.exe"], "C:\\VanillaMQ")], []
         ),
     )
@@ -370,8 +386,8 @@ def test_start_vvmq_mq_failure_skips_loadout(vvmq_env):
 
     monkeypatch.setattr(shortcuts.processes, "run_executable", _boom)
     monkeypatch.setattr(
-        shortcuts.utils, "resolve_post_update_launch_filtered",
-        lambda env=None, running=None: pytest.fail("loadout must not launch when MacroQuest fails"),
+        shortcuts, "resolve_post_update_launch_filtered",
+        lambda running: pytest.fail("loadout must not launch when MacroQuest fails"),
     )
     result = _start()
     assert result.mq_up is False
@@ -382,8 +398,8 @@ def test_start_vvmq_mq_failure_skips_loadout(vvmq_env):
 def test_start_vvmq_reports_already_running_companion(vvmq_env):
     monkeypatch, calls = vvmq_env
     monkeypatch.setattr(
-        shortcuts.utils, "resolve_post_update_launch_filtered",
-        lambda env=None, running=None: FilteredLaunch([], ["C:\\y\\MySEQ.exe"]),
+        shortcuts, "resolve_post_update_launch_filtered",
+        lambda running: FilteredLaunch([], ["C:\\y\\MySEQ.exe"]),
     )
     result = _start()
     assert result.mq_up is True
@@ -394,8 +410,8 @@ def test_start_vvmq_reports_already_running_companion(vvmq_env):
 def test_start_vvmq_companion_failure_continues(vvmq_env):
     monkeypatch, calls = vvmq_env
     monkeypatch.setattr(
-        shortcuts.utils, "resolve_post_update_launch_filtered",
-        lambda env=None, running=None: FilteredLaunch(
+        shortcuts, "resolve_post_update_launch_filtered",
+        lambda running: FilteredLaunch(
             [LaunchCommand("bad --flag"), LaunchCommand(["C:\\VanillaMQ\\EQBCS.exe"], "C:\\VanillaMQ")], []
         ),
     )
@@ -415,16 +431,16 @@ def test_start_vvmq_companion_failure_continues(vvmq_env):
 
 def _spy_helpers(monkeypatch, seen):
     """Patch the two helpers that receive ``running``, recording what they get."""
-    def _offer(running=None):
-        seen["offer"] = running
-        return True
+    def _mq_running(running):
+        seen["mq"] = running
+        return False
 
-    def _resolve(env=None, running=None):
+    def _resolve(running):
         seen["resolve"] = running
         return FilteredLaunch([], [])
 
-    monkeypatch.setattr(shortcuts.utils, "should_offer_mq_start", _offer)
-    monkeypatch.setattr(shortcuts.utils, "resolve_post_update_launch_filtered", _resolve)
+    monkeypatch.setattr(shortcuts, "macroquest_running", _mq_running)
+    monkeypatch.setattr(shortcuts, "resolve_post_update_launch_filtered", _resolve)
 
 
 def test_start_vvmq_scans_running_once_when_not_given(vvmq_env):
@@ -439,7 +455,7 @@ def test_start_vvmq_scans_running_once_when_not_given(vvmq_env):
     shortcuts.start_vvmq()
 
     assert scans == [1]
-    assert seen["offer"] is scanned and seen["resolve"] is scanned
+    assert seen["mq"] is scanned and seen["resolve"] is scanned
 
 
 def test_start_vvmq_forwards_running_to_helpers(vvmq_env):
@@ -450,16 +466,16 @@ def test_start_vvmq_forwards_running_to_helpers(vvmq_env):
 
     shortcuts.start_vvmq(running=sentinel)
 
-    assert seen["offer"] is sentinel and seen["resolve"] is sentinel
+    assert seen["mq"] is sentinel and seen["resolve"] is sentinel
 
 
 def test_start_vvmq_loadout_resolution_failure_bubbles(vvmq_env):
     monkeypatch, calls = vvmq_env
 
-    def _boom(env=None, running=None):
+    def _boom(running):
         raise TypeError("POST_UPDATE_LAUNCH command must be a string or list.")
 
-    monkeypatch.setattr(shortcuts.utils, "resolve_post_update_launch_filtered", _boom)
+    monkeypatch.setattr(shortcuts, "resolve_post_update_launch_filtered", _boom)
     with pytest.raises(TypeError):
         _start()
 

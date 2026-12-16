@@ -82,7 +82,7 @@ def headless_env(monkeypatch, tmp_path):
     monkeypatch.setattr(main.auth, "initialize_keyring", lambda: None)
     monkeypatch.setattr(main.auth, "has_stored_credentials", lambda: True)
     monkeypatch.setattr(main.utils, "get_vvmq_path", lambda: r"D:\MQ\VanillaMQ_LIVE")
-    monkeypatch.setattr(main.utils, "sweep_stale_update_debris", lambda: None)
+    monkeypatch.setattr(main, "sweep_stale_update_debris", lambda: None)
     monkeypatch.setattr(main.store, "initialize_db", lambda db_name: None)
     monkeypatch.setattr(main.store, "get_db_path", lambda db_name: ":memory:")
 

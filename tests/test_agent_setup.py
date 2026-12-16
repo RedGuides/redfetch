@@ -5,7 +5,7 @@ import pytest
 from typer.testing import CliRunner
 from conftest import _install_settings, flat_output
 
-from redfetch import config, main, net, servers, sync_discovery, utils
+from redfetch import config, main, net, servers, shortcuts, sync_discovery
 
 runner = CliRunner()
 
@@ -231,7 +231,7 @@ def test_config_bare_target_still_resolves_through_reader(config_cli):
     default to type against it stores a string, which the reader normalizes."""
     result = runner.invoke(main.app, ["config", "POST_UPDATE_LAUNCH.targets", "custom"])
     assert result.exit_code == 0
-    assert utils.get_post_update_targets("LIVE") == ["custom"]
+    assert shortcuts.get_post_update_targets("LIVE") == ["custom"]
 
 
 def test_config_add_stores_only_the_delta(config_cli):

@@ -384,7 +384,7 @@ def test_startup_debris_sweep_covers_install_dirs(tmp_path, monkeypatch):
     # A missing/unconfigured dir must not break the sweep of the others.
     monkeypatch.setattr(utils, "get_current_download_folder", lambda: str(tmp_path / "missing"))
 
-    utils.sweep_stale_update_debris()
+    download.sweep_stale_update_debris()
 
     assert not debris.exists()
 

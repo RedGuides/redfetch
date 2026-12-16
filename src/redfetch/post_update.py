@@ -60,7 +60,7 @@ async def prepare(outcome: SyncOutcome) -> PendingOffer:
     ):
         return PendingOffer(Decision.NONE, None, None)
     running = await asyncio.to_thread(processes.running_executable_paths)
-    mq_running = await asyncio.to_thread(utils.macroquest_running, running)
+    mq_running = await asyncio.to_thread(shortcuts.macroquest_running, running)
     return PendingOffer(decide(outcome, mq_running=mq_running), running, utils.get_vvmq_path())
 
 
@@ -106,7 +106,7 @@ async def execute(pending: PendingOffer, surface: PostUpdateSurface) -> None:
             return
         # Rescan in case MQ was started while the prompt was open.
         running = await asyncio.to_thread(processes.running_executable_paths)
-        if not utils.should_offer_mq_start(running):
+        if shortcuts.macroquest_running(running):
             surface.notify("MacroQuest is already running; skipping the start.")
             return
         try:
@@ -117,7 +117,7 @@ async def execute(pending: PendingOffer, surface: PostUpdateSurface) -> None:
     _launch_loadout(surface, running)
 
 
-def _launch_loadout(surface: PostUpdateSurface, running: set[str] | None) -> None:
+def _launch_loadout(surface: PostUpdateSurface, running: set[str]) -> None:
     for message in shortcuts.launch_loadout(running):
         surface.notify(message.text, error=message.is_error)
 

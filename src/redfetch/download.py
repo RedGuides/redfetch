@@ -25,7 +25,7 @@ from tenacity import (
 
 # local
 from redfetch import config
-from redfetch.utils import is_safe_path
+from redfetch import utils
 
 # ZIP safety constants
 MAX_UNCOMPRESSED_SIZE = 2 * 1024 * 1024 * 1024  # 2GB limit
@@ -264,7 +264,7 @@ def extract_flattened(zip_ref, extract_to, protected_files):
         if is_protected(filename, normalized_path, protected_files, protected_files_lower):
             print(f"Skipping protected file {filename}")
             continue
-        if is_safe_path(extract_to, normalized_path):
+        if utils.is_safe_path(extract_to, normalized_path):
             pairs.append((member, normalized_path))
         else:
             print(f"Skipping unsafe file {member.filename}")
@@ -284,7 +284,7 @@ def _ui_route(name: str, uifiles: str, lua_path: str) -> tuple[str, str] | None:
         return None
     path = "/".join(parts)
     # asks the disk, because Windows also opens default as "Default."
-    if is_safe_path(os.path.join(uifiles, "default"), os.path.join(uifiles, path)):
+    if utils.is_safe_path(os.path.join(uifiles, "default"), os.path.join(uifiles, path)):
         return None
     return uifiles, path
 
@@ -305,7 +305,7 @@ def extract_with_structure(zip_ref, extract_to, protected_files, ui_lua_path=Non
                 continue
             base, name = route
         normalized_path = os.path.normpath(os.path.join(base, name))
-        if not is_safe_path(base, normalized_path):
+        if not utils.is_safe_path(base, normalized_path):
             print(f"Skipping unsafe file {member.filename}")
             continue
         if is_protected(os.path.basename(name), normalized_path, protected_files, protected_files_lower):
@@ -492,6 +492,15 @@ def sweep_stale_swap_files(directory: str) -> None:
             except OSError:
                 continue
             _remove_if_exists(str(path))
+
+
+def sweep_stale_update_debris() -> None:
+    """Sweep .rfnew/.rfold debris across install dirs at session start."""
+    for get_path in (utils.get_vvmq_path, utils.get_myseq_path, utils.get_current_download_folder):
+        with suppress(Exception):
+            path = get_path()
+            if path and os.path.isdir(path):
+                sweep_stale_swap_files(path)
 
 
 def sweep_stale_dirs(parent: Path, prefix: str) -> None:

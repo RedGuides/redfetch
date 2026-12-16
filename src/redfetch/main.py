@@ -36,6 +36,7 @@ from redfetch import sync
 from redfetch import store
 from redfetch import shortcuts
 from redfetch import update_status
+from redfetch.download import sweep_stale_update_debris
 from redfetch.runtime_errors import exit_with_fatal_error
 from redfetch.sync_types import SyncOutcome
 
@@ -198,7 +199,7 @@ async def handle_download_watched_async(db_path: str, headers: dict) -> bool:
 
 
 async def update_command_async(db_name: str, db_path: str, force: bool) -> None:
-    await asyncio.to_thread(utils.sweep_stale_update_debris)
+    await asyncio.to_thread(sweep_stale_update_debris)
     headers = await auth.get_api_headers()
     if not (await api.get_sync_info(headers)).is_level_2:
         console.print(
@@ -343,7 +344,7 @@ def _headless_update(client: Env | None, force: bool) -> None:
 
 async def _headless_update_async(db_path: str) -> SyncOutcome | None:
     """Returns the SyncOutcome or needs_login."""
-    await asyncio.to_thread(utils.sweep_stale_update_debris)
+    await asyncio.to_thread(sweep_stale_update_debris)
     try:
         headers = await auth.get_api_headers()
     except RuntimeError:
@@ -408,7 +409,7 @@ async def _check_command_async(db_path: str) -> tuple[str, list[dict] | None]:
 def run_tui():
     """Initialize configuration and launch the Terminal User Interface."""
     _initialize_auth()
-    utils.sweep_stale_update_debris()
+    sweep_stale_update_debris()
     from redfetch.tui import run_textual_ui
     run_textual_ui()
 
