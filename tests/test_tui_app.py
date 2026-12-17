@@ -6,12 +6,15 @@ the tabs, markup in toasts. Each test pins something only the running app shows.
 """
 import asyncio
 import sys
+from textwrap import dedent
 from types import SimpleNamespace
 
 import pytest
+from textual.containers import ScrollableContainer
 from textual.screen import ModalScreen
 from textual.widgets import (
-    Button, Input, Label, Log, OptionList, ProgressBar, Select, Switch, TabbedContent,
+    Button, Checkbox, HelpPanel, Input, KeyPanel, Label, Log, Markdown, OptionList, ProgressBar,
+    Select, Static, Switch, TabbedContent, TabPane,
 )
 
 from redfetch import config
@@ -21,6 +24,7 @@ from redfetch import tui
 from redfetch import tui_modals
 from redfetch import tui_servers
 from redfetch.sync_types import SyncOutcome
+from redfetch.tui_settings import LAUNCH_HELP
 
 from conftest import _eq_folder, _install_settings
 from test_laa import _eq
@@ -72,10 +76,10 @@ def app(tmp_path, monkeypatch):
     return app
 
 
-def _drive(app, steps, **kwargs):
+def _drive(app, steps, size=SIZE, **kwargs):
     """Run the app headless and hand the test a pilot."""
     async def main():
-        async with app.run_test(size=SIZE, **kwargs) as pilot:
+        async with app.run_test(size=size, **kwargs) as pilot:
             await pilot.pause()
             await steps(pilot)
 
@@ -664,6 +668,151 @@ def test_moving_through_the_server_list_only_updates_the_row_buttons(app, monkey
         app.provision_running = True
         for widget in ("#server_list", "#server_add", "#server_select_eq_path", "#server_eq_path_input"):
             assert app.query_one(widget).disabled, widget
+
+    _drive(app, steps)
+
+
+# --- looks --------------------------------------------------------------------
+
+
+def test_the_header_names_the_client_and_server(app):
+    """Shortcuts and Account have no dropdowns to tell you."""
+    async def steps(pilot):
+        assert app.sub_title == "RoF2"
+        app.switch_active_server("takp")
+        assert app.sub_title == "RoF2 · PEQ [TAKP]"
+        app.current_env = "LIVE"
+        await pilot.pause()
+        assert app.sub_title == "Live"
+
+    _drive(app, steps)
+
+
+@pytest.mark.parametrize("size", [(80, 24), (80, 50)], ids=["short", "tall"])
+def test_the_update_count_fits_a_narrow_window(app, size):
+    """At 80 columns "(3)" used to be cut off, and the Server dropdown must stay on screen.
+    A tall window's button is bigger."""
+    async def steps(pilot):
+        app.username = "A_Really_Quite_Long_Username"
+        app.is_level_2 = False
+        button = app.query_one("#update_watched", Button)
+        grid = app.query_one("#fetch_grid")
+        for count in (3, 12):
+            app.update_count = count
+            await pilot.pause()
+            assert button.content_size.width >= button.render().cell_length + 2  # and its line-pad
+            assert button.region.right <= button.parent.region.right
+            assert app.query_one("#server_select_fetch").region.right <= grid.region.right
+
+    _drive(app, steps, size=size)
+
+
+async def _help_fits(pilot, app, owner):
+    """Wait for the panel to show owner's help, then tell whether any of it is cut off."""
+    expected = dedent(owner.HELP.rstrip())
+    await _until(pilot, lambda: any(
+        help.source == expected for help in app.query("#widget-help").results(Markdown)))
+    help = app.query_one("#widget-help", Markdown)
+    await help.update(expected)  # the panel itself doesn't wait for the text to mount
+    await pilot.pause()
+    await _until(pilot, lambda: help.children)  # a late tab change renders it again
+    return help.children[-1].virtual_region.bottom <= help.content_size.height
+
+
+@pytest.mark.parametrize("size", [(120, 30), (80, 24)])
+def test_the_help_panel_follows_the_tabs(app, size):
+    """The tab bar has the focus at launch, and it sits above the tabs' own help. Textual
+    cuts off help that needs more than half the window."""
+    async def steps(pilot):
+        app.action_show_help_panel()
+        for pane in app.query(TabPane):
+            app.query_one(TabbedContent).active = pane.id
+            assert await _help_fits(pilot, app, pane.query_one(ScrollableContainer)), pane.id
+            assert app.query_one(HelpPanel).has_class("-show-help")
+
+    _drive(app, steps, size=size)
+
+
+def test_the_help_panel_shows_the_focused_items_tooltip(app):
+    """Keyboard users can't hover. The tooltip can also change while its item keeps the focus."""
+    async def steps(pilot):
+        app.action_show_help_panel()
+        await pilot.pause()
+        box = app.query_one("#item_tooltip", Static)
+        help = app.query_one("#widget-help", Markdown)
+        assert not box.display  # the tab bar has none
+
+        button = app.query_one("#update_watched", Button)
+        button.focus()
+        await pilot.pause()
+        app.update_count = 3
+        await pilot.pause()
+        assert box.display and "3 resources ready" in box.content
+        assert box.content == button.tooltip
+
+        app.query_one(TabbedContent).active = "settings"
+        tab_help = dedent(app.query_one(tui.SettingsTab).HELP.rstrip())
+        app.query_one("#auto_update", Switch).focus()
+        await _until(pilot, lambda: help.source == tab_help)
+        assert box.content == app.query_one("#auto_update").tooltip
+
+        app.query_one("#launch_custom", Checkbox).focus()  # its row has the tooltip and the help
+        await _until(pilot, lambda: help.source == LAUNCH_HELP.rstrip())
+        assert box.content == app.query_one("#post_update_launch").tooltip
+
+    _drive(app, steps)
+
+
+@pytest.mark.parametrize("size", [(120, 30), (80, 24)])
+def test_every_items_own_help_fits(app, size):
+    """Next to its tooltip, and with some room left for the keys."""
+    async def steps(pilot):
+        app.update_count = 12
+        app.action_show_help_panel()
+        tabs = app.query_one(TabbedContent)
+        for tab in (app.query_one(tui.FetchTab), app.query_one(tui.SettingsTab)):
+            tabs.active = tab.parent.id
+            await _until(pilot, lambda: tabs.HELP == tab.HELP)
+            for item in tab.query("Button, Input, Select, Switch, RadioSet, Checkbox"):
+                owner = next(node for node in item.ancestors_with_self if node.HELP)
+                if owner is tab or not item.focusable:
+                    continue
+                item.focus()
+                assert await _help_fits(pilot, app, owner), item.id
+                assert app.query_one(KeyPanel).size.height >= 3, item.id
+
+    _drive(app, steps, size=size)
+
+
+@pytest.mark.parametrize("theme", ["textual-dark", "solarized-light", "dracula"])
+def test_the_glow_never_flips_the_buttons_text(app, theme):
+    """Textual picks black or white text by the background, so lightening a blue button
+    partway turned its white text black."""
+    async def steps(pilot):
+        app.animation_level = "full"
+        app.theme = theme
+        app.update_count = 3
+        await pilot.pause()
+        button = app.query_one("#update_watched", Button)
+        tab = app.query_one(tui.FetchTab)
+        texts, backgrounds = set(), set()
+        for _ in range(50):
+            tab._pulse_update_button()
+            _, _, background, text = button.colors
+            texts.add(text.brightness > 0.5)
+            backgrounds.add(background)
+        assert len(backgrounds) > 10
+        assert len(texts) == 1
+
+        # It's only for updates that are waiting, in a window you're looking at.
+        for attr, value in (("app_focus", False), ("is_updating", True), ("update_count", 0)):
+            before = getattr(app, attr)
+            tab._pulse_update_button()
+            assert button.styles.background_tint.a
+            setattr(app, attr, value)
+            tab._pulse_update_button()
+            assert not button.styles.background_tint.a, attr
+            setattr(app, attr, before)
 
     _drive(app, steps)
 

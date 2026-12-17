@@ -14,6 +14,7 @@ from dynaconf import ValidationError
 from textual import work
 from textual.app import App, ComposeResult, SystemCommand
 from textual.binding import Binding
+from textual.containers import ScrollableContainer
 from textual.widgets import Footer, Button, Header, Input, Label, Select, TabbedContent, TabPane, Log, ProgressBar, RadioSet
 from textual.reactive import reactive
 from textual.worker import WorkerState, WorkerFailed, get_current_worker
@@ -45,7 +46,7 @@ from redfetch.tui_servers import BUSY_MESSAGE, ProvisionProgress, ServersTab
 from redfetch.tui_settings import SettingsTab, get_staff_pick_ids_for_env
 from redfetch.tui_shortcuts import ShortcutsTab
 from redfetch.tui_widgets import (
-    BARE_SETUP_ID, pick_clean_source, set_tristate, tristate_label,
+    BARE_SETUP_ID, ItemHelpPanel, pick_clean_source, set_tristate, tristate_label,
 )
 
 # dev mode, from root dir: "hatch shell dev", then "textual run --dev .\src\redfetch\main.py"
@@ -98,6 +99,7 @@ class Redfetch(App):
 
     TITLE = "  redfetch"
     CSS_PATH = "tui.tcss"
+    VERTICAL_BREAKPOINTS = [(0, "-short"), (36, "-tall")]
 
     BINDINGS = [
         ("ctrl+q", "quit", "Quit"),
@@ -276,9 +278,20 @@ class Redfetch(App):
             except Exception as e:
                 self.notify(f"Failed to save theme preference: {e}", severity="error", markup=False)
 
+    def on_tabbed_content_tab_activated(self, event: TabbedContent.TabActivated) -> None:
+        """Show the new tab's help, even while the tab bar has the focus."""
+        event.tabbed_content.HELP = event.pane.query_one(ScrollableContainer).HELP
+        for panel in self.query(ItemHelpPanel):
+            panel.refresh_help()
+
     #
     # Action handlers
     #
+
+    def action_show_help_panel(self) -> None:
+        """Show our help panel instead of Textual's."""
+        if not self.screen.query(ItemHelpPanel):
+            self.screen.mount(ItemHelpPanel())
 
     def action_link(self, href: str) -> None:
         """Open a URL in the default browser."""
@@ -521,8 +534,10 @@ class Redfetch(App):
         # These were about the last client or server.
         self.update_count = None
         self.watched_flash = None
+        active = servers.get_active_server(env) if servers.is_multi_server(env) else None
+        self.sub_title = config.ENVS[env] + (f" · {servers.server_label(active, env)}" if active else "")
         # Last, so the tabs it refreshes see the rest.
-        self.active_server = servers.get_active_server(env) if servers.is_multi_server(env) else None
+        self.active_server = active
 
     def switch_active_server(self, slug: str) -> None:
         if slug == servers.get_active_server(self.current_env):

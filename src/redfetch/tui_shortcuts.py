@@ -13,6 +13,12 @@ from redfetch import shortcuts
 class ShortcutsTab(ScrollableContainer):
     """Content for the Shortcuts tab."""
 
+    HELP = """
+    If a button is dimmed, redfetch can't find it yet.
+
+    These work from the command line too, e.g. `redfetch run vvmq`
+    """
+
     def compose(self) -> ComposeResult:
         with ItemGrid(id="executables_grid") as grid:
             grid.border_title = "Executables ⚡"

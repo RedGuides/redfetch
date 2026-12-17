@@ -9,6 +9,12 @@ from textual.widgets import Button, Label
 class AccountTab(ScrollableContainer):
     """Content for the Account tab."""
 
+    HELP = """
+    Your pages on RedGuides.
+
+    Some resources need level 2. If you just upgraded, click *Ding*.
+    """
+
     def compose(self) -> ComposeResult:
         with Center():
             yield Label("Loading...", id="account_label")

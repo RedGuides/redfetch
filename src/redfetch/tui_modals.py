@@ -12,7 +12,7 @@ from textual_fspicker.parts import DirectoryNavigation
 from textual import on
 from textual.app import ComposeResult
 from textual.containers import Center, Grid
-from textual.screen import ModalScreen
+from textual.screen import ModalScreen, ScreenResultType
 from textual.widgets import Button, Input, Label
 
 # local
@@ -44,7 +44,11 @@ class _TuiPostUpdate:
         return await self.app.push_screen_wait(CloseEQScreen())
 
 
-class CloseEQScreen(ModalScreen[bool]):
+class DialogScreen(ModalScreen[ScreenResultType]):
+    """A modal with the look tui.tcss gives all our dialogs."""
+
+
+class CloseEQScreen(DialogScreen[bool]):
     """Wait for the user to close EverQuest; dismisses True once it's gone, False on Cancel."""
 
     def compose(self) -> ComposeResult:
@@ -72,7 +76,7 @@ class CloseEQScreen(ModalScreen[bool]):
             self.dismiss(False)
 
 
-class RunVVMQScreen(ModalScreen[post_update.ColdStartChoice]):
+class RunVVMQScreen(DialogScreen[post_update.ColdStartChoice]):
     """A modal screen to ask if the user wants to run (or restart) Very Vanilla MQ."""
 
     def __init__(self, decision=None):
@@ -95,7 +99,7 @@ class RunVVMQScreen(ModalScreen[post_update.ColdStartChoice]):
         yield Grid(*widgets, id="dialog", classes="two_row" if restart else "")
 
 
-class SourceTypeScreen(ModalScreen[str | None]):
+class SourceTypeScreen(DialogScreen[str | None]):
     """Ask which picker to open: "file" or "folder"."""
 
     BINDINGS = [("escape", "dismiss", "Cancel")]
@@ -132,7 +136,7 @@ class FolderPicker(SelectDirectory):
             self.notify(self.ERROR_A_DIRECTORY_MUST_EXIST, severity="error")
 
 
-class UninstallScreen(ModalScreen[bool]):
+class UninstallScreen(DialogScreen[bool]):
     """A modal screen to confirm uninstallation."""
 
     def compose(self) -> ComposeResult:

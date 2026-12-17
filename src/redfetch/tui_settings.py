@@ -21,8 +21,8 @@ from redfetch import servers
 from redfetch import shortcuts
 from redfetch import utils
 from redfetch.tui_widgets import (
-    ServerSelect, TRISTATE_VALUES, make_client_select, make_tristate,
-    server_select_state, set_tristate, sync_client_select, sync_server_select,
+    RESOURCE_LINK, ServerSelect, TRISTATE_VALUES, make_client_select, make_tristate,
+    server_select_state, set_tristate, sync_client_select, sync_server_select, with_help,
 )
 
 
@@ -33,6 +33,39 @@ SWITCH_SETTINGS = {
     "auto_update": ("AUTO_UPDATE", "Background updates"),
 }
 
+# Help for the items a tooltip can't cover, worded like the README.
+VVMQ_HELP = """
+Assign your MQ folder here, regardless of where you obtain it.
+"""
+CLEAN_SOURCE_HELP = """
+redfetch can create a server's EverQuest folder from this, then set it up.
+
+On the *Servers* tab, click *Add*.
+"""
+OVERWRITE_HELP = f"""
+If there are specific files you don't want overwritten, you can protect them.
+
+{RESOURCE_LINK} explains it, under *Overwrite protection*.
+"""
+STAFF_PICKS_HELP = """
+Off stops all updates to these, even if you watch them.
+
+If you opt out of just one, this shows as off, but the rest still update.
+"""
+AUTO_RUN_HELP = """
+*Always* and *Never* on the popup change this too.
+
+If MQ is already running when Very Vanilla updates, redfetch always asks before restarting it.
+"""
+LAUNCH_HELP = f"""
+These start whenever redfetch starts MacroQuest.
+
+*Custom* runs the `command` you set in `settings.local.toml`. {RESOURCE_LINK} has examples.
+"""
+RESET_HELP = """
+Your next update will re-download everything for this client.
+"""
+
 
 def make_launch_toggles(selected: set[str]) -> Horizontal:
     """Build a horizontal row of post-update launch checkboxes."""
@@ -42,7 +75,7 @@ def make_launch_toggles(selected: set[str]) -> Horizontal:
             for value, label in shortcuts.POST_UPDATE_LABELS.items()
         ),
         id="post_update_launch",
-    )
+    ).with_tooltip("Launch extra programs after an update completes.")
 
 
 def get_staff_pick_ids_for_env(env: str) -> list[str]:
@@ -64,6 +97,12 @@ def staff_picks_enabled(env: str) -> bool:
 
 class SettingsTab(ScrollableContainer):
     """Content for the Settings tab."""
+
+    HELP = f"""
+    Saved per client. After typing a path, press Enter.
+
+    For more, open `settings.local.toml` from *Shortcuts*. {RESOURCE_LINK} explains it.
+    """
 
     server_scoped = False  # whether the layout on screen has a box for the active server
     _rebuilding = False
@@ -115,10 +154,12 @@ class SettingsTab(ScrollableContainer):
                 server_grid.border_title = Content(
                     servers.server_label(self.app.active_server, current_env)
                 )
+                server_grid.border_subtitle = "enter to save"
                 yield from self._eq_folder_cells(input_verb)
                 yield from self._maps_cells()
         with ItemGrid(id="inputs_grid", classes="bordertitles") as locations:
             locations.border_title = "Locations"
+            locations.border_subtitle = "enter to save"
             if not server_scoped:
                 yield from self._eq_folder_cells(input_verb)
             yield Button(
@@ -127,7 +168,7 @@ class SettingsTab(ScrollableContainer):
                 variant="default",
                 action="app.select_directory('dl_path_input')",
                 tooltip=(
-                    "The base download folder, which by default will contain different "
+                    "The base download folder, which by default will contain "
                     "versions of VV MQ, MySEQ, and other software."
                 ),
             )
@@ -135,40 +176,40 @@ class SettingsTab(ScrollableContainer):
                 placeholder=f"{input_verb} a basic download directory",
                 id="dl_path_input",
                 tooltip=(
-                    "The base download folder, which by default will contain different "
+                    "The base download folder, which by default will contain "
                     "versions of VV MQ, MySEQ, and other software."
                 ),
             )
-            yield Button(
+            yield with_help(VVMQ_HELP, Button(
                 "Very Vanilla MQ Folder",
                 id="select_vvmq_path",
                 variant="default",
                 action="app.select_directory('vvmq_path_input')",
                 tooltip="Your MacroQuest folder.",
-            )
-            yield Input(
+            ))
+            yield with_help(VVMQ_HELP, Input(
                 placeholder=f"{input_verb} your Very Vanilla MQ directory",
                 id="vvmq_path_input",
                 tooltip=(
-                    "The default should be fine, but if you already have a VVMQ "
+                    "The default should be fine, but if you already have a MQ "
                     "install you can select that here."
                 ),
-            )
+            ))
             clean_source_tooltip = (
                 "Your untouched copy of EverQuest RoF2. Can be a zip, an ISO, a folder, or DVD drive. "
             )
-            yield Button(
+            yield with_help(CLEAN_SOURCE_HELP, Button(
                 "RoF2 Source",
                 id="select_clean_source",
                 variant="default",
                 action="app.select_clean_source('clean_source_input')",
                 tooltip=clean_source_tooltip,
-            )
-            yield Input(
+            ))
+            yield with_help(CLEAN_SOURCE_HELP, Input(
                 placeholder=f"{input_verb} a clean RoF2 archive or folder",
                 id="clean_source_input",
                 tooltip=clean_source_tooltip,
-            )
+            ))
         with ItemGrid(id="special_resources_grid", classes="bordertitles") as specials:
             specials.border_title = "Special Resources"
             if not server_scoped:
@@ -186,25 +227,25 @@ class SettingsTab(ScrollableContainer):
                 ),
             )
             yield Label("Nav Meshes:", classes="left_middle")
-            yield Switch(
+            yield with_help(OVERWRITE_HELP, Switch(
                 id="navmesh",
                 value=navmesh.is_navmesh_enabled(),
                 tooltip=(
                     "Download pre-made navigation meshes for the Nav plugin (h/t mqmesh.com). "
                 ),
-            )
+            ))
             yield Label("EQ UIs:", classes="left_middle")
-            yield Switch(
+            yield with_help(OVERWRITE_HELP, Switch(
                 id="ui_downloads",
                 value=config.settings.from_env(current_env).get("UI_DOWNLOADS"),
                 tooltip="Install the UI skins you watch into your EverQuest folder's uifiles.",
-            )
+            ))
             yield Label("Staff Picks:", classes="left_middle")
-            yield Switch(
+            yield with_help(STAFF_PICKS_HELP, Switch(
                 id="staff_picks",
                 value=staff_picks_enabled(current_env),
                 tooltip="A collection of scripts for this client that RedGuides staff recommends.",
-            )
+            ))
         with ItemGrid(id="settings_grid", classes="bordertitles") as settings_grid:
             settings_grid.border_title = "Settings"
             yield Label("Background updates:", classes="left_middle")
@@ -216,12 +257,14 @@ class SettingsTab(ScrollableContainer):
                 ),
             )
             yield Label("Start MQ post-update:", classes="left_middle")
-            yield make_tristate(
+            yield with_help(AUTO_RUN_HELP, make_tristate(
                 "auto_run_vvmq",
                 config.settings.from_env(current_env).get("AUTO_RUN_VVMQ"),
-            )
+            ).with_tooltip("Start MacroQuest after updates."))
             yield Label("Also start post-update:", classes="left_middle")
-            yield make_launch_toggles(set(shortcuts.get_post_update_targets(current_env)))
+            yield with_help(
+                LAUNCH_HELP, make_launch_toggles(set(shortcuts.get_post_update_targets(current_env)))
+            )
             if sys.platform == "win32":
                 yield Label("Desktop shortcut:", classes="left_middle")
                 yield Switch(
@@ -229,9 +272,9 @@ class SettingsTab(ScrollableContainer):
                     value=desktop_shortcut.get_shortcut_path().exists(),
                     tooltip="Create or remove a Desktop shortcut to run redfetch.",
                 )
-        with ItemGrid(id="maintenance_grid", classes="bordertitles") as maintenance:
+        with HorizontalGroup(id="maintenance_row", classes="bordertitles") as maintenance:
             maintenance.border_title = "Maintenance"
-            yield Button(
+            yield with_help(RESET_HELP, Button(
                 "Clear Download Cache",
                 id="reset_downloads",
                 variant="default",
@@ -240,7 +283,7 @@ class SettingsTab(ScrollableContainer):
                     "This clears a record of what has been downloaded. "
                     "(it doesn't delete any actual downloads.)"
                 ),
-            )
+            ))
             yield Button(
                 "Uninstall",
                 id="uninstall",

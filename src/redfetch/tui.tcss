@@ -43,6 +43,32 @@ Label {
     color: $text-primary;
 }
 
+/* Looks like the panel's own help box below it */
+HelpPanel #item_tooltip {
+    height: auto;
+    margin-top: 1;
+    padding: 1 2;
+    background: $panel;
+}
+
+/* Short windows give up padding for content; tall ones get a bigger button */
+Screen.-short {
+    TabbedContent, TabPane {
+        padding: 0 1;
+    }
+    HelpPanel #item_tooltip {
+        padding: 0 2;
+    }
+}
+Screen.-tall {
+    #update_watched {
+        padding: 2 3;
+    }
+    #fetch_grid > VerticalGroup {
+        min-width: 34;
+    }
+}
+
 .left_middle {
     content-align: left middle;
 }
@@ -55,20 +81,28 @@ Label {
     /* Match row spacing inside the fetch grid */
     grid-gutter: 1;
     min-height: 20;
+    min-width: 62;
     height: auto;
 }
 
 #fetch_grid {
     grid-size: 3;
+    grid-columns: 1fr auto 1fr;
     grid-rows: auto;
     grid-gutter: 1 0;
-    min-width: 55;
     height: auto;
+}
+
+/* Holds still when the button's label changes */
+#fetch_grid > VerticalGroup {
+    min-width: 30;
+    max-width: 40;
 }
 
 #client_select, #server_select, #client_select_fetch, #server_select_fetch {
     width: 25;
     min-width: 15;
+    max-width: 100%;
 }
 
 #update_watched {
@@ -133,7 +167,7 @@ Label {
     color: $text-muted;
     height: 1fr;
     min-height: 8;
-    overflow-y: auto;
+    overflow: auto;
 }
 
 /* Settings Grid */
@@ -155,9 +189,11 @@ ServerSelect > SelectOverlay {
 #settings_grid, #special_resources_grid {
     grid-gutter: 1 2;
 }
-#maintenance_grid {
-    grid-size: 4;
+#maintenance_row {
     min-width: 50;
+}
+#maintenance_row Button {
+    margin-right: 2;
 }
 /* Client and server dropdowns sit side by side */
 #dropdowns_grid {
@@ -181,6 +217,7 @@ ServerSelect > SelectOverlay {
     border: round $secondary-background;
     border-title-color: $text-secondary;
     border-title-style: bold;
+    border-subtitle-color: $text-muted;
 }
 
 /* Shortcuts Grid */
@@ -263,6 +300,8 @@ ServerSelect > SelectOverlay {
 #server_list {
     height: auto;
     max-height: 20;
+    text-wrap: nowrap;
+    text-overflow: ellipsis;
     padding: 0 1;
     margin-bottom: 1;
     border: none;
@@ -301,8 +340,7 @@ ServerSelect > SelectOverlay {
 
 /* Every dialog of ours; the folder and file pickers keep their own look */
 
-AddServerScreen, RenameServerScreen, ConfirmDeleteServerScreen,
-RunVVMQScreen, CloseEQScreen, SourceTypeScreen, UninstallScreen {
+DialogScreen {
     align: center top;
     background: $background-darken-2 70%;
 }

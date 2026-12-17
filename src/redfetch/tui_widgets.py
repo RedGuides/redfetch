@@ -8,8 +8,11 @@ from rich.text import Text
 from textual_fspicker import FileOpen, Filters
 
 # textual framework
+from textual.app import ComposeResult
+from textual.color import Gradient
 from textual.containers import ScrollableContainer
-from textual.widgets import Input, RadioButton, RadioSet, Select
+from textual.widget import Widget
+from textual.widgets import HelpPanel, Input, RadioButton, RadioSet, Select, Static
 
 # local
 from redfetch import config
@@ -20,6 +23,43 @@ from redfetch.tui_modals import FolderPicker, SourceTypeScreen
 
 
 TRISTATE_VALUES = tuple(config.TRISTATE_LABELS)
+
+# Red at the tip, fading back to gold
+PROGRESS_GRADIENT = Gradient.from_colors("#ff4d4d", "#ff8a3d", "#ffd166")
+
+RESOURCE_LINK = "[The redfetch resource](https://www.redguides.com/community/resources/redfetch.3177/)"
+
+
+def with_help[W: Widget](help_text: str, widget: W) -> W:
+    """Give one widget its own text in the help panel, instead of its tab's."""
+    widget.HELP = help_text
+    return widget
+
+
+class ItemHelpPanel(HelpPanel):
+    """Textual's help panel, with the focused item's tooltip on top."""
+
+    def compose(self) -> ComposeResult:
+        yield Static(id="item_tooltip")
+        yield from super().compose()
+
+    def on_mount(self) -> None:
+        # These change tooltips while their item keeps the focus.
+        for attr in ("update_count", "current_env", "active_server"):
+            self.watch(self.app, attr, self.refresh_help, init=False)
+
+    def refresh_help(self) -> None:
+        self.update_help(self.screen.focused)
+
+    def update_help(self, focused_widget: Widget | None) -> None:
+        super().update_help(focused_widget)
+        if not self.app.app_focus or not self.screen.is_active:
+            return
+        nodes = focused_widget.ancestors_with_self if focused_widget else []
+        tooltip = next((node.tooltip for node in nodes if isinstance(node, Widget) and node.tooltip), None)
+        for box in self.query("#item_tooltip").results(Static):
+            box.display = tooltip is not None
+            box.update(tooltip or "")
 
 
 def clean_source_filters() -> Filters:
@@ -83,6 +123,11 @@ class ServerSelect(Select[str]):
     """The server dropdown: the bare setup plus the client's configured servers."""
 
     BORDER_TITLE = "Server"
+    HELP = """
+    Each server has its own EverQuest folder and maps choice.
+
+    To add one to this list, use the *Servers* tab.
+    """
 
     def __init__(self, options: list[tuple[str | Text, str]], value: str, widget_id: str) -> None:
         super().__init__(

@@ -1,5 +1,6 @@
 """The Fetch tab: the update button, the single-resource input, and the log."""
 # standard
+from math import cos, pi
 from typing import NamedTuple
 
 # third-party
@@ -17,9 +18,14 @@ from textual.widgets import Button, Input, Label, Log, ProgressBar, Select
 
 # local
 from redfetch.tui_widgets import (
-    ServerSelect, make_client_select, server_select_state, sync_client_select,
-    sync_server_select,
+    PROGRESS_GRADIENT, ServerSelect, make_client_select, server_select_state, sync_client_select,
+    sync_server_select, with_help,
 )
+
+
+EASY_UPDATE_HELP = """
+To add more MacroQuest scripts, "watch" them [on RedGuides](https://www.redguides.com/community/resources).
+"""
 
 
 class WatchedButtonState(NamedTuple):
@@ -31,6 +37,12 @@ class WatchedButtonState(NamedTuple):
 
 class FetchTab(ScrollableContainer):
     """Content for the Fetch tab."""
+
+    HELP = """
+    Updates *Very Vanilla MQ*, anything you [watch on RedGuides](https://www.redguides.com/community/watched/resources), your licensed resources, and staff picks.
+
+    For a single resource, enter its URL or ID.
+    """
 
     # Limit n/N to the Fetch tab.
     BINDINGS = [
@@ -49,7 +61,7 @@ class FetchTab(ScrollableContainer):
                     with Center(id="center_welcome"):
                         yield Label("Who's this?", id="welcome_label")
                     with Center(id="center_watched"):
-                        yield Button("", id="update_watched")  # _recompute fills it in
+                        yield with_help(EASY_UPDATE_HELP, Button("", id="update_watched"))  # _recompute fills it in
                 # Right-hand grid cell even when the server dropdown is hidden
                 with Right():
                     server_rows, server_value = server_select_state(self.app)
@@ -66,7 +78,9 @@ class FetchTab(ScrollableContainer):
                     id="resource_id_input",
                     tooltip="Update a single resource by its ID or URL.",
                 )
-                yield ProgressBar(total=None, show_eta=True, id="update_progress")
+                yield ProgressBar(
+                    total=None, show_eta=True, id="update_progress", gradient=PROGRESS_GRADIENT,
+                )
             with Grid(id="fetch_log_container"):
                 # Toolbar row with log actions
                 with Grid(id="log_toolbar"):
@@ -146,8 +160,26 @@ class FetchTab(ScrollableContainer):
             self.watch(self.app, attr, self._recompute, init=False)
         for attr in ("username", "is_level_2"):
             self.watch(self.app, attr, self._refresh_welcome, init=False)
+        self.set_interval(1 / 10, self._pulse_update_button)
         self._recompute()
         self._refresh_welcome()
+
+    _glow_step = 0
+
+    def _pulse_update_button(self) -> None:
+        """Glow slowly while updates wait. A CSS transition would redraw far more often."""
+        app = self.app
+        button = self.query_one("#update_watched", Button)
+        waiting = app.update_count and not app.is_updating and not button.disabled
+        if not waiting or not app.app_focus or app.animation_level == "none":
+            self._glow_step = 0
+            button.styles.background_tint = None
+            return
+        self._glow_step += 1
+        glow = (1 - cos(2 * pi * self._glow_step / 50)) / 8  # up to 25%, every 5 seconds
+        # Toward the text's color, the text would flip between black and white.
+        away = button.styles.background.get_contrast_text().inverse
+        button.styles.background_tint = away.with_alpha(glow)
 
     def _refresh_welcome(self) -> None:
         app = self.app

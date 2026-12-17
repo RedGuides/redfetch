@@ -12,7 +12,6 @@ from textual.app import ComposeResult
 from textual.containers import HorizontalGroup, ScrollableContainer, VerticalGroup, VerticalScroll
 from textual.content import Content
 from textual.message import Message
-from textual.screen import ModalScreen
 from textual.widgets import (
     Button, Input, Label, OptionList, ProgressBar, RadioButton, RadioSet, Select,
 )
@@ -27,8 +26,8 @@ from redfetch import provision
 from redfetch import servers
 from redfetch import shortcuts
 from redfetch import utils
-from redfetch.tui_modals import FolderPicker
-from redfetch.tui_widgets import BARE_SETUP_ID, pick_clean_source
+from redfetch.tui_modals import DialogScreen, FolderPicker
+from redfetch.tui_widgets import BARE_SETUP_ID, PROGRESS_GRADIENT, pick_clean_source
 
 
 # Server rows. The names and paths go in as variables, so their [brackets] stay text.
@@ -53,6 +52,12 @@ class ProvisionProgress(Message):
 class ServersTab(ScrollableContainer):
     """Manage a multi-server env's servers."""
 
+    HELP = """
+    Each server has its own EverQuest folder and maps choice.
+
+    Press Enter to switch. If it says *available*, you'll set it up first.
+    """
+
     def compose(self) -> ComposeResult:
         input_verb = "Enter" if detect_legacy_windows() else "Paste"
         with VerticalGroup(id="servers_layout"):
@@ -70,6 +75,7 @@ class ServersTab(ScrollableContainer):
                 )
             with VerticalGroup(id="server_browser", classes="bordertitles") as browser:
                 browser.border_title = "Emu servers"
+                browser.border_subtitle = "enter to switch"
                 yield OptionList(id="server_list")
                 # Compact toolbar for the highlighted row
                 with HorizontalGroup(id="server_actions"):
@@ -92,7 +98,8 @@ class ServersTab(ScrollableContainer):
                         tooltip="Remove a custom server from settings or reset a known one back to available. "
                                 "The EverQuest folder is not deleted.",
                     )
-            with VerticalGroup(id="active_server_panel", classes="bordertitles"):
+            with VerticalGroup(id="active_server_panel", classes="bordertitles") as panel:
+                panel.border_subtitle = "enter to save"
                 # _refresh_buttons sets their tooltips.
                 with HorizontalGroup(id="server_tools_row"):
                     yield Button("⇣ Get patcher", id="server_patcher", compact=True)
@@ -104,7 +111,10 @@ class ServersTab(ScrollableContainer):
                 with HorizontalGroup(id="server_provision_row"):
                     # markup=False: the labels quote server names and paths.
                     yield Label("", id="provision_status", markup=False)
-                    yield ProgressBar(total=1.0, show_eta=False, id="provision_progress")
+                    yield ProgressBar(
+                        total=1.0, show_eta=False, id="provision_progress",
+                        gradient=PROGRESS_GRADIENT,
+                    )
                     yield Button("Cancel", id="provision_cancel", variant="error", compact=True)
                 # The same setting as the Settings tab's copy: the active server's folder.
                 with HorizontalGroup(id="server_eq_path_row"):
@@ -460,7 +470,7 @@ class ServersTab(ScrollableContainer):
         )
 
 
-class AddServerScreen(ModalScreen[dict | None]):
+class AddServerScreen(DialogScreen[dict | None]):
     """Collect a server: an existing EverQuest folder, or a new one from a clean RoF2 copy."""
 
     CUSTOM = "__custom__"
@@ -668,7 +678,7 @@ class AddServerScreen(ModalScreen[dict | None]):
         )
 
 
-class RenameServerScreen(ModalScreen[str | None]):
+class RenameServerScreen(DialogScreen[str | None]):
     """Rename a custom server."""
 
     BINDINGS = [("escape", "dismiss", "Cancel")]
@@ -699,7 +709,7 @@ class RenameServerScreen(ModalScreen[str | None]):
         self.dismiss(new_slug)
 
 
-class ConfirmDeleteServerScreen(ModalScreen[bool | None]):
+class ConfirmDeleteServerScreen(DialogScreen[bool | None]):
     """Confirm a server reset or deletion."""
 
     BINDINGS = [("escape", "dismiss", "Cancel")]
