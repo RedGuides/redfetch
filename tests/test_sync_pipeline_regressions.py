@@ -9,6 +9,9 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
 
+import pytest
+
+from conftest import _install_macroquest
 from redfetch import navmesh, store
 from redfetch import sync as sync_mod
 from redfetch import sync_planner as planner
@@ -26,6 +29,8 @@ from redfetch.sync_types import (
     RemoteSnapshot,
     SyncOutcome,
 )
+
+pytestmark = pytest.mark.usefixtures("live_settings")
 
 
 def _downloadable_state(resource_id: str, *, category_id: int = 8) -> RemoteResourceState:
@@ -393,7 +398,7 @@ def test_reset_download_date_for_resource_does_not_reset_unrelated_dependency_oc
     ]
 
 
-def test_staff_pick_without_default_path_gets_category_subfolder():
+def test_staff_pick_without_default_path_gets_category_subfolder(monkeypatch):
     """Staff picks (opt_in=True, no default_path) should be placed in the
     category subfolder under VanillaMQ (e.g. VanillaMQ_LIVE/lua), not dumped
     at the VanillaMQ root.
@@ -402,6 +407,7 @@ def test_staff_pick_without_default_path_gets_category_subfolder():
     category_id=None for these resources, baking in a path that lacked the
     category subfolder.  The planner then short-circuited because
     resolved_path was already set."""
+    monkeypatch.setattr(planner.utils, "macroquest_installed", lambda settings_env=None: True)
     download_folder = "C:/test/Downloads"
     special_resources = {
         "1974": {"default_path": "VanillaMQ_LIVE", "custom_path": "", "opt_in": True},
@@ -658,6 +664,7 @@ def test_server_switch_round_trip_skips_shared_maps_redownload(tmp_path):
 
     first_on_a = _run_sync_round(db_path, desired("C:/eq_a/maps"), remote, "servera")
     assert first_on_a.actions["/153/"].reason == "not_installed"
+    _install_macroquest(tmp_path, "EMU")  # the round above only recorded its downloads
 
     on_b = _run_sync_round(db_path, desired("C:/eq_b/maps"), remote, "serverb")
     assert on_b.actions["/153/"].reason == "not_installed"  # B's first sync ever

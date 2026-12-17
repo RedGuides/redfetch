@@ -27,9 +27,9 @@ def resolve_special_destination(special_resource: dict | None, download_folder: 
     return None
 
 
-def _resolve_current_special_path(resource_id: str) -> str | None:
-    """Resolve the path for a special resource in the current environment."""
-    settings = config.active_settings()
+def _resolve_current_special_path(resource_id: str, settings_env: str | None = None) -> str | None:
+    """Resolve the path for a special resource, in the current environment by default."""
+    settings = config.settings.from_env(settings_env) if settings_env else config.active_settings()
     return resolve_special_destination(
         settings.SPECIAL_RESOURCES.get(resource_id), settings.DOWNLOAD_FOLDER
     )
@@ -66,11 +66,16 @@ def get_current_vvmq_id(settings_env: str | None = None) -> str | None:
     return None
 
 
-def get_vvmq_path() -> str | None:
-    vvmq_id = get_current_vvmq_id()
+def get_vvmq_path(settings_env: str | None = None) -> str | None:
+    vvmq_id = get_current_vvmq_id(settings_env)
     if not vvmq_id:
         return None
-    return _resolve_current_special_path(vvmq_id)
+    return _resolve_current_special_path(vvmq_id, settings_env)
+
+
+def macroquest_installed(settings_env: str | None = None) -> bool:
+    """True when the client's MQ folder holds MacroQuest.exe, whoever built it."""
+    return validate_file_in_path(get_vvmq_path(settings_env), "MacroQuest.exe")
 
 
 def is_auto_update_enabled() -> bool:

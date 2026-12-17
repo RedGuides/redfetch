@@ -1,13 +1,15 @@
 """Planner-level tests for execution eligibility and blocking."""
 
 import asyncio
-from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 
+from conftest import _eq_folder, _install_macroquest, _install_settings
 from redfetch import sync
+from redfetch.sync_discovery import discover_desired_set
 from redfetch.sync_planner import build_execution_plan
+from redfetch.sync_remote import fetch_remote_snapshot
 from redfetch.sync_types import (
     DesiredInstallTarget,
     DesiredSet,
@@ -20,6 +22,8 @@ from redfetch.sync_types import (
     RemoteSnapshot,
     SyncInfo,
 )
+
+pytestmark = pytest.mark.usefixtures("live_settings")
 
 _EMPTY_MANIFEST = {"resources": {}}
 
@@ -154,9 +158,6 @@ def test_plan_blocks_special_resource_when_user_lacks_access():
 def test_sync_aborts_before_execution_when_discovery_fails(tmp_path):
     db_path = str(tmp_path / "queue_rules.db")
     with patch(
-        "redfetch.sync.config.settings",
-        SimpleNamespace(ENV="LIVE"),
-    ), patch(
         "redfetch.sync.store.load_local_snapshot",
         new=AsyncMock(return_value=LocalSnapshot()),
     ), patch(
@@ -263,9 +264,6 @@ def test_targeted_sync_returns_false_when_dependency_in_requested_closure_is_blo
     )
 
     with patch(
-        "redfetch.sync.config.settings",
-        SimpleNamespace(ENV="LIVE"),
-    ), patch(
         "redfetch.sync.store.load_local_snapshot",
         new=AsyncMock(return_value=LocalSnapshot()),
     ), patch(
@@ -333,9 +331,6 @@ def test_targeted_sync_returns_true_when_requested_closure_only_untracks_stale_d
     )
 
     with patch(
-        "redfetch.sync.config.settings",
-        SimpleNamespace(ENV="LIVE"),
-    ), patch(
         "redfetch.sync.store.load_local_snapshot",
         new=AsyncMock(return_value=local_snapshot),
     ), patch(
@@ -360,3 +355,152 @@ def test_targeted_sync_returns_true_when_requested_closure_only_untracks_stale_d
         ok = asyncio.run(sync.sync(db_path, headers={}, resource_ids=["151"]))
 
     assert ok.success is True
+
+
+# --- without MacroQuest --------------------------------------------------------
+
+# LUA sorts before VVMQ, so these tests notice if VVMQ stops being planned first.
+VVMQ, LUA, MEMBER_LUA, MAPS = "1974", "1000", "5001", "153"
+OPTED_OUT = f"[LIVE.SPECIAL_RESOURCES.{VVMQ}]\nopt_in = false\n"
+
+
+def _entry(title, category_id, access_tier=None):
+    return {
+        "title": title, "version_id": 7, "parent_category_id": category_id, "access_tier": access_tier,
+        "current_files": [{"filename": "file.zip", "download_url": "https://example.com/file.zip"}],
+    }
+
+
+MANIFEST = {"resources": {
+    VVMQ: _entry("Very Vanilla MQ", 11, "level2"),
+    LUA: _entry("Public Lua", 25),
+    MEMBER_LUA: _entry("Level 2 Lua", 25, "level2"),
+    MAPS: _entry("Brewall's Maps", 8),
+}}
+
+
+def _plan(*, level=1, resource_ids=None, local=None):
+    """Plans a run for someone who watches both luas."""
+    info = SyncInfo(is_level_2=level == 2, watched={LUA, MEMBER_LUA})
+    desired = discover_desired_set(
+        resource_ids=resource_ids, sync_info=info, manifest=MANIFEST, settings_env="LIVE",
+    )
+    return build_execution_plan(
+        desired_set=desired,
+        remote_snapshot=fetch_remote_snapshot(desired_set=desired, manifest=MANIFEST, sync_info=info),
+        local_snapshot=local or LocalSnapshot(),
+        settings_env="LIVE",
+    )
+
+
+def _decision(plan, resource_id):
+    action = plan.actions[f"/{resource_id}/"]
+    return action.action, action.reason
+
+
+def _installed(resource_id, version=7):
+    """A local row from an earlier run that installed the resource in the MQ folder."""
+    return LocalSnapshot(install_targets={f"/{resource_id}/": local_state(resource_id, version_local=version)})
+
+
+WAITS, INSTALLS = ("block", "no_macroquest"), ("download", "not_installed")
+
+
+@pytest.mark.parametrize("level, has_exe, local_toml, expected", [
+    (1, False, "", WAITS),
+    (1, True, "", INSTALLS),
+    (2, False, "", INSTALLS),  # a first run: this one downloads Very Vanilla MQ
+    (2, False, OPTED_OUT, WAITS),
+    (2, True, OPTED_OUT, INSTALLS),
+])
+def test_a_public_lua_needs_macroquest(tmp_path, monkeypatch, level, has_exe, local_toml, expected):
+    _install_settings(tmp_path, monkeypatch, local_toml, env="LIVE")
+    if has_exe:
+        _install_macroquest(tmp_path)
+
+    assert _decision(_plan(level=level), LUA) == expected
+
+
+def test_a_single_download_needs_macroquest_too(capsys):
+    plan = _plan(level=2, resource_ids=[LUA])
+    sync._print_plan_summary(plan, LocalSnapshot(), [LUA])
+
+    assert _decision(plan, LUA) == WAITS
+    assert "MacroQuest isn't installed" in capsys.readouterr().out
+    assert _decision(_plan(level=2, resource_ids=[VVMQ]), VVMQ) == INSTALLS
+
+
+def test_only_the_mq_folder_waits_for_macroquest(tmp_path, monkeypatch):
+    _install_settings(tmp_path, monkeypatch, f"""
+[LIVE]
+EQPATH = '{_eq_folder(tmp_path)}'
+[LIVE.CATEGORY_PATHS]
+lua = 'scripts'
+[LIVE.SPECIAL_RESOURCES.{MAPS}]
+opt_in = true
+""", env="LIVE")
+
+    plan = _plan()
+
+    assert _decision(plan, LUA) == INSTALLS
+    assert _decision(plan, MAPS) == INSTALLS
+
+
+@pytest.mark.parametrize("has_exe, expected", [(True, ("skip", "already_current")), (False, INSTALLS)])
+def test_a_missing_macroquest_is_reinstalled(tmp_path, has_exe, expected):
+    """Antivirus can take MacroQuest.exe while redfetch's record still says current."""
+    if has_exe:
+        _install_macroquest(tmp_path)
+    local = _installed(VVMQ)
+    row = local.install_targets[f"/{VVMQ}/"]
+    row.resolved_path = str(tmp_path / "Downloads" / "VanillaMQ_LIVE")
+    row.protected_files = ["CharSelect.cfg", "Zoned.cfg", "MQ2Map.ini", "MQ2MoveUtils.ini"]
+
+    plan = _plan(level=2, local=local)
+
+    assert _decision(plan, VVMQ) == expected
+    assert _decision(plan, LUA) == INSTALLS
+
+
+# --- the plan summary ------------------------------------------------------------
+
+def _summary(capsys, local=None, resource_ids=None):
+    sync._print_plan_summary(_plan(local=local, resource_ids=resource_ids), local or LocalSnapshot(), resource_ids)
+    return capsys.readouterr().out
+
+
+def test_a_full_run_folds_what_level_1_cant_have(capsys):
+    out = _summary(capsys)
+
+    assert "2 resources need level 2, including Very Vanilla MQ." in out
+    assert "Skipped until MacroQuest is installed: >>> 1 <<<" in out
+    for title in ("Level 2 Lua", "Public Lua"):
+        assert title not in out
+
+
+def test_a_single_download_prints_the_level_2_reason(capsys):
+    out = _summary(capsys, resource_ids=[MEMBER_LUA])
+
+    assert "Level 2 Lua (id=5001): Requires Level 2 membership" in out
+    assert "need level 2" not in out
+
+
+@pytest.mark.parametrize("local, expected", [
+    (_installed(VVMQ), "Very Vanilla MQ and 1 other won't update without level 2."),
+    # --force and reset zero every row, even one that was only ever blocked
+    (_installed(VVMQ, version=0), "2 resources need level 2, including Very Vanilla MQ."),
+    (_installed(VVMQ, version=None), "2 resources need level 2, including Very Vanilla MQ."),
+])
+def test_a_lapsed_level_2_is_told_very_vanilla_wont_update(capsys, local, expected):
+    assert expected in _summary(capsys, local)
+
+
+@pytest.mark.parametrize("ids, lapsed, expected", [
+    ({"1"}, False, "1 resource needs level 2."),
+    ({"1", "2"}, True, "2 resources need level 2."),  # opted out of Very Vanilla MQ
+    ({VVMQ}, False, "Very Vanilla MQ needs level 2."),
+    ({VVMQ}, True, "Very Vanilla MQ won't update without level 2."),
+    ({VVMQ, "1", "2"}, True, "Very Vanilla MQ and 2 others won't update without level 2."),
+])
+def test_the_level_2_line_reads_right_at_any_count(ids, lapsed, expected):
+    assert sync._level_2_line(ids, _installed(VVMQ) if lapsed else LocalSnapshot()) == expected

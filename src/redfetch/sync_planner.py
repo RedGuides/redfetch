@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from redfetch import config
+from redfetch import utils
 from redfetch.sync_discovery import (
     category_path,
     is_special_resource,
@@ -20,6 +21,7 @@ from redfetch.sync_types import (
     PlanReason,
     RemoteResourceState,
     RemoteSnapshot,
+    make_root_target_key,
     parse_target_key,
     target_depth,
 )
@@ -28,11 +30,11 @@ from redfetch.sync_types import (
 BLOCKING_STATUSES = {"access_denied", "needs_level_2", "needs_license", "no_files", "multiple_files", "not_found", "fetch_error"}
 
 
-def _desired_targets_in_order(desired_set: DesiredSet) -> list[DesiredInstallTarget]:
-    """Sort targets so parents are always planned before their children."""
+def _desired_targets_in_order(desired_set: DesiredSet, first_key: str) -> list[DesiredInstallTarget]:
+    """Sort targets so first_key leads and parents are always planned before their children."""
     return sorted(
         desired_set.install_targets.values(),
-        key=lambda target: (target_depth(target.target_key), target.target_key),
+        key=lambda target: (target_depth(target.target_key), target.target_key != first_key, target.target_key),
     )
 
 
@@ -111,6 +113,7 @@ def _decide_action(
     cycle_block_keys: set[str],
     resolved_path: str | None,
     subfolder: str | None,
+    missing_mq_folder: str | None,
 ) -> tuple[ActionType, PlanReason]:
     """Decide whether a single target should be downloaded, skipped, or blocked, and why."""
     if target.target_key in cycle_block_keys:
@@ -125,6 +128,8 @@ def _decide_action(
         return "block", remote_state.status  # type: ignore[return-value]
     if resolved_path is None and target.target_kind == "root":
         return "block", "no_eq_folder" if config.CATEGORY_MAP.get(remote_state.category_id) == "uifiles" else "unknown_category"
+    if missing_mq_folder and target.target_kind == "root" and utils.is_safe_path(missing_mq_folder, resolved_path):
+        return "block", "no_macroquest"
     if _install_context_changed(
         local_state, resolved_path=resolved_path, subfolder=subfolder, target=target,
     ):
@@ -150,9 +155,14 @@ def build_execution_plan(
     """Main planner entry point: decide the action for every target, then mark untracked leftovers."""
     actions: dict[str, PlannedAction] = {}
     cycle_keys = _cycle_block_keys(desired_set)
+    vvmq_key = make_root_target_key(utils.get_current_vvmq_id(settings_env) or "")
+    missing_mq_folder = None if utils.macroquest_installed(settings_env) else utils.get_vvmq_path(settings_env)
 
-    for target in _desired_targets_in_order(desired_set):
+    for target in _desired_targets_in_order(desired_set, first_key=vvmq_key):
+        is_vvmq = target.target_key == vvmq_key
         local_state = local_snapshot.install_targets.get(target.target_key)
+        if is_vvmq and missing_mq_folder:
+            local_state = None  # its exe is gone, so reinstall whatever the record says
         remote_state = remote_snapshot.resources.get(target.resource_id)
         parent_action = actions.get(target.parent_target_key) if target.parent_target_key else None
         resolved_path, subfolder = _resolve_target_path(
@@ -169,7 +179,10 @@ def build_execution_plan(
             cycle_block_keys=cycle_keys,
             resolved_path=resolved_path,
             subfolder=subfolder,
+            missing_mq_folder=None if is_vvmq else missing_mq_folder,
         )
+        if is_vvmq and action == "download":
+            missing_mq_folder = None  # this run installs it
         is_ui = action == "download" and config.CATEGORY_MAP.get(remote_state.category_id) == "uifiles"
         actions[target.target_key] = PlannedAction.from_desired(
             target,

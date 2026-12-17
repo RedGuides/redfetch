@@ -6,7 +6,7 @@ import sqlite3
 
 import httpx
 
-from conftest import _install_settings
+from conftest import _install_macroquest, _install_settings
 from redfetch import navmesh, net
 
 
@@ -105,11 +105,9 @@ def _manifest_for(zones: dict[str, bytes]) -> dict:
 
 
 def _install_sync_env(tmp_path, monkeypatch, local_toml=""):
-    """Real EMU settings plus a navmesh dir under a fake VVMQ path."""
+    """Real EMU settings plus a navmesh dir in an installed MacroQuest."""
     _install_settings(tmp_path, monkeypatch, local_toml=local_toml, env="EMU")
-    vvmq = tmp_path / "VVMQ"
-    monkeypatch.setattr(navmesh, "get_vvmq_path", lambda: str(vvmq))
-    navmesh_dir = vvmq / "resources" / "MQ2Nav"
+    navmesh_dir = _install_macroquest(tmp_path, "EMU") / "resources" / "MQ2Nav"
     navmesh_dir.mkdir(parents=True)
     return navmesh_dir
 
@@ -244,3 +242,15 @@ def test_blank_manifest_url_skips_without_fetching(tmp_path, monkeypatch):
     monkeypatch.setattr(navmesh, "fetch_manifest", boom)
 
     assert asyncio.run(navmesh.sync_navmeshes(db_path)) is True
+
+
+def test_meshes_wait_for_macroquest(tmp_path, monkeypatch, capsys):
+    """Without MacroQuest.exe there's nothing to use them, and nothing gets created."""
+    _install_settings(tmp_path, monkeypatch, env="EMU")
+    downloaded: list[str] = []
+    _patch_network(monkeypatch, _manifest_for({"gfaydark": b"mesh"}), {"gfaydark": b"mesh"}, downloaded)
+
+    assert asyncio.run(navmesh.sync_navmeshes(_make_db(tmp_path))) is True
+    assert downloaded == []
+    assert not (tmp_path / "Downloads").exists()
+    assert "navmesh sync skipped: MacroQuest isn't installed" in capsys.readouterr().out

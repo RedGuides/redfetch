@@ -3,6 +3,7 @@ from __future__ import annotations
 # standard
 import asyncio
 import os
+from collections import Counter
 
 # third-party
 import httpx
@@ -24,10 +25,12 @@ from redfetch import utils
 from redfetch.sync_types import (
     ExecutionPlan,
     ExecutionResult,
+    LocalSnapshot,
     PLAN_REASON_META,
     PreparedSync,
     SyncEventCallback,
     SyncOutcome,
+    make_root_target_key,
     reason_message,
 )
 
@@ -55,8 +58,24 @@ def vvmq_was_updated(execution_result: ExecutionResult, vvmq_id: str | None) -> 
     )
 
 
+def _level_2_line(resource_ids: set[str], local_snapshot: LocalSnapshot) -> str:
+    """One line for everything a full run skipped for want of level 2."""
+    count = len(resource_ids)
+    vvmq_id = utils.get_current_vvmq_id()
+    if vvmq_id not in resource_ids:
+        return "1 resource needs level 2." if count == 1 else f"{count} resources need level 2."
+    vvmq_row = local_snapshot.install_targets.get(make_root_target_key(vvmq_id))
+    if vvmq_row and vvmq_row.version_local:  # a reset leaves 0 even if it was never installed
+        others = {1: "", 2: " and 1 other"}.get(count, f" and {count - 1} others")
+        return f"Very Vanilla MQ{others} won't update without level 2."
+    if count == 1:
+        return "Very Vanilla MQ needs level 2."
+    return f"{count} resources need level 2, including Very Vanilla MQ."
+
+
 def _print_plan_summary(
     execution_plan: ExecutionPlan,
+    local_snapshot: LocalSnapshot,
     resource_ids: list[str] | None = None,
 ) -> None:
     is_full_sync = resource_ids is None
@@ -80,9 +99,12 @@ def _print_plan_summary(
             label = action.title or action.resource_id
             print(f"  - {label} (id={action.resource_id}): {reason_message(action.reason)}")
 
-    no_files = sum(1 for a in quiet if a.reason == "no_files")
-    if no_files:
-        print(f"{PLAN_REASON_META['no_files'].summary_label}: >>> {no_files} <<<")
+    need_level_2 = {a.resource_id for a in quiet if a.reason == "needs_level_2"}
+    if need_level_2:
+        print(_level_2_line(need_level_2, local_snapshot))
+    for reason, count in Counter(a.reason for a in quiet).items():
+        if label := PLAN_REASON_META[reason].summary_label:
+            print(f"{label}: >>> {count} <<<")
 
     if counts.get("untrack", 0):
         print(f"Resources to untrack: >>> {counts.get('untrack', 0)} <<<")
@@ -198,7 +220,7 @@ async def sync(
     local_snapshot = prepared.local_snapshot
     execution_plan = prepared.execution_plan
 
-    _print_plan_summary(execution_plan, resource_ids=resource_ids)
+    _print_plan_summary(execution_plan, local_snapshot, resource_ids=resource_ids)
 
     if on_event:
         on_event(("total", len(execution_plan.actions), None))

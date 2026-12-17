@@ -57,6 +57,7 @@ async def prepare(outcome: SyncOutcome) -> PendingOffer:
         or os.environ.get("CI") == "true"
         # Avoid process scans when the run failed before writing anything useful.
         or not (outcome.success or outcome.vvmq_updated)
+        or not utils.macroquest_installed()
     ):
         return PendingOffer(Decision.NONE, None, None)
     running = await asyncio.to_thread(processes.running_executable_paths)
@@ -74,11 +75,6 @@ async def execute(pending: PendingOffer, surface: PostUpdateSurface) -> None:
     if pending.decision is Decision.NONE:
         return
     mq_folder = pending.mq_folder
-    if not mq_folder:
-        # Cold starts without a folder have nothing to launch.
-        if pending.decision is Decision.RESTART:
-            surface.notify("MacroQuest path not found. Please check your configuration.", error=True)
-        return
 
     if pending.decision is Decision.RESTART:
         # Restarts always ask; AUTO_RUN_VVMQ only applies to cold starts.

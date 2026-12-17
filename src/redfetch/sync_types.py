@@ -44,6 +44,7 @@ PlanReason = Literal[
     "dependency_cycle",
     "unknown_category",
     "no_eq_folder",
+    "no_macroquest",
 ]
 ResultOutcome = Literal["downloaded", "skipped", "blocked", "untracked", "error"]
 
@@ -58,14 +59,15 @@ class ReasonInfo:
 
 PLAN_REASON_META: dict[PlanReason, ReasonInfo] = {
     "access_denied":           ReasonInfo("You don't have permission to download this resource."),
-    "needs_level_2":           ReasonInfo("Requires Level 2 membership at redguides.com."),
+    "needs_level_2":           ReasonInfo("Requires Level 2 membership at redguides.com.", quiet=True),
     "needs_license":           ReasonInfo("You don't hold a license for this resource."),
     "no_files":                ReasonInfo("This resource has no downloadable files.", quiet=True, summary_label="Resources with no files"),
     "multiple_files":          ReasonInfo("This resource has multiple files and cannot be auto-synced. Ask the author to release it as a .zip file."),
     "not_found":               ReasonInfo("This resource was not found."),
     "fetch_error":             ReasonInfo("Failed to retrieve this resource from the server."),
     "unknown_category":        ReasonInfo("This resource's category is not mapped to an install location, but you can specify one manually in settings.local.toml"),
-    "no_eq_folder":            ReasonInfo("Set your EverQuest folder to install UIs.", quiet=True),
+    "no_eq_folder":            ReasonInfo("Set your EverQuest folder to install UIs.", quiet=True, summary_label="UIs waiting on an EverQuest folder"),
+    "no_macroquest":           ReasonInfo("This goes in your MacroQuest folder, but MacroQuest isn't installed there.", quiet=True, summary_label="Skipped until MacroQuest is installed"),
     "parent_blocked":          ReasonInfo("Skipped because its parent resource is blocked.", quiet=True),
     "parent_failed":           ReasonInfo("Skipped because its parent resource failed to download."),
     "dependency_cycle":        ReasonInfo("Skipped due to a circular dependency."),

@@ -697,8 +697,8 @@ def exec_env(monkeypatch):
     return monkeypatch, calls
 
 
-def _execute(surface, decision, running=SNAPSHOT, mq_folder="C:\\VanillaMQ"):
-    pending = post_update.PendingOffer(decision, running, mq_folder)
+def _execute(surface, decision, running=SNAPSHOT):
+    pending = post_update.PendingOffer(decision, running, "C:\\VanillaMQ")
     asyncio.run(post_update.execute(pending, surface))
 
 
@@ -707,21 +707,6 @@ def test_execute_none_does_nothing(exec_env):
     surface = FakeSurface()
     _execute(surface, post_update.Decision.NONE)
     assert surface.asked_restart == 0 and surface.asked_cold == 0 and calls["loadouts"] == []
-
-
-def test_execute_missing_folder_notifies_and_stops(exec_env):
-    surface = FakeSurface()
-    _execute(surface, post_update.Decision.RESTART, mq_folder=None)
-    assert any("path not found" in msg and error for msg, error in surface.notices)
-    assert surface.asked_restart == 0
-
-
-def test_execute_cold_start_missing_folder_is_silent(exec_env):
-    # A cold start without a configured VVMQ folder has nothing to launch.
-    monkeypatch, calls = exec_env
-    surface = FakeSurface()
-    _execute(surface, post_update.Decision.COLD_START, mq_folder=None)
-    assert surface.notices == [] and surface.asked_cold == 0 and calls["loadouts"] == []
 
 
 def test_execute_restart_uses_fresh_rescan_for_loadout(exec_env):
@@ -926,6 +911,7 @@ def test_offer_wires_scan_decision_and_folder(exec_env, mq_running, expected):
     monkeypatch.setattr(post_update.processes, "running_executable_paths", lambda: SNAPSHOT)
     monkeypatch.setattr(post_update.shortcuts, "macroquest_running", lambda running: mq_running)
     monkeypatch.setattr(post_update.utils, "get_vvmq_path", lambda: "C:\\VanillaMQ")
+    monkeypatch.setattr(post_update.utils, "macroquest_installed", lambda: True)
     captured = {}
 
     async def _execute_spy(pending, surface):
@@ -968,9 +954,26 @@ def test_prepare_offers_cold_start_on_successful_noop_when_mq_down(exec_env):
     monkeypatch.setattr(post_update.processes, "running_executable_paths", lambda: SNAPSHOT)
     monkeypatch.setattr(post_update.shortcuts, "macroquest_running", lambda running: False)
     monkeypatch.setattr(post_update.utils, "get_vvmq_path", lambda: "C:\\VanillaMQ")
+    monkeypatch.setattr(post_update.utils, "macroquest_installed", lambda: True)
     pending = asyncio.run(post_update.prepare(SyncOutcome(success=True, vvmq_updated=False)))
     assert pending.decision is post_update.Decision.COLD_START
     assert pending.running is SNAPSHOT and pending.mq_folder == "C:\\VanillaMQ"
+
+
+@pytest.mark.parametrize("installed", [True, False])
+def test_the_start_offer_needs_macroquest_in_the_folder(exec_env, tmp_path, installed):
+    """A level 1 run leaves an empty MQ folder. Any build already there is still offered."""
+    monkeypatch, calls = exec_env
+    if installed:
+        (tmp_path / "MacroQuest.exe").write_bytes(b"MZ")
+    monkeypatch.setattr(post_update.utils, "get_vvmq_path", lambda settings_env=None: str(tmp_path))
+    surface = FakeSurface()
+
+    asyncio.run(post_update.offer(SyncOutcome(success=True), surface))
+
+    assert surface.asked_cold == installed
+    assert calls["started"] == ([(str(tmp_path), "MacroQuest.exe")] if installed else [])
+    assert surface.notices == []
 
 
 # --- CLI wiring: handle_download_watched_async hands off to post_update.offer ----------

@@ -7,7 +7,7 @@ import zipfile
 
 import pytest
 
-from conftest import _eq_folder, _install_settings
+from conftest import _eq_folder, _install_macroquest, _install_settings
 from test_sync_pipeline_regressions import _run_sync_round
 
 from redfetch import download, store, sync, sync_executor
@@ -98,12 +98,14 @@ def test_ui_without_an_everquest_folder_is_blocked(tmp_path, monkeypatch, capsys
     _settings(tmp_path, monkeypatch, "" if blank else tmp_path)
 
     plan = _plan(resource_ids)
-    sync._print_plan_summary(plan, resource_ids)
+    sync._print_plan_summary(plan, LocalSnapshot(), resource_ids)
 
     action = plan.actions[KEY]
     assert (action.action, action.reason) == ("block", "no_eq_folder")
-    # a quiet reason: only a single-resource install prints it
-    assert ("Set your EverQuest folder" in capsys.readouterr().out) is (resource_ids is SINGLE)
+    # a quiet reason: a full sync only counts them
+    out = capsys.readouterr().out
+    assert ("Set your EverQuest folder" in out) is (resource_ids is SINGLE)
+    assert ("UIs waiting on an EverQuest folder: >>> 1 <<<" in out) is (resource_ids is FULL)
 
 
 def test_ui_downloads_turned_off_only_governs_the_full_sync(tmp_path, monkeypatch):
@@ -124,6 +126,7 @@ def test_ui_downloads_turned_off_only_governs_the_full_sync(tmp_path, monkeypatc
 ])
 def test_only_ui_addons_are_left_out(tmp_path, monkeypatch, resource_ids, category, prefix, installs):
     _settings(tmp_path, monkeypatch, _eq_folder(tmp_path))
+    _install_macroquest(tmp_path)  # the lua needs it
 
     action = _action(resource_ids, _entry(category, prefix))
 

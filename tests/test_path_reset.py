@@ -1,5 +1,7 @@
 """Tests that the planner detects install-context changes via direct field comparison."""
 
+import pytest
+
 from redfetch.sync_planner import build_execution_plan
 from redfetch.sync_types import (
     DesiredInstallTarget,
@@ -10,6 +12,8 @@ from redfetch.sync_types import (
     RemoteResourceState,
     RemoteSnapshot,
 )
+
+pytestmark = pytest.mark.usefixtures("live_settings")
 
 
 def _downloadable(resource_id: str) -> RemoteResourceState:

@@ -1,6 +1,7 @@
 """Helpers shared across the test suite."""
 import os
 
+import pytest
 from dynaconf import Dynaconf
 from rich.text import Text
 
@@ -49,6 +50,12 @@ def _install_settings(tmp_path, monkeypatch, local_toml="", bundle_toml=None, en
     return real
 
 
+@pytest.fixture
+def live_settings(tmp_path, monkeypatch):
+    """The bundled settings on Live, with every folder under tmp_path."""
+    return _install_settings(tmp_path, monkeypatch, env="LIVE")
+
+
 class FakeInput:
     def __init__(self, value=""):
         self.value = value
@@ -59,4 +66,12 @@ def _eq_folder(tmp_path, name="EQ"):
     folder = tmp_path / name
     folder.mkdir()
     (folder / "eqgame.exe").write_bytes(b"MZ")
+    return folder
+
+
+def _install_macroquest(tmp_path, env="LIVE"):
+    """Puts MacroQuest.exe where _install_settings' bundled settings look for it."""
+    folder = tmp_path / "Downloads" / f"VanillaMQ_{env}"
+    folder.mkdir(parents=True)
+    (folder / "MacroQuest.exe").write_bytes(b"MZ")
     return folder

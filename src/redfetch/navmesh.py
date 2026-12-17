@@ -20,7 +20,7 @@ from redfetch import config
 from redfetch import net
 from redfetch import servers
 from redfetch.sync_types import SyncEventCallback
-from redfetch.utils import get_vvmq_path
+from redfetch.utils import get_vvmq_path, macroquest_installed
 from redfetch.download import download_file_async
 
 
@@ -229,10 +229,10 @@ async def sync_navmeshes(
 
     print("Checking navmesh files...")
 
-    navmesh_dir = get_navmesh_directory()
-    if not navmesh_dir:
-        print("navmesh sync skipped: VanillaMQ path not configured")
+    if not macroquest_installed():
+        print("navmesh sync skipped: MacroQuest isn't installed")
         return True
+    navmesh_dir = get_navmesh_directory()
 
     try:
         os.makedirs(navmesh_dir, exist_ok=True)

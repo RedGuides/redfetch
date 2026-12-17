@@ -136,10 +136,15 @@ never 1865 directly.
   `update_status.json` into the platformdirs config dir (above): `auth_state`
   (`ok` | `needs_login` | `not_configured`) plus pending updates in
   `updates.items`, populated only when `auth_state` is `ok`.
-- Blocked resources: `redfetch update` and `redfetch download` print the
-  reason per resource in their plan summary — e.g. "Requires Level 2
-  membership", "You don't hold a license", "category is not mapped to an
-  install location".
+- Blocked resources: `redfetch download <id>` prints why — e.g. "Requires
+  Level 2 membership", "MacroQuest isn't installed", "Set your EverQuest
+  folder". `redfetch update` prints one line per blocked resource, except
+  those needing level 2, MacroQuest or an EverQuest folder, or without files:
+  these are only counted.
+- Without MacroQuest.exe in the MQ folder, anything that installs there is
+  skipped, navmeshes included, unless the same run installs Very Vanilla MQ
+  (level 2; it reinstalls when its MacroQuest.exe is missing). Maps, UIs and
+  MySEQ still download.
 - Auth is fixed in a browser, never by you: on `needs_login` or
   `not_configured`, have the user run `redfetch` interactively. Level 2 and
   licenses are bought at redguides.com — nothing to fix locally.
