@@ -6,6 +6,9 @@ from contextlib import closing
 import pytest
 
 from redfetch import config
+from redfetch import detecteq
+
+from conftest import EMU_HOST, LIVE_HOST, TEST_HOST, _client_folder, _install_settings
 
 
 # --- login.db / folder fixtures ---------------------------------------------
@@ -199,6 +202,95 @@ def test_live_and_test_heal_regardless_of_emu_active_server(tmp_path, eq_dir, sp
     config.self_heal_eqpath()
 
     assert spy == [_healed(eq_dir, "LIVE"), _healed(eq_dir, "TEST")]
+
+
+# --- without login.db: the rest of the PC, for the active client --------------
+
+def _eqpaths():
+    return {env: config.settings.from_env(env).get("EQPATH") for env in config.ENVS}
+
+
+def test_one_sure_match_fills_and_says_where_from(tmp_path, registry, monkeypatch, capsys):
+    folder = _client_folder(tmp_path, "EQ", LIVE_HOST)
+    registry.ran(folder)
+    _install_settings(tmp_path, monkeypatch, env="LIVE")
+
+    config.self_heal_eqpath()
+
+    assert _eqpaths()["LIVE"] == str(folder)
+    assert f"Live EverQuest folder: {folder} (Windows run history)" in capsys.readouterr().out
+
+
+def test_only_the_active_client_is_searched_for(tmp_path, registry, monkeypatch):
+    """Most people use one client, so the others stay blank and would cost a search every start."""
+    registry.ran(_client_folder(tmp_path, "test", TEST_HOST), _client_folder(tmp_path, "emu", EMU_HOST))
+    _install_settings(tmp_path, monkeypatch, env="EMU")
+
+    config.self_heal_eqpath()
+
+    assert _eqpaths() == {"LIVE": "", "TEST": "", "EMU": str(tmp_path / "emu")}
+
+
+def test_login_db_still_wins(tmp_path, eq_dir, registry, monkeypatch):
+    registry.ran(_client_folder(tmp_path, "history", LIVE_HOST))
+    vvmq = _make_vvmq(tmp_path, "vvmq_live", "live", eq_dir)
+    _install_settings(tmp_path, monkeypatch, env="LIVE",
+                      local_toml=f"[LIVE.SPECIAL_RESOURCES.1974]\ncustom_path = '{vvmq}'\n")
+
+    config.self_heal_eqpath()
+
+    assert _eqpaths()["LIVE"] == str(eq_dir)
+
+
+@pytest.mark.parametrize("played, filled", [((1_000, 2_000), "b"), ((None, None), None)])
+def test_two_matches_fill_only_when_one_was_played_last(tmp_path, registry, monkeypatch, played, filled):
+    registry.ran(*(
+        _client_folder(tmp_path, name, LIVE_HOST, played=when) for name, when in zip("ab", played)
+    ))
+    _install_settings(tmp_path, monkeypatch, env="LIVE")
+
+    config.self_heal_eqpath()
+
+    assert _eqpaths()["LIVE"] == (str(tmp_path / filled) if filled else "")
+
+
+def test_an_unsure_or_declined_match_isnt_filled(tmp_path, registry, monkeypatch):
+    declined = _client_folder(tmp_path, "declined", LIVE_HOST)
+    registry.ran(declined, _client_folder(tmp_path, "unknown"))
+    _install_settings(tmp_path, monkeypatch, env="LIVE",
+                      local_toml=f"[LIVE]\n{detecteq.DECLINED_KEY} = ['{declined}']\n")
+
+    config.self_heal_eqpath()
+
+    assert _eqpaths()["LIVE"] == ""
+
+
+def test_a_missing_folder_is_asked_about_not_replaced(tmp_path, registry, monkeypatch):
+    """It may be on an unplugged drive. Another install found on the PC used to take its place
+    for good, so UIs and maps kept going there after the drive was back."""
+    other = _client_folder(tmp_path, "other", LIVE_HOST)
+    registry.ran(other)
+    unplugged = str(tmp_path / "unplugged" / "EverQuest")
+    _install_settings(tmp_path, monkeypatch, env="LIVE", local_toml=f"[LIVE]\nEQPATH = '{unplugged}'\n")
+
+    config.self_heal_eqpath()
+
+    assert _eqpaths()["LIVE"] == unplugged
+    assert [candidate.path for candidate in detecteq.search("LIVE")] == [str(other)]  # what gets offered
+
+
+def test_a_client_picked_for_one_run_is_searched_for_too(tmp_path, registry, monkeypatch):
+    """`--client` comes after startup's search, which only covered the saved client."""
+    from redfetch.main import Env, _apply_client_override
+
+    registry.ran(_client_folder(tmp_path, "test", TEST_HOST))
+    _install_settings(tmp_path, monkeypatch, env="LIVE")
+    monkeypatch.setattr(config, "select_environment_in_memory",
+                        lambda env: setattr(config.settings, "ENV", env))
+
+    _apply_client_override(Env.TEST)
+
+    assert _eqpaths()["TEST"] == str(tmp_path / "test")
 
 
 # --- the @format linchpin ---------------------------------------------------

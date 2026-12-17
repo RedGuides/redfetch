@@ -213,6 +213,9 @@ ServerSelect > SelectOverlay {
     width: auto;
     margin-right: 2;
 }
+#eq_path_row {
+    margin-right: 1;  /* ends level with the boxes below */
+}
 .bordertitles {
     border: round $secondary-background;
     border-title-color: $text-secondary;
@@ -334,7 +337,7 @@ ServerSelect > SelectOverlay {
     margin-left: 2;
 }
 
-#server_eq_path_row Input, #add_source_row Input, #add_folder_row Input {
+#eq_path_row Input, #server_eq_path_row Input, #add_source_row Input, #add_folder_row Input {
     width: 1fr;
 }
 
@@ -345,9 +348,9 @@ DialogScreen {
     background: $background-darken-2 70%;
 }
 
-/* Server dialogs (add / rename / delete) */
+/* The wide dialogs: servers (add / rename / delete) and the EverQuest folder list */
 
-#server_dialog {
+.dialog_box {
     margin: 4 1;
     padding: 1 2;
     /* Wide enough for a real path in the source and destination boxes. */
@@ -363,7 +366,7 @@ DialogScreen {
     max-height: 24;
 }
 
-#server_dialog > *, #server_dialog_body > * {
+.dialog_box > *, #server_dialog_body > * {
     margin-bottom: 1;
 }
 
@@ -380,15 +383,18 @@ DialogScreen {
 }
 
 /* Kept narrow so the path box gets the space. */
-#add_source_row Button {
+#eq_path_row Button, #add_source_row Button {
     margin-left: 1;
-    width: auto;
     min-width: 10;
 }
 
-#server_dialog_title {
+.dialog_title {
     width: 1fr;
     content-align: center middle;
+}
+
+#eq_folder_list {
+    max-height: 40vh;  /* leaves room for the button in a short window */
 }
 
 #server_dialog_error {

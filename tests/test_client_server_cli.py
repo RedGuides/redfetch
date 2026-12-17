@@ -4,9 +4,9 @@ from types import SimpleNamespace
 import pytest
 import typer
 from typer.testing import CliRunner
-from conftest import flat_output
+from conftest import TEST_HOST, _client_folder, _install_settings, flat_output
 
-from redfetch import config, main, servers
+from redfetch import config, detecteq, main, servers
 from redfetch.main import Env
 
 runner = CliRunner()
@@ -206,6 +206,96 @@ def test_folder_without_eqgame_at_prompt_rejected(cli_env, monkeypatch, tmp_path
         main.server_command(server="lazarus")
     # A refusal adds nothing and never switches.
     assert calls == []
+
+
+def test_a_folder_inside_everquest_at_prompt_is_taken_as_everquest(cli_env, monkeypatch, tmp_path):
+    fake, calls = cli_env
+    fake.ENV = "EMU"
+    _set_known_server(monkeypatch, slug="lazarus", configured=False)
+    folder = _eq_folder(tmp_path)
+    (folder / "uifiles").mkdir()
+    monkeypatch.setattr(main.Prompt, "ask", lambda *a, **k: str(folder / "uifiles"))
+    main.server_command(server="lazarus")
+    assert calls[0] == ("add", "lazarus", str(folder))
+
+
+def test_server_add_says_which_folder_it_used(cli_env, monkeypatch, tmp_path, capsys):
+    """A folder near EverQuest is taken as EverQuest, so it can differ from the one you gave."""
+    _fake, calls = cli_env
+    monkeypatch.setattr(servers, "is_known_server", lambda slug, env: False)
+    monkeypatch.setattr(servers, "env_for_slug", lambda slug: None)
+    lazarus = _client_folder(tmp_path / "EQ Servers", "Lazarus", "login.example.net")
+    main._server_add("takp", eqpath=tmp_path / "EQ Servers", label=None, patcher_url=None,
+                     patcher_exe=None, guide=None, shortname=None)
+    assert calls == [("add", "takp", str(lazarus))]
+    assert str(lazarus) in capsys.readouterr().out.replace("\n", "")
+
+
+def test_another_clients_folder_at_prompt_warns_but_is_added(cli_env, monkeypatch, tmp_path, capsys):
+    """eqhost.txt can be edited, so it isn't grounds for a refusal."""
+    fake, calls = cli_env
+    fake.ENV = "EMU"
+    _set_known_server(monkeypatch, slug="lazarus", configured=False)
+    folder = _client_folder(tmp_path, "EQ", TEST_HOST)
+    monkeypatch.setattr(main.Prompt, "ask", lambda *a, **k: str(folder))
+    main.server_command(server="lazarus")
+    assert calls[0] == ("add", "lazarus", str(folder))
+    assert "That looks like a Test folder, not a RoF2 one." in capsys.readouterr().out
+
+
+# `redfetch update` asking about an EverQuest folder
+
+@pytest.fixture
+def unsure_folder(tmp_path, registry, monkeypatch):
+    """Live has no folder, and the one on this PC has no readable host."""
+    _install_settings(tmp_path, monkeypatch, env="LIVE")
+    monkeypatch.setattr(main.sys, "stdin", SimpleNamespace(isatty=lambda: True))
+    folder = _client_folder(tmp_path, "EQ")
+    registry.ran(folder)
+    return folder
+
+
+def _live_eqpath():
+    return config.settings.from_env("LIVE").get("EQPATH")
+
+
+def test_update_asks_about_an_unsure_folder_and_saves_it(unsure_folder, monkeypatch, capsys):
+    monkeypatch.setattr(main.Prompt, "ask", lambda *a, **k: "1")
+    main._ask_eq_folder()
+    assert _live_eqpath() == str(unsure_folder)
+    assert "Is one of these your Live EverQuest folder?" in capsys.readouterr().out
+
+
+def test_update_asks_before_it_updates(monkeypatch):
+    order = []
+    monkeypatch.setattr(main, "initialize_db_only", lambda client=None: ("db", "path"))
+    monkeypatch.setattr(main, "_ask_eq_folder", lambda: order.append("ask"))
+    monkeypatch.setattr(main, "update_command_async", lambda **kwargs: None)
+    monkeypatch.setattr(main.asyncio, "run", lambda coroutine: order.append("update"))
+    main.update_command(force=False, client=None, headless=False, old_client_flag=None)
+    assert order == ["ask", "update"]
+
+
+def test_update_takes_a_no_for_good(unsure_folder, monkeypatch):
+    monkeypatch.setattr(main.Prompt, "ask", lambda *a, **k: "2")
+    main._ask_eq_folder()
+    assert not _live_eqpath()
+    monkeypatch.setattr(main.Prompt, "ask", lambda *a, **k: pytest.fail("asked again"))
+    main._ask_eq_folder()
+
+
+def test_ctrl_c_isnt_a_no(unsure_folder, monkeypatch):
+    def interrupted(*args, **kwargs):
+        raise KeyboardInterrupt
+    monkeypatch.setattr(main.Prompt, "ask", interrupted)
+    main._ask_eq_folder()
+    assert detecteq.search("LIVE") != []
+
+
+def test_update_doesnt_ask_without_a_person(unsure_folder, monkeypatch):
+    monkeypatch.setattr(main.sys, "stdin", SimpleNamespace(isatty=lambda: False))
+    monkeypatch.setattr(main.Prompt, "ask", lambda *a, **k: pytest.fail("asked"))
+    main._ask_eq_folder()
 
 
 def test_blank_folder_at_prompt_rejected(cli_env, monkeypatch):

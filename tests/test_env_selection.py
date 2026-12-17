@@ -44,6 +44,35 @@ def test_server_flag_noop_when_omitted(fake_config):
     assert settings.ENV == "LIVE"
 
 
+def test_saving_a_setting_keeps_the_client_picked_for_this_run(tmp_path, monkeypatch):
+    """A save reloads the settings, and the reload reads the saved client back from .env. So
+    anything saved during `update --client TEST`, such as a found EverQuest folder, sent the
+    rest of the run to Live. Needs the real initialize_config: the .env is what does it."""
+    for name in ("settings", "config_dir", "env_file_path"):
+        monkeypatch.setattr(config, name, None)
+    # initialize_config sets these for the whole process; setenv puts them back afterwards.
+    for name in ("REDFETCH_ENV", "REDFETCH_CONFIG_DIR", "REDFETCH_DATA_DIR"):
+        monkeypatch.setenv(name, "")
+    monkeypatch.setattr(config, "DEFAULT_CONFIG_DIR", str(tmp_path))
+    monkeypatch.setattr(config, "user_data_dir", lambda *args: str(tmp_path))  # Linux keeps data apart
+    monkeypatch.setattr("redfetch.config_firstrun.first_run_setup", lambda: str(tmp_path))
+    (tmp_path / ".env").write_text("REDFETCH_ENV=LIVE\n", encoding="utf-8")
+    config.initialize_config()
+    assert config.settings.ENV == "LIVE"
+
+    _apply_client_override(client=Env.TEST)
+    (tmp_path / "Downloads").rmdir()
+    config.update_setting(["AUTO_UPDATE"], False)
+
+    # Putting the client back used to recheck every setting, which recreates this folder, or
+    # fails a save that had already been written when it can't.
+    assert not (tmp_path / "Downloads").exists()
+    assert config.settings.ENV == "TEST"
+    assert config.active_settings().get("THEME") == "gruvbox"  # Test's own
+    assert config.settings.from_env("TEST").get("AUTO_UPDATE") is False
+    assert "REDFETCH_ENV=LIVE" in (tmp_path / ".env").read_text(encoding="utf-8")
+
+
 def _read_status(tmp_path):
     return json.loads(
         (tmp_path / update_status.UPDATE_STATUS_FILENAME).read_text(encoding="utf-8")

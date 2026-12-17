@@ -497,8 +497,8 @@ class AddServerScreen(DialogScreen[dict | None]):
             ]
             options.append(("Custom server…", self.CUSTOM))
         provisioning = self._default_mode() == self.PROVISION
-        with VerticalGroup(id="server_dialog"):
-            yield Label("Add an emu server", id="server_dialog_title")
+        with VerticalGroup(classes="dialog_box"):
+            yield Label("Add an emu server", classes="dialog_title")
             # can_focus=False, or the scroll container steals the dialog's opening focus.
             with VerticalScroll(id="server_dialog_body", can_focus=False):
                 yield Select[str](options, id="add_known", allow_blank=False,
@@ -688,8 +688,8 @@ class RenameServerScreen(DialogScreen[str | None]):
         self._slug = slug
 
     def compose(self) -> ComposeResult:
-        with VerticalGroup(id="server_dialog"):
-            yield Label(f"Rename '{self._slug}'", id="server_dialog_title", markup=False)
+        with VerticalGroup(classes="dialog_box"):
+            yield Label(f"Rename '{self._slug}'", classes="dialog_title", markup=False)
             yield Input(placeholder="New short name: a-z 0-9 - _", id="rename_slug")
             # markup=False: validate_server_slug quotes the raw slug the user typed.
             yield Label("", id="server_dialog_error", markup=False)
@@ -733,8 +733,8 @@ class ConfirmDeleteServerScreen(DialogScreen[bool | None]):
             )
         if self._is_active:
             message += f"\n\nThis is your active server, so you'll switch to {config.BARE_SERVER_LABEL}."
-        with VerticalGroup(id="server_dialog"):
-            yield Label(message, id="server_dialog_title", markup=False)
+        with VerticalGroup(classes="dialog_box"):
+            yield Label(message, classes="dialog_title", markup=False)
             with HorizontalGroup(id="server_dialog_buttons"):
                 yield Button("Reset" if self._known else "Remove", id="delete_confirm", variant="error",
                              action="screen.dismiss(True)")

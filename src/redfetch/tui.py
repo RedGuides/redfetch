@@ -41,7 +41,7 @@ from redfetch.sync_types import ExecutionPlan, SyncEvent, SyncOutcome
 from redfetch.runtime_errors import display_fatal_error
 from redfetch.tui_account import AccountTab
 from redfetch.tui_fetch import FetchTab
-from redfetch.tui_modals import FolderPicker, UninstallScreen, _TuiPostUpdate
+from redfetch.tui_modals import EQFolderScreen, FolderPicker, UninstallScreen, _TuiPostUpdate
 from redfetch.tui_servers import BUSY_MESSAGE, ProvisionProgress, ServersTab
 from redfetch.tui_settings import SettingsTab, get_staff_pick_ids_for_env
 from redfetch.tui_shortcuts import ShortcutsTab
@@ -153,6 +153,7 @@ class Redfetch(App):
         self.apply_servers_tab_visibility()
         self.load_startup_status()
         self.check_mq_status_worker()
+        self._offer_eq_folder()
 
     @property
     def updates_busy(self) -> bool:
@@ -345,16 +346,26 @@ class Redfetch(App):
                 self.notify(f"Invalid Download Folder: {e}", severity="error", markup=False)
         elif input_id in ("eq_path_input", "server_eq_path_input"):
             # One branch for both copies of the setting: Settings tab and Servers tab.
-            if detecteq.is_valid_eq_dir(input_value):
+            folder = detecteq.resolve_eq_dir(input_value)
+            if folder:
                 try:
-                    config.update_setting(['EQPATH'], input_value, env=self.current_env)
-                    self.eq_path = input_value
+                    config.update_setting(['EQPATH'], folder, env=self.current_env)
+                    self.eq_path = folder
                     self.notify("EverQuest folder updated")
+                    other = detecteq.other_client(folder, self.current_env)
+                    if other:
+                        self.notify(
+                            f"That looks like a {other} folder, and you're on {config.ENVS[self.current_env]}.",
+                            severity="warning",
+                        )
                     self._notify_next_sync()
                 except ValidationError as e:
                     self.notify(f"Invalid EverQuest Path: {e}", severity="error", markup=False)
             else:
-                self.notify("Invalid EverQuest folder: eqgame.exe not found", severity="error")
+                self.notify(
+                    f"Invalid EverQuest folder: eqgame.exe not found. {detecteq.FIND_FOLDER_TIP}",
+                    severity="error",
+                )
         elif input_id == "clean_source_input":
             try:
                 provision.set_clean_source(input_value)
@@ -387,6 +398,36 @@ class Redfetch(App):
             FolderPicker(location=start),
             callback=lambda path: self.update_selected_directory(path, input_id)
         )
+
+    @work(exit_on_error=False)  # not worth closing the app over
+    async def _offer_eq_folder(self) -> None:
+        """Ask once about EverQuest folders that startup found but wasn't sure of."""
+        env = self.current_env
+        candidates = await asyncio.to_thread(detecteq.search, env)
+        if not candidates:
+            return
+        answer = await self.push_screen_wait(EQFolderScreen(
+            f"Is one of these your {config.ENVS[env]} EverQuest folder?", candidates, can_decline=True,
+        ))
+        if answer == EQFolderScreen.DECLINED:
+            detecteq.decline(env, candidates)
+        elif answer:
+            self.handle_input_update("eq_path_input", answer)
+
+    @work(exclusive=True, group="detect_eq_group")
+    async def action_detect_eq_folder(self) -> None:
+        """List the EverQuest folders on this PC, to set or replace the one in use."""
+        env = self.current_env
+        candidates = await asyncio.to_thread(detecteq.detect, env)
+        if not candidates:
+            found = "No other EverQuest folder found." if self.eq_path else "EverQuest wasn't found."
+            self.notify(f"{found} Start EverQuest, then press Detect again.", severity="warning")
+            return
+        folder = await self.push_screen_wait(
+            EQFolderScreen(f"Which is your {config.ENVS[env]} EverQuest folder?", candidates)
+        )
+        if folder:
+            self.handle_input_update("eq_path_input", folder)
 
     def action_select_clean_source(self, input_id: str) -> None:
         """Pick a clean RoF2 source."""

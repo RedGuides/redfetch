@@ -18,6 +18,7 @@ from textual.widgets import (
 )
 
 from redfetch import config
+from redfetch import detecteq
 from redfetch import listener
 from redfetch import post_update
 from redfetch import tui
@@ -26,7 +27,7 @@ from redfetch import tui_servers
 from redfetch.sync_types import SyncOutcome
 from redfetch.tui_settings import LAUNCH_HELP
 
-from conftest import _eq_folder, _install_settings
+from conftest import LIVE_HOST, TEST_HOST, _client_folder, _eq_folder, _install_settings
 from test_laa import _eq
 
 SIZE = (130, 55)
@@ -644,6 +645,131 @@ def test_a_new_folder_reaches_the_settings_tab(app, tmp_path):
         assert app.query_one("#dl_path_input", Input).value == str(downloads)
         assert str(downloads) in app.query_one("#vvmq_path_input", Input).value
         assert app.query_one("#eq_maps").disabled is False
+
+    _drive(app, steps)
+
+
+def test_another_clients_folder_is_saved_with_a_warning(app, tmp_path):
+    """eqhost.txt can be edited, so it isn't grounds for a refusal."""
+    folder = _client_folder(tmp_path, "test server", TEST_HOST)
+
+    async def steps(pilot):
+        app.handle_input_update("eq_path_input", str(folder))
+        assert app.eq_path == str(folder)
+        assert "That looks like a Test folder, and you're on RoF2." in app.toasts
+
+    _drive(app, steps)
+
+
+# --- finding the EverQuest folder ----------------------------------------------
+
+
+@pytest.fixture
+def unsure_folders(app, tmp_path, registry):
+    """RoF2 has no folder, and the two on this PC have no readable host. One has brackets."""
+    config.update_setting(["EQPATH"], None, env="EMU")
+    app.load_env_state()
+    folders = [_client_folder(tmp_path, name) for name in ("one [TAKP]", "two")]
+    registry.ran(*folders)
+    return [str(folder) for folder in folders]
+
+
+async def _folder_list(app, pilot):
+    await _until(pilot, lambda: isinstance(app.screen, tui_modals.EQFolderScreen))
+    await pilot.pause()
+    return app.screen.query_one(OptionList)
+
+
+def test_startup_offers_the_folders_it_isnt_sure_of(app, unsure_folders):
+    async def steps(pilot):
+        listed = await _folder_list(app, pilot)
+        assert [str(option.prompt) for option in listed.options] == [
+            f"{folder}\n  Windows run history" for folder in unsure_folders
+        ]
+        await pilot.press("down", "enter")
+        await _until(pilot, lambda: app.eq_path == unsure_folders[1])
+        assert "EverQuest folder updated" in app.toasts
+
+    _drive(app, steps)
+
+
+@pytest.mark.parametrize("answer, offered_again", [("#eq_folder_none", False), ("escape", True)])
+def test_none_of_these_is_for_good_but_escape_isnt_an_answer(app, unsure_folders, answer, offered_again):
+    async def steps(pilot):
+        await _folder_list(app, pilot)
+        await (pilot.click(answer) if answer.startswith("#") else pilot.press(answer))
+        await _until(pilot, lambda: not isinstance(app.screen, ModalScreen))
+        await pilot.pause()
+        assert not app.eq_path
+        assert bool(detecteq.search("EMU")) is offered_again
+
+    _drive(app, steps)
+
+
+def test_a_double_click_on_a_folder_picks_it_once(app, unsure_folders):
+    """Both clicks can arrive before the first is handled. The second then closed the screen
+    under the dialog, and the app went with it."""
+    async def steps(pilot):
+        listed = await _folder_list(app, pilot)
+        for _ in range(2):
+            listed.post_message(OptionList.OptionSelected(listed, listed.options[0], 0))
+        await _until(pilot, lambda: app.eq_path == unsure_folders[0])
+        await pilot.pause()
+        assert app.is_running and not isinstance(app.screen, ModalScreen)
+
+    _drive(app, steps)
+
+
+@pytest.mark.parametrize("size", [(130, 55), (80, 24), (62, 24)])
+def test_a_long_folder_list_keeps_its_button_on_screen(app, size):
+    folders = [detecteq.Candidate(f"C:/Games/A folder name that takes up two lines {i}/EverQuest",
+                                  detecteq.RUN_HISTORY, False) for i in range(12)]
+
+    async def steps(pilot):
+        app.push_screen(tui_modals.EQFolderScreen("Which?", folders))
+        await pilot.pause()
+        assert app.screen.region.contains_region(app.screen.query_one("#eq_folder_cancel").region)
+
+    _drive(app, steps, size=size)
+
+
+def test_detect_replaces_a_wrong_folder(app, tmp_path, registry):
+    """Nothing is offered at startup while the folder works, right or wrong."""
+    right = _client_folder(tmp_path, "right", "login.example.net")
+    registry.ran(right)
+
+    async def steps(pilot):
+        assert not isinstance(app.screen, ModalScreen)
+        app.action_detect_eq_folder()
+        await _folder_list(app, pilot)
+        await pilot.press("escape")
+        await _until(pilot, lambda: not isinstance(app.screen, ModalScreen))
+        assert app.eq_path == str(tmp_path / "EQ")
+
+        app.action_detect_eq_folder()
+        await _folder_list(app, pilot)
+        await pilot.press("enter")
+        await _until(pilot, lambda: app.eq_path == str(right))
+
+    _drive(app, steps)
+
+
+def test_detect_says_what_to_do_when_it_finds_nothing(app):
+    async def steps(pilot):
+        app.action_detect_eq_folder()
+        await _until(pilot, lambda: app.toasts)
+        assert app.toasts == ["No other EverQuest folder found. Start EverQuest, then press Detect again."]
+
+    _drive(app, steps)
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="the search reads Windows' own records")
+def test_the_detect_button_detects(app):
+    async def steps(pilot):
+        app.query_one(TabbedContent).active = "settings"
+        await pilot.pause()
+        await pilot.click("#detect_eq_path")
+        await _until(pilot, lambda: any("press Detect again" in toast for toast in app.toasts))
 
     _drive(app, steps)
 

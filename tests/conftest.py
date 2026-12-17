@@ -1,11 +1,13 @@
 """Helpers shared across the test suite."""
 import os
+import struct
 
 import pytest
 from dynaconf import Dynaconf
 from rich.text import Text
 
 from redfetch import config
+from redfetch import detecteq
 
 
 def flat_output(result):
@@ -50,6 +52,15 @@ def _install_settings(tmp_path, monkeypatch, local_toml="", bundle_toml=None, en
     return real
 
 
+@pytest.fixture(autouse=True)
+def no_real_everquest(monkeypatch):
+    """Hide this PC's own EverQuest folders: a blank EQPATH is searched for at every start,
+    so an unfaked test would find, and save, the developer's."""
+    monkeypatch.setattr(detecteq, "reg", None)
+    monkeypatch.setattr(detecteq, "_usual_folders", list)
+    monkeypatch.setattr(detecteq, "_running_folders", list)
+
+
 @pytest.fixture
 def live_settings(tmp_path, monkeypatch):
     """The bundled settings on Live, with every folder under tmp_path."""
@@ -67,6 +78,65 @@ def _eq_folder(tmp_path, name="EQ"):
     folder.mkdir()
     (folder / "eqgame.exe").write_bytes(b"MZ")
     return folder
+
+
+def _client_folder(parent, name, host=None, *, rof2=False, played=None):
+    """An EverQuest folder as client_type sees one: its eqhost.txt, its build, its last session."""
+    from test_laa import _pe_bytes
+
+    folder = parent / name
+    folder.mkdir(parents=True)
+    exe = bytearray(_pe_bytes())
+    if rof2:
+        exe[0x88:0x8C] = struct.pack("<I", 1368253839)  # TimeDateStamp, as read from a real RoF2
+    (folder / "eqgame.exe").write_bytes(exe)
+    if host is not None:
+        (folder / "eqhost.txt").write_text(f"[LoginServer]\nHost={host}\n", encoding="utf-8")
+    if played is not None:
+        (folder / "Logs").mkdir()
+        (folder / "Logs" / "dbg.txt").touch()
+        os.utime(folder / "Logs" / "dbg.txt", (played, played))
+    return folder
+
+
+LIVE_HOST = "lvseq-live-l01.everquest.com:15900"
+TEST_HOST = "lvseq-test-l01.everquest.com:15900"
+EMU_HOST = "login.projecteq.net:5998"
+
+
+class FakeRegistry:
+    """Stands in for the two registry readers; `reads` lists the keys that were opened."""
+
+    def __init__(self, monkeypatch):
+        self.keys = {}
+        self.reads = []
+        monkeypatch.setattr(detecteq, "_reg_values", self._values)
+        monkeypatch.setattr(detecteq, "_reg_subkeys", self._subkeys)
+
+    def _values(self, hive, subkey, view=0):
+        self.reads.append(subkey)
+        return self.keys.get((hive, subkey), {})
+
+    def _subkeys(self, hive, subkey, view=0):
+        self.reads.append(subkey)
+        prefix = subkey + "\\"
+        return [key[len(prefix):] for h, key in self.keys if h == hive and key.startswith(prefix)]
+
+    def ran(self, *folders, exe="eqgame.exe", suffix=".FriendlyAppName", key=detecteq._RUN_HISTORY_KEYS[0]):
+        """Windows remembers running exe from each folder."""
+        names = self.keys.setdefault(("HKEY_CURRENT_USER", key), {})
+        names.update({f"{folder}{os.sep}{exe}{suffix}": "EverQuest" for folder in folders})
+
+    def installed(self, folder, name="DGC-EverQuest"):
+        self.keys[("HKEY_CURRENT_USER", rf"{detecteq._UNINSTALL_KEY}\{name}")] = {
+            "DisplayIcon": f"{folder}{os.sep}Everquest.ico",
+            "UninstallString": f"{folder}{os.sep}Uninstaller.exe",
+        }
+
+
+@pytest.fixture
+def registry(monkeypatch):
+    return FakeRegistry(monkeypatch)
 
 
 def _install_macroquest(tmp_path, env="LIVE"):

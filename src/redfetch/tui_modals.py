@@ -11,11 +11,14 @@ from textual_fspicker.parts import DirectoryNavigation
 # textual framework
 from textual import on
 from textual.app import ComposeResult
-from textual.containers import Center, Grid
+from textual.containers import Center, Grid, VerticalGroup
+from textual.content import Content
 from textual.screen import ModalScreen, ScreenResultType
-from textual.widgets import Button, Input, Label
+from textual.widgets import Button, Input, Label, OptionList
+from textual.widgets.option_list import Option
 
 # local
+from redfetch import detecteq
 from redfetch import post_update
 from redfetch import processes
 
@@ -116,6 +119,40 @@ class SourceTypeScreen(DialogScreen[str | None]):
             Center(Button("Cancel", variant="default", id="source_cancel", action="screen.dismiss")),
             id="dialog",
         )
+
+
+class EQFolderScreen(DialogScreen[str | None]):
+    """Pick an EverQuest folder."""
+
+    BINDINGS = [("escape", "dismiss", "Cancel")]
+    DECLINED = "declined"
+
+    def __init__(self, question: str, candidates: list[detecteq.Candidate], *,
+                 can_decline: bool = False) -> None:
+        super().__init__()
+        self._question = question
+        self._candidates = candidates
+        self._can_decline = can_decline
+
+    def compose(self) -> ComposeResult:
+        with VerticalGroup(classes="dialog_box"):
+            yield Label(self._question, classes="dialog_title")
+            yield OptionList(
+                *(Option(Content.assemble(candidate.path, "\n", (f"  {candidate.source}", "dim")),
+                         id=candidate.path)
+                  for candidate in self._candidates),
+                id="eq_folder_list",
+            )
+            with Center():
+                if self._can_decline:
+                    yield Button("None of these", id="eq_folder_none",
+                                 action=f"screen.dismiss('{self.DECLINED}')")
+                else:
+                    yield Button("Cancel", id="eq_folder_cancel", action="screen.dismiss")
+
+    def on_option_list_option_selected(self, event: OptionList.OptionSelected) -> None:
+        if self.is_current:  # a double-click sends two
+            self.dismiss(event.option_id)
 
 
 class FolderPicker(SelectDirectory):

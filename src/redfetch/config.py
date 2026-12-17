@@ -216,7 +216,7 @@ def initialize_config():
 
 
 def self_heal_eqpath() -> None:
-    """Fill a blank or broken EQ PATH from autologin's login.db, per env."""
+    """Fill a blank or broken EQPATH from autologin or various pc scans."""
     from redfetch import utils, detecteq
 
     for env in ENVS:
@@ -225,22 +225,20 @@ def self_heal_eqpath() -> None:
             # Spelled inline: config must not import servers.
             if env in MULTI_SERVER_ENVS and env_settings.get("ACTIVE_SERVER"):
                 continue  # AutoLogin's shared emu path isn't tied to the active server.
-            stored = env_settings.get("EQPATH")
-            if stored and detecteq.is_valid_eq_dir(stored):
+            if detecteq.is_valid_eq_dir(env_settings.get("EQPATH")):
                 continue  # heal only when blank or broken
 
-            vvmq_id = utils.get_current_vvmq_id(env)
-            if not vvmq_id:
-                continue
-            vvmq = utils.resolve_special_destination(
-                env_settings.SPECIAL_RESOURCES.get(vvmq_id), env_settings.DOWNLOAD_FOLDER
-            )
-            if not vvmq:
-                continue
-
-            detected = detecteq.read_autologin_eq_path(os.path.join(vvmq, "config"), env)
-            if detected and detected != stored: 
-                update_setting(["EQPATH"], detected, env=env)
+            vvmq = utils.get_vvmq_path(env)
+            folder = detecteq.read_autologin_eq_path(vvmq and os.path.join(vvmq, "config"), env)
+            source = detecteq.AUTOLOGIN
+            # A folder that's set but missing may be on an unplugged drive, so that's asked about instead.
+            if not folder and env == settings.ENV and not env_settings.get("EQPATH"):
+                match = detecteq.settled(detecteq.search(env))
+                if match:
+                    folder, source = match.path, match.source
+            if folder:
+                update_setting(["EQPATH"], folder, env=env)
+                print(f"{ENVS[env]} EverQuest folder: {folder} ({source})")
         except Exception:
             continue  # we're not stopping for this
 
@@ -553,7 +551,9 @@ def active_settings():
 
 def reload_settings():
     """Reload settings from disk, cached env views included."""
+    env = settings.ENV
     settings.reload()
+    settings.set("ENV", env, validate=False)  # .env doesn't know about a client picked for this run only
     settings.__core__.config.env_cache.clear()
 
 

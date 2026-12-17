@@ -11,6 +11,7 @@ from pathlib import Path
 # Third-party
 from platformdirs import user_config_dir
 from rich.console import Console
+from rich.markup import escape
 from rich.panel import Panel
 from rich.prompt import Prompt, Confirm, PromptBase
 from rich.text import Text
@@ -19,8 +20,9 @@ from tomlkit import TOMLDocument
 
 # Custom
 from redfetch import detecteq
+from redfetch import servers
+from redfetch import utils
 from redfetch.config import ENVS, _descend_tables, load_config, own_pyapp_exe, save_config
-from redfetch.detecteq import find_everquest_uninstall_location
 
 console = Console()
 
@@ -228,27 +230,6 @@ def is_configured(default_config_dir: str | None = None) -> bool:
     return os.path.exists(os.path.join(config_dir, ".env"))
 
 
-def update_setting(doc: TOMLDocument, table_path: str, key_name: str, new_value, friendly_name: str):
-    """Update a setting in the TOML document with user confirmation."""
-    current_section = _descend_tables(doc, table_path.split('.'))
-    existing_value = current_section.get(key_name, None)
-
-    if existing_value == new_value:
-        console.print(f"[green]{friendly_name} already set to:[/green] {new_value}")
-        return False
-    elif existing_value:
-        console.print(f"\n[yellow]Existing {friendly_name} found:[/yellow] {existing_value}")
-        console.print(f"[yellow]New {friendly_name} detected:[/yellow] {new_value}")
-        if not Confirm.ask(f"Would you like to overwrite the existing {friendly_name} with the new one?"):
-            console.print(f"[cyan]Existing {friendly_name} retained.[/cyan]")
-            return False
-    else:
-        console.print(Panel(f"\n[bold green]{friendly_name}: {new_value}[/bold green]", expand=False))
-
-    current_section[key_name] = new_value
-    return True
-
-
 def _read_env_file(env_file_path: str) -> str | None:
     """Read REDFETCH_ENV from an env file."""
     try:
@@ -372,6 +353,89 @@ def _greet_wizards() -> None:
         raise SystemExit(1)
 
 
+def pick_folder(question: str, options: list[str], none_label: str) -> int | None:
+    """Ask with a numbered list; None when the user picks none_label, the last one."""
+    console.print(f"\n{question}")
+    for number, option in enumerate((*options, none_label), start=1):
+        console.print(f"  {number}. {escape(option)}", highlight=False)
+    numbers = [str(number) for number in range(1, len(options) + 2)]
+    choice = int(Prompt.ask("Enter your choice", choices=numbers)) - 1
+    return choice if choice < len(options) else None
+
+
+def describe_folder(candidate: detecteq.Candidate) -> str:
+    return f"{candidate.path}   ({candidate.source})"
+
+
+def _find_eq_folders(doc: TOMLDocument) -> bool:
+    """Set the EverQuest folders we're sure of and ask about the rest; True when doc changed."""
+    tables = {env: _descend_tables(doc, [env]) for env in ENVS}
+
+    def search(env: str) -> list[detecteq.Candidate]:
+        mq_folder = servers._walk_get(
+            tables[env], ("SPECIAL_RESOURCES", utils.get_current_vvmq_id(env), "custom_path")
+        )
+        return detecteq.search_for(env, tables, mq_folder)
+
+    found = {}
+    for env in ENVS:
+        match = detecteq.settled(search(env))
+        if match:
+            tables[env]["EQPATH"] = match.path
+            found[env] = match
+    unsettled = {env: candidates for env in ENVS if (candidates := search(env))}
+    if not found and not unsettled:
+        return False
+
+    console.print("\n[bold cyan][italic]\"Behold, an elder realm forged before Napster's rise[/italic]\":[/bold cyan]")
+    if found:
+        console.print("\n[yellow]EverQuest folders found:[/yellow]")
+        for env in ENVS:
+            if env in found:
+                console.print(f"  {ENVS[env]:<6} {escape(describe_folder(found[env]))}", highlight=False)
+    _ask_eq_folders(tables, unsettled)
+    console.print("\n[cyan]You can change these in Settings.[/cyan]")
+    return True
+
+
+def _ask_eq_folders(tables: dict, unsettled: dict[str, list[detecteq.Candidate]]) -> None:
+    """Ask which of a client's folders to use, and which client an unknown folder is for."""
+    def decline(env: str, candidates: list[detecteq.Candidate]) -> None:
+        tables[env][detecteq.DECLINED_KEY] = [
+            *(tables[env].get(detecteq.DECLINED_KEY) or []), *(c.path for c in candidates)
+        ]
+
+    unknown: dict[detecteq.Candidate, list[str]] = {}
+    for env, candidates in unsettled.items():
+        if not candidates[0].sure:
+            for candidate in candidates:
+                unknown.setdefault(candidate, []).append(env)
+            continue
+        choice = pick_folder(f"[yellow]Which is your {ENVS[env]} EverQuest folder?[/yellow]",
+                             [describe_folder(candidate) for candidate in candidates], "Skip")
+        if choice is None:
+            decline(env, candidates)
+        else:
+            tables[env]["EQPATH"] = candidates[choice].path
+
+    answered = set()
+    for candidate, envs in unknown.items():
+        envs = [env for env in envs if env not in answered]
+        if not envs:
+            continue
+        choice = pick_folder(
+            "[yellow]Which client is this folder for?[/yellow]\n"
+            f"[cyan]{escape(describe_folder(candidate))}[/cyan]",
+            [ENVS[env] for env in envs], "Skip",
+        )
+        if choice is None:
+            for env in envs:
+                decline(env, [candidate])
+        else:
+            tables[envs[choice]]["EQPATH"] = candidate.path
+            answered.add(envs[choice])
+
+
 def first_run_setup():
     default_config_dir = user_config_dir("redfetch", "RedGuides")
 
@@ -400,8 +464,6 @@ def first_run_setup():
         else:
             console.print("[bold red]The .env file was not found. Rerunning setup.[/bold red]")
 
-    eq_path = find_everquest_uninstall_location()
-
     _greet_wizards()
 
     config_dir = setup_directories()
@@ -410,39 +472,6 @@ def first_run_setup():
     
     settings_file = os.path.join(config_dir, "settings.local.toml")
     doc = load_config(settings_file)
-
-    # Handle EQ path settings
-    try:
-        existing_eq_path = doc.get("LIVE", {}).get("EQPATH", None)
-        if eq_path:
-            if existing_eq_path:
-                if existing_eq_path == eq_path:
-                    console.print(f"\n[green]EQ path is already set to the detected path:[/green] [yellow]{eq_path}[/yellow]")
-                else:
-                    console.print(f"\n[cyan]Existing EQ path found:[/cyan] [yellow]{existing_eq_path}[/yellow]")
-                    console.print(f"\n[bold cyan][italic]\"Behold, an elder realm forged before Napster's rise[/italic]\"[/bold cyan]\n[cyan]{eq_path}[/cyan]")
-                    if Confirm.ask("Do you want to overwrite the existing EQ path with the detected one?"):
-                        eq_path_updated = update_setting(
-                            doc, 'LIVE', 'EQPATH', eq_path, 'EQ path'
-                        )
-                        if eq_path_updated:
-                            save_config(settings_file, doc)
-                            console.print(f"[green]EQ path updated in {settings_file}[/green]")
-                        else:
-                            console.print(f"[yellow]No changes made to EQ path in {settings_file}[/yellow]")
-            else:
-                console.print("\n[bold cyan][italic]\"Behold, an elder realm forged before Napster's rise[/italic]\":[/bold cyan]")
-                console.print(f"\n[yellow]EverQuest detected at:[/yellow]\n[cyan]{eq_path}[/cyan]")
-                if CustomConfirm.ask("Use this as your 'Live' EverQuest path?"):
-                    eq_path_updated = update_setting(
-                        doc, 'LIVE', 'EQPATH', eq_path, 'EQ path'
-                    )
-                    if eq_path_updated:
-                        save_config(settings_file, doc)
-                    else:
-                        console.print(f"[yellow]No changes made to EQ path in {settings_file}[/yellow]")
-    except Exception as e:
-        console.print(f"[bold red]Error handling EQ path settings: {e}[/bold red]")
 
     # Handle RedGuides Utility paths
     utility_paths = get_rg_utility_paths()
@@ -497,6 +526,13 @@ def first_run_setup():
 
         if settings_updated:
             save_config(settings_file, doc)
+
+    # AutoLogin may know the correct EQ folder, so check there first
+    try:
+        if _find_eq_folders(doc):
+            save_config(settings_file, doc)
+    except Exception as e:
+        console.print(f"[bold red]Error handling EverQuest folders: {escape(str(e))}[/bold red]")
 
     # Windows-only: optional Desktop shortcut (ask last)
     if platform.system() == "Windows":

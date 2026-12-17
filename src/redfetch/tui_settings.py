@@ -117,13 +117,22 @@ class SettingsTab(ScrollableContainer):
                 "The EverQuest directory, the one with eqgame.exe."
             ),
         )
-        yield Input(
-            placeholder=f"{input_verb} your EverQuest directory",
-            id="eq_path_input",
-            tooltip=(
-                "The EverQuest directory, the one with eqgame.exe."
-            ),
-        )
+        with HorizontalGroup(id="eq_path_row"):
+            yield Input(
+                placeholder=f"{input_verb} your EverQuest directory",
+                id="eq_path_input",
+                tooltip=(
+                    "The EverQuest directory, the one with eqgame.exe."
+                ),
+            )
+            if sys.platform == "win32":
+                yield Button(
+                    "Detect",
+                    id="detect_eq_path",
+                    variant="default",
+                    action="app.detect_eq_folder",
+                    tooltip="Look for EverQuest on this PC. If yours isn't listed, start EQ and try again.",
+                )
 
     def _maps_cells(self) -> ComposeResult:
         yield Label("Maps:", classes="left_middle")

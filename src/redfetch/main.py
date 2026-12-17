@@ -112,16 +112,25 @@ def _usage_errors():
         raise typer.BadParameter(str(exc)) from exc
 
 
-def _require_eq_folder(folder: str) -> None:
+def _require_eq_folder(folder: str, env: str) -> str:
+    """The EverQuest folder the user means, with a warning when it's another client's."""
     if not folder:
         raise typer.BadParameter("An EverQuest folder is required.")
-    if not detecteq.is_valid_eq_dir(folder):
-        raise typer.BadParameter(f"No eqgame.exe in {folder}, so it isn't an EverQuest folder.")
+    resolved = detecteq.resolve_eq_dir(folder)
+    if not resolved:
+        raise typer.BadParameter(
+            f"No eqgame.exe in {folder}, so it isn't an EverQuest folder. {detecteq.FIND_FOLDER_TIP}"
+        )
+    other = detecteq.other_client(resolved, env)
+    if other:
+        console.print(f"[yellow]That looks like a {other} folder, not a {config.ENVS[env]} one.[/yellow]")
+    return resolved
 
 
 def _apply_client_override(client: Env | None = None) -> None:
     if client is not None and client.value != config.settings.ENV:
         config.select_environment_in_memory(client.value)
+        config.self_heal_eqpath()  # startup only searched for the saved client's folder
 
 
 def _initialize_auth():
@@ -199,6 +208,29 @@ async def handle_download_watched_async(db_path: str, headers: dict) -> bool:
     return outcome.success
 
 
+def _ask_eq_folder() -> None:
+    """Ask once about EverQuest folders that startup found but wasn't sure of."""
+    from redfetch.config_firstrun import describe_folder, pick_folder
+
+    if not sys.stdin.isatty():
+        return
+    env = config.settings.ENV
+    candidates = detecteq.search(env)
+    if not candidates:
+        return
+    try:
+        choice = pick_folder(
+            f"[yellow]Is one of these your {config.ENVS[env]} EverQuest folder?[/yellow]",
+            [describe_folder(candidate) for candidate in candidates], "None of these",
+        )
+    except (KeyboardInterrupt, EOFError):
+        return  # not an answer, so it's asked again next time
+    if choice is None:
+        detecteq.decline(env, candidates)
+    else:
+        config.update_setting(["EQPATH"], candidates[choice].path, env=env)
+
+
 async def update_command_async(db_name: str, db_path: str, force: bool) -> None:
     await asyncio.to_thread(sweep_stale_update_debris)
     headers = await auth.get_api_headers()
@@ -244,6 +276,7 @@ def update_command(
         _headless_update(client=client, force=force)
         return
     db_name, db_path = initialize_db_only(client=client)
+    _ask_eq_folder()
     asyncio.run(update_command_async(db_name=db_name, db_path=db_path, force=force))
 
 
@@ -688,9 +721,9 @@ def server_command(
             # headless/no-stdin: can't configure interactively
             console.print(f"[red]'{slug}' isn't set up; it needs an EverQuest folder.[/red]")
             raise typer.Exit(1)
-        _require_eq_folder(folder)
+        folder = _require_eq_folder(folder, server_env)
         servers.add_server(slug, env=server_env, eqpath=folder)
-        console.print(f"Server '{slug}' added.")
+        console.print(f"Server '{slug}' added: {escape(folder)}")
 
     # never persist a server slug as REDFETCH_ENV.
     if config.settings.ENV != server_env:
@@ -716,7 +749,6 @@ def _server_add(slug: str | None, *, eqpath: Path | None, label: str | None,
         raise typer.BadParameter(
             "Usage: redfetch server add <name> --eqpath <EverQuest folder>"
         )
-    _require_eq_folder(str(eqpath))
     slug = slug.strip().lower()
     with _usage_errors():
         # A known slug belongs to its bundled env; new customs go to the only emu env.
@@ -727,10 +759,12 @@ def _server_add(slug: str | None, *, eqpath: Path | None, label: str | None,
                 "--label, --guide and --shortname only apply to a custom server; "
                 f"redfetch already has them for '{slug}'."
             )
-        servers.add_server(slug, env=server_env, eqpath=str(eqpath), label=label,
+        folder = _require_eq_folder(str(eqpath), server_env)
+        servers.add_server(slug, env=server_env, eqpath=folder, label=label,
                            patcher_url=patcher_url, patcher_exe=patcher_exe,
                            guide=guide, shortname=shortname)
-    console.print(f"Server '{slug}' added. Switch to it with: redfetch server {slug}")
+    console.print(f"Server '{slug}' added: {escape(folder)}")
+    console.print(f"Switch to it with: redfetch server {slug}")
 
 
 @app.command(
