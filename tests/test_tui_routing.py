@@ -54,9 +54,13 @@ def fake_app():
 
 class FakeSelect:
     def __init__(self):
-        self.display = True
+        self.unused = False
         self.server_rows: list = []
         self.value = None
+
+    def set_class(self, add, name):
+        assert name == "-unused"  # the class the stylesheet hides it by
+        self.unused = add
 
     def replace_options(self, options):
         self.server_rows = options
@@ -468,7 +472,7 @@ def test_server_select_hidden_on_single_server_client(fake_app):
     app.current_env = "LIVE"
     select = FakeSelect()
     tui_widgets.sync_server_select(_fake_tab(app, select), "server_select")
-    assert select.display is False
+    assert select.unused is True
 
 
 def test_server_select_shown_and_synced_on_emu(fake_app, monkeypatch):
@@ -479,7 +483,7 @@ def test_server_select_shown_and_synced_on_emu(fake_app, monkeypatch):
     )
     select = FakeSelect()
     tui_widgets.sync_server_select(_fake_tab(app, select), "server_select")
-    assert select.display is True
+    assert select.unused is False
     assert [(str(prompt), value) for prompt, value in select.server_rows] == [
         (config.BARE_SERVER_LABEL, tui.BARE_SETUP_ID),
         ("Project Lazarus", "lazarus"),

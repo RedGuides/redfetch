@@ -11,10 +11,11 @@ from textwrap import dedent
 from types import SimpleNamespace
 
 import pytest
+from textual.geometry import Size
 from textual.screen import ModalScreen
 from textual.widgets import (
-    Button, Checkbox, Footer, HelpPanel, Input, KeyPanel, Label, Link, Log, Markdown, OptionList,
-    Select, Static, Switch, TabbedContent, TabPane, Tabs,
+    Button, Checkbox, Digits, Footer, HelpPanel, Input, KeyPanel, Label, Link, Log, Markdown,
+    OptionList, Select, Static, Switch, Tab, TabbedContent, TabPane, Tabs,
 )
 
 from redfetch import config
@@ -108,8 +109,30 @@ def _text(app, widget):
 def _card(app):
     """The Fetch card's sentence, muted line, percentage and button label."""
     button = app.query_one("#update_watched", Button)
-    return (*(_text(app, f"#fetch_{part}") for part in ("sentence", "detail", "percent")),
-            button.label.plain)
+    digits = app.query_one("#fetch_digits", Digits)
+    sentence = _text(app, "#fetch_sentence")
+    if digits.display:  # a window with room draws the count big, beside the rest
+        sentence = f"{digits.value} {sentence}"
+    return (sentence, _text(app, "#fetch_detail"), _text(app, "#fetch_percent"), button.label.plain)
+
+
+NAMES = ("Very Vanilla MQ Live", "rgmercs", "Brewall's EverQuest Maps")
+
+
+def _waiting(names=NAMES):
+    """What the startup check leaves on the app when these have a new version."""
+    return tuple(tui_fetch.Change(name, "outdated") for name in names)
+
+
+def _listed(app):
+    """The list on Fetch: its heading, then each row it shows as "name: status"."""
+    rows = [row for row in app.query(".change") if row.display]
+    return [_text(app, "#changes_heading"), *(
+        ": ".join(filter(None, (str(label.render()) for label in row.query(Label)))) for row in rows)]
+
+
+def _tabs(app):
+    return "|".join(tab.label_text for tab in app.query(Tab) if not tab.has_class("-hidden"))
 
 
 # --- workers ------------------------------------------------------------------
@@ -1092,7 +1115,7 @@ def test_the_card_fits_its_window(app, size):
     async def steps(pilot):
         app.username = "A_Really_Quite_Long_Username"
         app.is_level_2 = True
-        app.update_names = ("Very Vanilla MQ Live", "rgmercs", "Brewall's EverQuest Maps")
+        app.changes = _waiting()
         card = app.query_one("#fetch_card")
         for count in (3, 12):
             app.update_count = count
@@ -1103,7 +1126,9 @@ def test_the_card_fits_its_window(app, size):
                 widget = app.query_one(row)
                 assert app.screen.region.contains_region(widget.region), row
                 assert widget.content_size.width >= widget.render().cell_length, row
-        assert _card(app)[1] == "Very Vanilla MQ Live, rgmercs and 1 more"
+        # Where the names are listed beside the card, its own line leaves them out.
+        named = "" if size == (115, 30) else "Very Vanilla MQ Live, rgmercs and 1 more"
+        assert _card(app)[1] == named
         assert (card.region.x, card.region.width) == (4, 56)
         assert app.query_one("#update_watched").region.height == 5
         assert app.query_one("#fetch_scroll").max_scroll_y == 0
@@ -1152,6 +1177,214 @@ def test_the_footer_lists_the_keys_it_has_room_for(app, width, listed):
         await _until(pilot, lambda: app.theme != before)
 
     _drive(app, steps, size=(width, 18))
+
+
+def test_a_small_window_keeps_the_card_to_six_rows(app):
+    """40x10 as drawn: the sentence, the names, a three-row button and the checkbox fill what's
+    between the tabs and the footer. The name line and the server dropdown need a bigger window."""
+    async def steps(pilot):
+        app.username = "Redbot"
+        app.is_level_2 = True
+        app.changes = _waiting()
+        app.update_count = 3
+        await pilot.pause()
+        rows = [app.query_one(row).region for row in (
+            "#fetch_sentence", "#fetch_detail", "#update_watched", "#auto_run_vvmq")]
+        assert [(row.y, row.height) for row in rows] == [(3, 1), (4, 1), (5, 3), (8, 1)]
+        assert rows[-1].bottom == app.query_one(Footer).region.y
+        assert _card(app)[:2] == ("3 updates ready", "Very Vanilla MQ Live and 2 more")
+
+        card, checkbox = app.query_one("#fetch_card"), app.query_one("#auto_run_vvmq", Checkbox)
+        assert (card.region.x, card.region.width) == (2, 36)
+        assert checkbox.label.plain == "Start VV MQ when it's done"
+        assert checkbox.region.right <= card.region.right
+        assert not app.query_one("#fetch_account").display
+        assert app.query_one("#client_select").display and not app.query_one("#server_select").display
+        assert app.query_one("#fetch_scroll").max_scroll_y == 0
+
+    _drive(app, steps, size=(40, 10))
+
+
+def test_fetch_grows_at_the_sizes_it_was_drawn_for():
+    """A tab's room is its window less eight columns and four rows. More joins the card under
+    it from 64x40, and beside it from 114x24, where the longest shortcut still fits whole."""
+    def layout(width, height):
+        return tui_fetch.fetch_layout(Size(width - 8, height - 4))
+
+    sizes = [(40, 10), (64, 18), (64, 39), (64, 40), (113, 40), (114, 23), (114, 24), (160, 45)]
+    assert [layout(*size) for size in sizes] == [
+        "card", "card", "card", "stack", "stack", "card", "columns", "columns"]
+
+
+@pytest.mark.parametrize("size, layout, tabs", [
+    ((64, 18), "card", "Fetch|Log|Shortcuts|Servers|Settings"),
+    ((64, 40), "stack", "Fetch|Log|Servers|Settings"),
+    ((114, 24), "columns", "Fetch|Log|Servers|Settings"),
+    ((115, 30), "columns", "Fetch|Log|Servers|Settings"),
+    ((120, 30), "columns", "Fetch|Log|Servers|Settings"),
+])
+def test_a_bigger_window_adds_to_fetch(app, size, layout, tabs):
+    """The count drawn big, the box for one resource, what's changing and the shortcuts, with
+    nothing cut off and nothing to scroll. A tab has no purpose once Fetch shows its content."""
+    async def steps(pilot):
+        app.username = "Redbot"
+        app.is_level_2 = True
+        app.changes = _waiting()
+        app.current_count = 10
+        app.update_count = 3
+        await pilot.pause()
+        more = layout != "card"
+        assert (app.fetch_layout, _tabs(app)) == (layout, tabs)
+        assert _card(app)[0] == "3 updates ready"
+        assert app.query_one("#fetch_digits").display is more
+        assert app.query_one("#fetch_single").display is more
+        assert app.query_one("#fetch_more").display is more
+        fetch = app.query_one("#fetch_scroll")
+        assert (fetch.max_scroll_x, fetch.max_scroll_y) == (0, 0)
+        if not more:
+            return
+
+        assert _listed(app) == ["READY TO UPDATE", *(f"{name}: new version" for name in NAMES)]
+        assert _text(app, "#changes_current") == "10 more are up to date"
+        assert app.query_one("#fetch_sentence").region.y == app.query_one("#fetch_digits").region.bottom - 1
+        shortcuts = [button for button in app.query("#fetch_shortcuts Button") if button.display]
+        assert len(shortcuts) > 10
+        for widget in (*app.query("#fetch_more Label"), *shortcuts):
+            if not widget.region:
+                continue  # a row the list has no name for
+            assert app.screen.region.contains_region(widget.region), widget
+            text = widget.label if isinstance(widget, Button) else widget.render()
+            assert widget.content_size.width >= text.cell_length, text
+        card, column = app.query_one("#fetch_card").region, app.query_one("#fetch_more").region
+        if layout == "columns":
+            assert (column.x, column.y) == (card.right + 4, card.y + 2)
+        else:
+            assert (column.x, column.width) == (card.x, card.width) and column.y > card.bottom
+
+    _drive(app, steps, size=size)
+
+
+@pytest.mark.parametrize("size", [(64, 40), (114, 24)])
+def test_the_longest_list_fits_the_smallest_window_that_shows_it(app, size):
+    """Four names and a count of the rest is the most it takes, so a first run with forty
+    downloads scrolls nothing and pushes no shortcut off the window."""
+    async def steps(pilot):
+        app.username = "Redbot"
+        app.is_level_2 = True
+        app.changes = _waiting([f"Resource {n}" for n in range(40)])
+        app.update_count = 40
+        await pilot.pause()
+        assert _card(app)[0] == "40 updates ready"
+        assert _listed(app) == [
+            "READY TO UPDATE", *(f"Resource {n}: new version" for n in range(4)), "and 36 more"]
+        fetch = app.query_one("#fetch_scroll")
+        assert (fetch.max_scroll_x, fetch.max_scroll_y) == (0, 0)
+        assert app.query_one("#fetch_shortcuts").region.bottom <= app.query_one(Footer).region.y
+
+    _drive(app, steps, size=size)
+
+
+def test_resizing_moves_things_without_rebuilding_them(app):
+    """Crossing a size hides and shows what's already there, so what was typed and an update
+    under way survive it. Whoever was on the Shortcuts tab is taken to them on Fetch."""
+    async def steps(pilot):
+        tabs = app.query_one(TabbedContent)
+        box, button = app.query_one("#resource_id_input", Input), app.query_one("#update_watched")
+        tabs.active = "shortcuts"
+        box.value = "123"
+        app.is_updating = True
+        app._show_sync_progress(("total", 3, None))
+        for width, height, layout in ((120, 30, "columns"), (64, 18, "card"), (64, 40, "stack")):
+            await pilot.resize_terminal(width, height)
+            await _until(pilot, lambda: app.fetch_layout == layout)
+            await pilot.pause()
+            assert tabs.active == "fetch"
+            assert ("Shortcuts" in _tabs(app)) is (layout == "card")
+            assert app.query_one("#resource_id_input") is box and box.value == "123"
+            assert app.query_one("#update_watched") is button
+            assert _card(app)[0] == "Updating 1 of 3"
+
+    _drive(app, steps, size=(64, 18))
+
+
+def test_the_help_panel_takes_the_room_back(app):
+    """It's the room a tab has that counts, not the window: with the panel open beside the tabs,
+    the shortcuts go back to their own."""
+    async def steps(pilot):
+        assert (app.fetch_layout, "Shortcuts" in _tabs(app)) == ("columns", False)
+        app.action_show_help_panel()
+        await _until(pilot, lambda: app.fetch_layout == "card")
+        await pilot.pause()
+        assert "Shortcuts" in _tabs(app)
+        assert not app.query_one("#fetch_more").display
+        assert app.query_one("#fetch_scroll").max_scroll_x == 0
+
+    _drive(app, steps, size=(120, 30))
+
+
+@pytest.mark.parametrize("size, offered", [((64, 18), False), ((120, 30), True)])
+def test_the_palette_updates_one_resource_only_where_its_box_shows(app, size, offered):
+    async def steps(pilot):
+        commands = [command.title for command in app.get_system_commands(app.screen)]
+        assert ("Update Single Resource" in commands) is offered
+        assert app.query_one("#fetch_single").display is offered
+
+    _drive(app, steps, size=size)
+
+
+def test_a_long_list_shows_what_is_under_way():
+    """Five rows: four names and a count of the rest. During an update the four start at the
+    first one that isn't finished, and the list stays full to the end."""
+    def shown(*statuses):
+        changes = [tui_fetch.Change(str(n), status) for n, status in enumerate(statuses)]
+        rows, more = tui_fetch.changes_shown(changes)
+        return "".join(change.title for change in rows), more
+
+    assert shown(*["outdated"] * 5) == ("01234", 0)
+    assert shown(*["outdated"] * 40) == ("0123", 36)
+    assert shown("done", "done", "downloading", "done", "waiting", "waiting", "waiting") == ("2345", 3)
+    assert shown(*["done"] * 6, "downloading") == ("3456", 3)
+    assert shown(*["updated"] * 7) == ("0123", 3)
+
+
+@pytest.mark.parametrize("outcome, after", [
+    (UPDATED, ["UPDATED", "Very Vanilla MQ Live: updated just now", "rgmercs: updated just now"]),
+    (SyncOutcome(success=False, status="failed"),
+     ["READY TO UPDATE", *(f"{name}: new version" for name in NAMES)]),
+])
+def test_the_list_follows_an_update(app, monkeypatch, outcome, after):
+    """Each name says where it stands while the update runs, then what came in. An update that
+    didn't go through leaves the list as it was, like the count."""
+    finish = asyncio.Event()
+
+    async def run(self, resource_ids=None):
+        for event in (("total", 3, None), ("start", "1", NAMES[0]), ("done", "1", "downloaded"),
+                      ("start", "2", NAMES[1])):
+            self._show_sync_progress(event)
+        await finish.wait()
+        self._show_sync_progress(("done", "2", "downloaded"))
+        return outcome
+
+    monkeypatch.setattr(tui.Redfetch, "run_synchronization", run)
+
+    async def steps(pilot):
+        app.changes = _waiting()
+        app.update_count = 3
+        app.handle_update_watched()
+        await _until(pilot, lambda: app.progress_visible)
+        await pilot.pause()
+        assert _listed(app) == [
+            "UPDATING", "Very Vanilla MQ Live: done", "rgmercs: downloading",
+            "Brewall's EverQuest Maps: waiting"]
+        finish.set()
+        await _until(pilot, lambda: not app.is_updating)
+        await pilot.pause()
+        assert _listed(app) == after
+        if outcome is UPDATED:
+            app._show_sync_progress(("total", 0, None))  # what came in isn't waiting on the next update
+            assert app.changes == ()
+
+    _drive(app, steps, size=(120, 30))
 
 
 @pytest.mark.skipif(sys.platform != "win32", reason="redfetch only starts MacroQuest on Windows")

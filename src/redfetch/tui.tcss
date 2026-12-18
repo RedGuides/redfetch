@@ -47,6 +47,20 @@ TabPane {
     height: 1fr;
 }
 
+/* A window under 64 wide gives up margin, and the server dropdown, for content */
+Screen.-narrow {
+    TabbedContent {
+        padding: 0 2;
+    }
+    #server_select {
+        display: none;
+    }
+}
+
+#server_select.-unused {
+    display: none;
+}
+
 /* Each label sits flush over its content, with the underline exactly as wide */
 Tab {
     padding: 0;
@@ -107,8 +121,14 @@ Screen.-tiny, Screen.-short {
     max-width: 56;
 }
 
+#fetch_digits {
+    width: auto;
+    margin-right: 2;
+    text-style: bold;
+}
+
 #fetch_sentence {
-    width: 100%;
+    width: 1fr;
     margin-top: 2;
     text-style: bold;
     text-wrap: nowrap;
@@ -148,6 +168,7 @@ Screen.-tiny, Screen.-short {
 }
 
 #auto_run_vvmq {
+    max-width: 100%;
     background: transparent;
 }
 
@@ -162,17 +183,135 @@ Screen.-tiny, Screen.-short {
     text-overflow: ellipsis;
 }
 
-/* Joins the card where the window has room for it */
-#fetch_single {
-    display: none;
-}
-
 #fetch_single_label {
     margin-right: 2;
 }
 
 #resource_id_input {
     width: 1fr;
+}
+
+/* A window under 18 rows keeps the card to six */
+Screen.-tiny {
+    #fetch_sentence, #update_watched, #fetch_options {
+        margin-top: 0;
+    }
+    #update_watched {
+        height: 3;
+    }
+    #fetch_account {
+        display: none;
+    }
+}
+
+/* Fetch: what joins the card where there's room, under it or in a column beside it */
+
+#fetch_single, #fetch_more {
+    display: none;
+}
+
+#fetch_more {
+    width: 100%;
+    max-width: 56;
+    margin-top: 1;
+}
+
+#fetch_scroll.-roomy {
+    #fetch_single, #fetch_more {
+        display: block;
+    }
+}
+
+#fetch_scroll.-columns {
+    layout: horizontal;
+    #fetch_card {
+        width: 56;
+    }
+    #fetch_more {
+        width: 1fr;
+        margin: 2 0 0 4;
+    }
+}
+
+#fetch_changes {
+    margin-bottom: 1;
+}
+
+#changes_heading, .change_title {
+    width: 1fr;
+    text-wrap: nowrap;
+    text-overflow: ellipsis;
+}
+
+#changes_heading, #changes_current, .change.-rest .change_title {
+    color: $text-muted;
+}
+
+.change_status {
+    margin-left: 1;
+    &.-new {
+        color: $text-warning;
+    }
+    &.-idle {
+        color: $text-muted;
+    }
+    &.-busy {
+        color: $text-accent;
+    }
+    &.-done {
+        color: $text-success;
+    }
+    &.-failed {
+        color: $text-error;
+    }
+}
+
+/* Shortcuts as rows: each column is as wide as its longest name, or wider */
+
+.shortcut_column {
+    width: 1fr;
+    &.-run {
+        min-width: 20;
+        margin-right: 2;
+    }
+    &.-open {
+        min-width: 24;
+    }
+}
+
+.shortcut_heading {
+    width: 100%;
+    padding: 0 1;
+    &.-run {
+        color: $text-error;
+        background: $error-muted;
+    }
+    &.-folder {
+        color: $text-warning;
+        background: $warning-muted;
+    }
+    &.-file {
+        margin-top: 1;
+        color: $text-primary;
+        background: $primary-muted;
+    }
+}
+
+.shortcut_column Button {
+    width: 100%;
+    min-width: 0;
+    text-align: left;
+    content-align: left middle;
+    text-style: none;
+    background: transparent;
+    &:blur:hover {
+        background: $block-hover-background;
+    }
+    &:focus {
+        color: $block-cursor-foreground;
+        background: $block-cursor-background;
+        text-style: $block-cursor-text-style;
+    }
 }
 
 /* Log */

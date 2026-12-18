@@ -183,7 +183,7 @@ def sync_server_select(owner: Widget, select_id: str) -> None:
     app = owner.app
     select = owner.query_one(f"#{select_id}", ServerSelect)
     show = servers.is_multi_server(app.current_env)
-    select.display = show
+    select.set_class(not show, "-unused")  # the stylesheet hides it, as it does in a narrow window
     if not show:
         return
     rows, value = server_select_state(app)

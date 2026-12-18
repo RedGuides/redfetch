@@ -14,7 +14,9 @@ from dynaconf import ValidationError
 from textual import events, work
 from textual.app import App, ComposeResult, SystemCommand
 from textual.binding import Binding
-from textual.widgets import Footer, Button, Input, Label, Select, TabbedContent, TabPane, Log
+from textual.widgets import (
+    Footer, Button, ContentSwitcher, Input, Label, Select, TabbedContent, TabPane, Log,
+)
 from textual.reactive import reactive
 from textual.worker import WorkerState, WorkerFailed, get_current_worker
 from textual.screen import Screen
@@ -38,7 +40,7 @@ from redfetch import desktop_shortcut
 from redfetch import laa
 from redfetch.sync_types import ExecutionPlan, SyncEvent, SyncOutcome
 from redfetch.runtime_errors import display_fatal_error
-from redfetch.tui_fetch import FetchTab
+from redfetch.tui_fetch import Change, FetchTab, fetch_layout
 from redfetch.tui_log import LogPanel
 from redfetch.tui_modals import (
     EQFolderScreen, FolderPicker, MapsScreen, UninstallScreen, _TuiPostUpdate,
@@ -58,12 +60,12 @@ FOOTER_ROOM = {
 }
 
 
-def _update_names(execution_plan: ExecutionPlan) -> tuple[str, ...]:
-    """What Update will fetch, Very Vanilla MQ first."""
+def _changes(execution_plan: ExecutionPlan) -> tuple[Change, ...]:
+    """What Update will fetch and why, Very Vanilla MQ first."""
     vvmq_id = utils.get_current_vvmq_id()
     downloads = [a for a in execution_plan.actions.values() if a.action == "download"]
     downloads.sort(key=lambda action: action.resource_id != vvmq_id)
-    return tuple(action.title or action.resource_id for action in downloads)
+    return tuple(Change(action.title or action.resource_id, action.reason) for action in downloads)
 
 
 def _startup_update_summary(execution_plan: ExecutionPlan) -> tuple[int, str]:
@@ -79,6 +81,13 @@ def _startup_update_summary(execution_plan: ExecutionPlan) -> tuple[int, str]:
     ) else "download"
     s = "" if count == 1 else "s"
     return count, f"{count} resource{s} will {verb} if you press the big button."
+
+
+class AppTabs(TabbedContent):
+    """The tabs, which tell the app what a tab has room for."""
+
+    def on_resize(self) -> None:
+        self.app.fetch_layout = fetch_layout(self.get_child_by_type(ContentSwitcher).size)
 
 
 class Redfetch(App):
@@ -103,13 +112,17 @@ class Redfetch(App):
     is_level_2: reactive[bool | None] = reactive(None)
     # Startup update check: None = unknown, int = resources to be fetched
     update_count: reactive[int | None] = reactive(None)
-    update_names: reactive[tuple[str, ...]] = reactive(())
+    # What an update will fetch, is fetching or just fetched, and how many more are up to date
+    changes: reactive[tuple[Change, ...]] = reactive(())
+    current_count: reactive[int] = reactive(0)
     # True when nothing is installed and nothing will be
     nothing_installed: reactive[bool] = reactive(False)
     # True while the startup check is counting
     counting: reactive[bool] = reactive(False)
     # How the last update went: "success" for a few seconds, "error" until the next one
     watched_flash: reactive[str | None] = reactive(None)
+    # What Fetch has room for: "card", "stack" or "columns"
+    fetch_layout: reactive[str] = reactive("card", init=False)
 
     patcher_install_running: reactive[bool] = reactive(False)
     laa_enable_running: reactive[bool] = reactive(False)
@@ -144,12 +157,13 @@ class Redfetch(App):
         super().__init__()
         # Set before compose: the tabs read these, and widgets with a CSS transition miss a later theme.
         self.set_reactive(Redfetch.current_env, config.settings.ENV)
+        self._changing: dict[str, str] = {}  # the title of each resource an update has started
         self.load_env_state()
         self.theme = config.settings.get('THEME', 'textual-dark')
 
     def compose(self) -> ComposeResult:
         # The tabs come first, so the header's dropdowns are last in the focus order.
-        with TabbedContent():
+        with AppTabs():
             with TabPane("Fetch", id="fetch"):
                 yield FetchTab(id="fetch_scroll")
 
@@ -251,12 +265,13 @@ class Redfetch(App):
             self.action_stop_interface,
             discover=self.interface_running,
         )
-        yield SystemCommand(
-            "Update Single Resource",
-            "Update a single resource by its ID or URL",
-            self.handle_update_resource_id,
-            discover=False,
-        )
+        if self.fetch_layout != "card":  # its box is on Fetch only where there's room
+            yield SystemCommand(
+                "Update Single Resource",
+                "Update a single resource by its ID or URL",
+                self.handle_update_resource_id,
+                discover=False,
+            )
         yield SystemCommand(
             "Copy Log",
             "Copy the entire log to your clipboard",
@@ -309,6 +324,16 @@ class Redfetch(App):
                 config.update_setting(['THEME'], theme)
             except Exception as e:
                 self.notify(f"Failed to save theme preference: {e}", severity="error", markup=False)
+
+    def watch_fetch_layout(self, layout: str) -> None:
+        """A tab has no purpose once Fetch shows its content."""
+        tabbed = self.query_one(TabbedContent)
+        if layout == "card":
+            tabbed.show_tab("shortcuts")
+            return
+        if tabbed.active == "shortcuts":
+            tabbed.active = "fetch"
+        tabbed.hide_tab("shortcuts")
 
     def on_tabbed_content_tab_activated(self, event: TabbedContent.TabActivated) -> None:
         """Show the new tab's help, even while the tab bar has the focus."""
@@ -639,7 +664,8 @@ class Redfetch(App):
         self.download_folder = settings_for_env.DOWNLOAD_FOLDER or ""
         # These were about the last client or server.
         self.update_count = None
-        self.update_names = ()
+        self.changes = ()
+        self.current_count = 0
         self.nothing_installed = False
         self.watched_flash = None
         active = servers.get_active_server(env) if servers.is_multi_server(env) else None
@@ -948,6 +974,7 @@ class Redfetch(App):
     @work(group="update_group")
     async def _update_watched_worker(self) -> None:
         print("Starting update of all watched & special resources, please wait...")
+        waiting = self.changes
         try:
             outcome = await self.run_synchronization()
             # Decide and ask while is_updating still blocks client switches and a second update.
@@ -955,7 +982,9 @@ class Redfetch(App):
             self.progress_visible = False
             if outcome:
                 plan = outcome.execution_plan
-                self.update_names = ()
+                waiting = tuple(
+                    Change(title, "updated") for title, status in self.changes if status == "done")
+                self.current_count = plan.action_counts()["skip"] if plan else 0
                 self.nothing_installed = bool(plan and plan.nothing_installed())
                 self.update_count = 0
             self.watched_flash = self._report_outcome(outcome)
@@ -969,6 +998,7 @@ class Redfetch(App):
             if outcome or offering:
                 self.set_timer(6, self._clear_watched_flash)
         finally:
+            self.changes = waiting  # as they were, unless the update went through
             self.progress_visible = False
             self._offer_active = False
             self.is_updating = False
@@ -985,15 +1015,31 @@ class Redfetch(App):
             case ("total", int(total), _):
                 self.progress_done, self.progress_title = 0, ""
                 self.progress_total = total
+                self._changing = {}
+                self.changes = tuple(
+                    Change(title, "waiting") for title, status in self.changes if status != "updated")
             case ("add_total", int(extra), _):
                 # The navmesh phase names no files as it goes.
                 self.progress_title = "Nav meshes"
                 self.progress_total += extra
             case ("start", str(resource_id), title):
-                self.progress_title = title or resource_id
-            case ("done", _, _):
+                self.progress_title = self._changing[resource_id] = title or resource_id
+                self._move_change(self.progress_title, "waiting", "downloading")
+            case ("done", str(resource_id), result):
                 self.progress_done += 1
+                if title := self._changing.get(resource_id):
+                    self._move_change(
+                        title, "downloading", "done" if result == "downloaded" else "failed")
         self.progress_visible = self.progress_total > 0
+
+    def _move_change(self, title: str, was: str, status: str) -> None:
+        """Give a change its new status; one the count didn't expect joins the end."""
+        changes = list(self.changes)
+        if Change(title, was) in changes:
+            changes[changes.index(Change(title, was))] = Change(title, status)
+        else:
+            changes.append(Change(title, status))
+        self.changes = tuple(changes)
 
     async def run_synchronization(self, resource_ids=None) -> SyncOutcome:
         try:
@@ -1059,9 +1105,11 @@ class Redfetch(App):
 
     @work(group="update_group")
     async def _update_single_resource_worker(self, resource_id: str) -> None:
+        waiting, self.changes = self.changes, ()  # the list shows this one alone until it's done
         try:
             outcome = await self.run_synchronization([resource_id])
         finally:
+            self.changes = waiting
             self.progress_visible = False
             self.is_updating = False
         if not self.is_running:  # quitting cancels the sync, and the input is gone
@@ -1162,7 +1210,8 @@ class Redfetch(App):
 
         plan = prepared.execution_plan
         count, summary = _startup_update_summary(plan)
-        self.update_names = _update_names(plan)
+        self.changes = _changes(plan)
+        self.current_count = plan.action_counts()["skip"]
         self.nothing_installed = not count and plan.nothing_installed()
         self.update_count = count
         print(summary)

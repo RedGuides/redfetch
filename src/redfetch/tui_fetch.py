@@ -1,7 +1,8 @@
-"""The Fetch tab: what's waiting, the big button, and who's signed in."""
+"""The Fetch tab: the card, then what joins it in a bigger window."""
 # standard
 import sys
 from collections.abc import Sequence
+from itertools import zip_longest
 from math import cos, pi
 from typing import NamedTuple
 
@@ -14,12 +15,14 @@ from textual import on
 from textual.app import ComposeResult
 from textual.containers import HorizontalGroup, ScrollableContainer, VerticalGroup
 from textual.content import Content
-from textual.widgets import Button, Checkbox, Input, Label
+from textual.geometry import Size
+from textual.widgets import Button, Checkbox, Digits, Input, Label
 
 # local
 from redfetch import config
 from redfetch import shortcuts
 from redfetch import utils
+from redfetch.tui_shortcuts import ShortcutRows
 from redfetch.tui_widgets import with_help
 
 
@@ -35,7 +38,23 @@ UPDATE_TOOLTIP = (
     "Update all resources that you've watched, as well as those we've marked 'special' like Very Vanilla MQ and other staff picks. "
     "(Manage watched resources on the website, and opt-in or out of any 'special' resources in settings.local.toml)"
 )
+AUTO_RUN_LABEL = "Start Very Vanilla MQ when it's done"
+AUTO_RUN_LABEL_NARROW = "Start VV MQ when it's done"
 CARD_WIDTH = 56
+# The room the changes and shortcuts need to join the card: beside it, or under it.
+COLUMN_WIDTH, COLUMN_HEIGHT, STACK_HEIGHT = 50, 20, 36
+CHANGE_ROWS = 5
+# How the list words each status, and the class that colours it.
+CHANGE_STATUS = {
+    "outdated": ("new version", "-new"),
+    "not_installed": ("not installed", "-new"),
+    "install_context_changed": ("settings changed", "-new"),
+    "waiting": ("waiting", "-idle"),
+    "downloading": ("downloading", "-busy"),
+    "done": ("done", "-done"),
+    "failed": ("failed", "-failed"),
+    "updated": ("updated just now", "-done"),
+}
 
 VVMQ = shortcuts.find_runnable("vvmq")
 
@@ -68,6 +87,34 @@ class CardState(NamedTuple):
     tone: str = ""          # the sentence's class: "", "-warning" or "-error"
     press: str = "update"   # what the big button does: "update", "stop" or "start"
     percent: str = ""
+    count: str = ""         # the number the sentence starts with, drawn big where there's room
+
+
+class Change(NamedTuple):
+    """A resource that's changing, and where it stands: a key of CHANGE_STATUS."""
+
+    title: str
+    status: str
+
+
+def fetch_layout(room: Size) -> str:
+    """What Fetch shows in a room this size: the "card" alone, or more in a "stack" or in "columns"."""
+    if room.width >= CARD_WIDTH + COLUMN_WIDTH and room.height >= COLUMN_HEIGHT:
+        return "columns"
+    if room.width >= CARD_WIDTH and room.height >= STACK_HEIGHT:
+        return "stack"
+    return "card"
+
+
+def changes_shown(changes: Sequence[Change], rows: int = CHANGE_ROWS) -> tuple[Sequence[Change], int]:
+    """The changes that fit in rows, from the first one still under way, and how many more there are."""
+    if len(changes) <= rows:
+        return changes, 0
+    fit = rows - 1  # the last row counts the rest
+    under_way = next(
+        (n for n, change in enumerate(changes) if change.status in ("waiting", "downloading")), 0)
+    start = min(under_way, len(changes) - fit)
+    return changes[start:start + fit], len(changes) - fit
 
 
 def names_line(names: Sequence[str], width: int) -> str:
@@ -98,6 +145,40 @@ def also_starts_line(env: str) -> str:
     return f"Also starts {listed}."
 
 
+class ChangeList(VerticalGroup):
+    """What's changing: a heading, then a row for each resource."""
+
+    def compose(self) -> ComposeResult:
+        with HorizontalGroup():
+            yield Label("", id="changes_heading")
+            yield Label("", id="changes_current")
+        for _ in range(CHANGE_ROWS):
+            with HorizontalGroup(classes="change"):
+                yield Label("", classes="change_title")
+                yield Label("", classes="change_status")
+
+    def show(self, heading: str, changes: Sequence[Change], current: int) -> None:
+        """List the changes under heading, beside a count of what isn't changing."""
+        self.display = bool(changes)
+        are = "is" if current == 1 else "are"
+        self.query_one("#changes_heading", Label).update(heading)
+        self.query_one("#changes_current", Label).update(
+            f"{current} more {are} up to date" if current else "")
+        shown, more = changes_shown(changes)
+        lines = [(change.title, *CHANGE_STATUS[change.status]) for change in shown]
+        if more:
+            lines.append((f"and {more} more", "", "-idle"))
+        for row, line in zip_longest(self.query(".change"), lines):
+            row.display = line is not None
+            if line:
+                title, status, tone = line
+                row.set_class(not status, "-rest")
+                row.query_one(".change_title", Label).update(Content(title))
+                label = row.query_one(".change_status", Label)
+                label.update(status)
+                label.set_classes(f"change_status {tone}")
+
+
 class FetchTab(ScrollableContainer):
     """Content for the Fetch tab."""
 
@@ -112,14 +193,16 @@ class FetchTab(ScrollableContainer):
     def compose(self) -> ComposeResult:
         input_verb = "Enter" if detect_legacy_windows() else "Paste"
         with VerticalGroup(id="fetch_card"):
-            yield Label("", id="fetch_sentence")
+            with HorizontalGroup(id="fetch_headline"):
+                yield Digits("", id="fetch_digits")
+                yield Label("", id="fetch_sentence")
             with HorizontalGroup(id="fetch_detail_row"):
                 yield Label("", id="fetch_detail")
                 yield Label("", id="fetch_percent")
             yield with_help(EASY_UPDATE_HELP, Button("", id="update_watched"))  # _recompute fills it in
             with HorizontalGroup(id="fetch_options"):
                 yield with_help(AUTO_RUN_HELP, Checkbox(
-                    "Start Very Vanilla MQ when it's done",
+                    AUTO_RUN_LABEL,
                     id="auto_run_vvmq",
                     compact=True,
                     tooltip="Start Very Vanilla MQ after an update.",
@@ -148,13 +231,16 @@ class FetchTab(ScrollableContainer):
                     compact=True,
                     tooltip="Update a single resource by its ID or URL.",
                 )
+        with VerticalGroup(id="fetch_more"):
+            yield ChangeList(id="fetch_changes")
+            yield ShortcutRows(id="fetch_shortcuts")
 
     def on_mount(self) -> None:
         for attr in ("mq_down", "is_updating", "progress_visible", "progress_total",
                      "progress_done", "progress_title", "interface_running", "download_folder",
                      "current_env", "active_server", "_offer_active", "update_count",
-                     "update_names", "nothing_installed", "counting", "watched_flash",
-                     "provision_running"):
+                     "changes", "current_count", "nothing_installed", "counting", "watched_flash",
+                     "provision_running", "fetch_layout"):
             self.watch(self.app, attr, self._recompute, init=False)
         for attr in ("username", "is_level_2"):
             self.watch(self.app, attr, self._refresh_account, init=False)
@@ -261,10 +347,11 @@ class FetchTab(ScrollableContainer):
         if count:
             s = "" if count == 1 else "s"
             width = self.query_one("#fetch_detail", Label).size.width or CARD_WIDTH
+            # The list names them where it's showing.
+            names = "" if self.has_class("-roomy") else names_line(
+                [change.title for change in app.changes], width)
             ready["tooltip"] = f"{count} resource{s} ready to fetch. {UPDATE_TOOLTIP}"
-            return CardState(
-                f"{count} update{s} ready", Content(names_line(app.update_names, width)), **ready,
-            )
+            return CardState(f"update{s} ready", Content(names), count=str(count), **ready)
         if count == 0:
             if self._can_start():
                 return CardState(
@@ -277,17 +364,31 @@ class FetchTab(ScrollableContainer):
         sentence = "Checking for updates…" if app.counting else "Ready to update"
         return CardState(sentence, Content(""), **ready)
 
+    def _changes_heading(self) -> str:
+        if self.app.is_updating:
+            return "UPDATING"
+        if any(change.status == "updated" for change in self.app.changes):
+            return "UPDATED"
+        return "READY TO UPDATE"
+
     def _recompute(self) -> None:
         """Apply current app state to widgets."""
         app = self.app
+        self.set_class(app.fetch_layout != "card", "-roomy")
+        self.set_class(app.fetch_layout == "columns", "-columns")
         state = self._card_state()
         self._press = state.press
 
+        digits = self.query_one("#fetch_digits", Digits)
+        digits.display = bool(state.count) and self.has_class("-roomy")
+        digits.update(state.count)
         sentence = self.query_one("#fetch_sentence", Label)
-        sentence.update(Content(state.sentence))
+        spelled = state.count and not digits.display
+        sentence.update(Content(f"{state.count} {state.sentence}" if spelled else state.sentence))
         sentence.set_classes(state.tone)
         self.query_one("#fetch_detail", Label).update(state.detail)
         self.query_one("#fetch_percent", Label).update(state.percent)
+        self.query_one(ChangeList).show(self._changes_heading(), app.changes, app.current_count)
 
         button = self.query_one("#update_watched", Button)
         button.label = state.label
@@ -308,6 +409,11 @@ class FetchTab(ScrollableContainer):
             config.settings.from_env(app.current_env).get("AUTO_RUN_VVMQ"))
         with self.prevent(Checkbox.Changed):
             checkbox.value = auto_run == "always"
+        # Beside its label the box takes three cells, and a space either side of the label.
+        room = self.query_one("#fetch_card").size.width or CARD_WIDTH
+        label = AUTO_RUN_LABEL if cell_len(AUTO_RUN_LABEL) + 5 <= room else AUTO_RUN_LABEL_NARROW
+        if checkbox.label.plain != label:
+            checkbox.label = label
 
         self.query_one("#resource_id_input", Input).disabled = (
             app.settings_busy or not app.download_folder
