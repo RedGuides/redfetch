@@ -734,7 +734,7 @@ DialogScreen {
     background: $background-darken-2 70%;
 }
 
-/* The wide dialogs: servers (add / rename / delete) and the EverQuest folder list */
+/* The wide dialogs: servers (add / rename / delete) */
 
 .dialog_box {
     margin: 4 1;
@@ -779,10 +779,6 @@ DialogScreen {
     content-align: center middle;
 }
 
-#eq_folder_list {
-    max-height: 40vh;  /* leaves room for the button in a short window */
-}
-
 #server_dialog_error {
     color: $text-error;
     width: 1fr;
@@ -801,79 +797,140 @@ DialogScreen {
     min-width: 14;
 }
 
-/* modalscreen popups */
+/* Questions: the whole of a small window, and a panel that size in the middle of a bigger one */
 
-RestartVVMQScreen Button, MapsScreen Button, SourceTypeScreen Button, UninstallScreen Button {
-    width: 100%;
-}
-
-CloseEQScreen Center, MapsScreen Center, SourceTypeScreen Center {
-    column-span: 2;
-    width: 1fr;
-}
-
-#dialog {
-    grid-size: 2;
-    grid-gutter: 1 2;
-    margin: 4 1;
-    padding: 0 1;
-    width: 50;
-    height: 12;
-    border: thick $primary-background-darken-3;
-    background: $surface;
+QuestionScreen {
+    align: center middle;
 }
 
 #question {
-    column-span: 2;
-    height: 1fr;
-    width: 1fr;
-    content-align: center middle;
+    width: 64;
+    height: 18;
+    max-width: 100%;
+    max-height: 100%;
+    background: $background;
 }
 
-#dialog.two_row {
-    height: 9;
+/* Scrolls where a window is too small for the question */
+#question_body {
+    padding: 2 4 0 4;
+    overflow-y: auto;
+    scrollbar-size-vertical: 1;
 }
 
-/* Two rows of buttons, then a link */
-#dialog.maps {
-    height: 14;
-    grid-rows: 1fr 3 3 1;
-}
-
-#nomq:hover, #no_uninstall:hover {
-    background: $surface-darken-1;
-    border-top: tall $surface;
-}
-#uninstall_dialog {
-    grid-size: 2;
-    grid-gutter: 0 1;
-    margin: 4 1;
-    padding: 0 1;
-    width: 50;
-    height: 15;
-    border: thick $error-darken-3;
-    background: $surface;
-}
-
-#uninstall_message, #confirm_uninstall {
-    color: $text-error;
-    column-span: 2;
+#question_title {
     width: 100%;
-    content-align: center middle;
+    text-style: bold;
+    &.-error {
+        color: $text-error;
+    }
 }
 
-#uninstall_message {
-    height: 1fr;
-}
-
-#yes_uninstall {
-    background: $error 65%;
-    border-top: tall $error-lighten-1 65%;
-    border-bottom: tall $error-darken-1 35%;
+#question_about {
+    width: 100%;
     color: $text-muted;
 }
 
-#yes_uninstall:hover {
-    background: $error-darken-1 35%;
-    border-top: tall $error 35%;
+#question_about Link {
+    color: $text-muted;
+    &:hover {
+        color: $foreground;
+    }
+    &:focus {
+        color: $block-cursor-foreground;
+        background: $block-cursor-background;
+        text-style: $block-cursor-text-style;
+    }
+}
+
+#question_hint {
+    width: 100%;
+    padding: 0 4;
+    color: $text-muted;
+    background: $panel;
+    text-wrap: nowrap;
+    text-overflow: ellipsis;
+}
+
+/* The answers in a row share its width, and are as tall as the tallest */
+#answers {
+    height: auto;
+    margin-top: 1;
+    grid-gutter: 1 2;
+    Button {
+        width: 100%;
+        height: 100%;
+        min-width: 0;
+    }
+    &.-pair {
+        grid-size: 2;
+        .-across {
+            column-span: 2;
+        }
+    }
+    &.-trio {
+        grid-size: 3;
+        .-across {
+            column-span: 3;
+        }
+    }
+}
+
+/* A question with one row of answers has room for them to match the big button on Fetch */
+#yesmq, #nomq {
+    min-height: 5;
+}
+
+#eq_folder_list {
+    height: auto;
+    max-height: 8;
+    margin-top: 1;
+    padding: 0;
+    border: none;
+    background: transparent;
+    scrollbar-size-vertical: 1;
+    & > .option-list--option {
+        padding: 0 1;
+    }
+}
+
+/* A window under 64 wide gives up margin, and three answers in a row */
+QuestionScreen.-narrow {
+    #question_body {
+        padding: 2 2 0 2;
+    }
+    #question_hint {
+        padding: 0 2;
+    }
+    #answers.-trio {
+        grid-size: 2;
+        .-across {
+            column-span: 1;
+        }
+    }
+}
+
+/* A window under 18 rows gives up the blank rows and the hint */
+QuestionScreen.-tiny {
+    #question_body {
+        padding: 0 4;
+    }
+    #question_hint {
+        display: none;
+    }
+    #answers {
+        margin-top: 0;
+        grid-gutter: 0 2;
+    }
+    #yesmq, #nomq {
+        min-height: 3;
+    }
+    #eq_folder_list {
+        max-height: 5;
+        margin-top: 0;
+    }
+}
+
+QuestionScreen.-tiny.-narrow #question_body {
+    padding: 0 2;
 }

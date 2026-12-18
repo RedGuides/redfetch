@@ -701,19 +701,24 @@ def test_the_maps_offer_waits_for_an_update(app, monkeypatch):
     _drive(app, steps)
 
 
-def test_the_maps_offer_fits_a_small_window(app):
-    """Each button keeps its three rows, with the link to the UI page below them."""
+@pytest.mark.parametrize("size, rows", [((64, 18), [3, 1]), ((40, 10), [2, 2])])
+def test_the_maps_offer_fits_a_small_window(app, size, rows):
+    """Three packs across, over No thanks. They don't fit across 40 cells, so there the
+    four go two by two. Each button keeps its three rows, under the link to the UI page."""
     async def steps(pilot):
         app.push_screen(tui_modals.MapsScreen())
         await pilot.pause()
-        dialog = app.screen.query_one("#dialog")
         link = app.screen.query_one(Link)
+        buttons = list(app.screen.query(Button))
         assert link.url == UI_PAGE
-        assert [button.region.height for button in app.screen.query(Button)] == [3, 3, 3, 3]
-        assert link.region.height == 1 and dialog.region.contains_region(link.region)
-        assert app.screen.region.contains_region(dialog.region)
+        assert [button.region.height for button in buttons] == [3, 3, 3, 3]
+        tops = [button.region.y for button in buttons]
+        assert [tops.count(top) for top in sorted(set(tops))] == rows
+        assert all(button.content_size.width >= cell_len(button.label.plain) for button in buttons)
+        assert all(app.screen.region.contains_region(widget.region) for widget in (link, *buttons))
+        assert app.screen.focused is buttons[0]  # not the link, which comes first
 
-    _drive(app, steps, size=(62, 24))
+    _drive(app, steps, size=size)
 
 
 def test_reaching_level_2_recounts_the_updates(app, monkeypatch):
@@ -1016,7 +1021,7 @@ def test_a_double_click_on_a_folder_picks_it_once(app, unsure_folders):
     _drive(app, steps)
 
 
-@pytest.mark.parametrize("size", [(130, 55), (80, 24), (62, 24)])
+@pytest.mark.parametrize("size", [(130, 55), (80, 24), (62, 24), (40, 10)])
 def test_a_long_folder_list_keeps_its_button_on_screen(app, size):
     folders = [detecteq.Candidate(f"C:/Games/A folder name that takes up two lines {i}/EverQuest",
                                   detecteq.RUN_HISTORY, False) for i in range(12)]
@@ -1716,6 +1721,97 @@ def test_each_dialog_button_gives_its_answer(app):
             await _until(pilot, lambda: answers)
             assert answers == [answer], button
             assert not isinstance(app.screen, ModalScreen)
+
+    _drive(app, steps)
+
+
+def _questions(monkeypatch):
+    """Each question, as the app would ask it."""
+    monkeypatch.setattr(tui_modals.processes, "get_eqgame_process_pids", lambda: [1])  # never closes
+    folders = [
+        detecteq.Candidate(
+            r"C:\Users\Public\Daybreak Game Company\Installed Games\EverQuest", detecteq.INSTALLED, False),
+        detecteq.Candidate(r"D:\Games\EverQuest", detecteq.RUNNING, False),
+    ]
+    return [
+        tui_modals.RestartVVMQScreen, tui_modals.CloseEQScreen, tui_modals.MapsScreen,
+        tui_modals.SourceTypeScreen, tui_modals.UninstallScreen,
+        lambda: tui_modals.EQFolderScreen(
+            "Is one of these your RoF2 EverQuest folder?", folders, can_decline=True),
+    ]
+
+
+@pytest.mark.parametrize("size, panel", [
+    ((40, 10), (0, 0, 40, 10)), ((64, 18), (0, 0, 64, 18)), ((120, 30), (28, 6, 64, 18)),
+])
+def test_a_question_takes_a_small_window_whole(app, monkeypatch, size, panel):
+    """And in a bigger one it's a panel that size in the middle, its hint along the bottom."""
+    async def steps(pilot):
+        for question in _questions(monkeypatch):
+            app.push_screen(question())
+            await pilot.pause()
+            asked = app.screen.query_one("#question")
+            hint = app.screen.query_one("#question_hint", Label)
+            assert tuple(asked.region) == panel, app.screen
+            if size[1] < 18:  # its row goes to the question
+                assert not hint.display
+            else:
+                assert str(hint.render()) and hint.region.bottom == asked.region.bottom
+            app.pop_screen()
+            await pilot.pause()
+
+    _drive(app, steps, size=size)
+
+
+def test_every_question_fits_the_smallest_window(app, monkeypatch):
+    """Nothing to scroll to at 40×10: the sentence wraps, and the buttons close up under it."""
+    async def steps(pilot):
+        for question in _questions(monkeypatch):
+            app.push_screen(question())
+            await pilot.pause()
+            assert app.screen.query_one("#question_body").max_scroll_y == 0, app.screen
+            for button in app.screen.query(Button):
+                assert app.screen.region.contains_region(button.region), button
+            app.pop_screen()
+            await pilot.pause()
+
+    _drive(app, steps, size=(40, 10))
+
+
+@pytest.mark.parametrize("question, answer", [
+    (tui_modals.RestartVVMQScreen, "no"),
+    (tui_modals.UninstallScreen, False),
+    (tui_modals.SourceTypeScreen, None),
+], ids=["restart", "uninstall", "source"])
+def test_escape_is_the_answer_the_hint_names(app, question, answer):
+    """Restart and uninstall had no Escape. The hint says what it answers, so it's never yes."""
+    async def steps(pilot):
+        answers = []
+        app.push_screen(question(), answers.append)
+        await pilot.pause()
+        assert _text(app.screen, "#question_hint").startswith("Esc ")
+        await pilot.press("escape")
+        await _until(pilot, lambda: answers)
+        assert answers == [answer]
+
+    _drive(app, steps)
+
+
+def test_waiting_for_everquest_to_close_has_no_escape(app, monkeypatch):
+    """It isn't a question: it goes away when EverQuest does, or on Cancel."""
+    running = [1]
+    monkeypatch.setattr(tui_modals.processes, "get_eqgame_process_pids", lambda: running)
+
+    async def steps(pilot):
+        answers = []
+        app.push_screen(tui_modals.CloseEQScreen(), answers.append)
+        await pilot.pause()
+        await pilot.press("escape")
+        await pilot.pause()
+        assert isinstance(app.screen, tui_modals.CloseEQScreen) and not answers
+        running.clear()
+        await _until(pilot, lambda: answers)
+        assert answers == [True]
 
     _drive(app, steps)
 

@@ -11,7 +11,7 @@ from textual_fspicker.parts import DirectoryNavigation
 # textual framework
 from textual import on
 from textual.app import ComposeResult
-from textual.containers import Center, Grid, VerticalGroup
+from textual.containers import Grid, HorizontalGroup, Vertical
 from textual.content import Content
 from textual.screen import ModalScreen, ScreenResultType
 from textual.widgets import Button, Input, Label, Link, OptionList
@@ -52,19 +52,33 @@ class DialogScreen(ModalScreen[ScreenResultType]):
     """A modal with the look tui.tcss gives all our dialogs."""
 
 
-class CloseEQScreen(DialogScreen[bool]):
-    """Wait for the user to close EverQuest; dismisses True once it's gone, False on Cancel."""
+class QuestionScreen(DialogScreen[ScreenResultType]):
+    """A question: a sentence, a line about it, big buttons, and a hint along the bottom."""
+
+    AUTO_FOCUS = "#answers Button"  # past a link in the line above them
+    HINT = ""
 
     def compose(self) -> ComposeResult:
-        yield Grid(
-            Label(
-                "Close EverQuest to finish restarting MacroQuest.\n"
-                "This closes automatically once EverQuest has exited.",
-                id="question",
-            ),
-            Center(Button("Cancel", variant="default", id="canceleq")),
-            id="dialog",
-        )
+        with Vertical(id="question"):
+            with Vertical(id="question_body"):
+                yield from self.compose_question()
+            yield Label(self.HINT, id="question_hint")
+
+    def compose_question(self) -> ComposeResult:
+        """The sentence, the line about it, and the answers."""
+        yield from ()
+
+
+class CloseEQScreen(QuestionScreen[bool]):
+    """Wait for the user to close EverQuest; dismisses True once it's gone, False on Cancel."""
+
+    HINT = "Waiting for EverQuest to close"
+
+    def compose_question(self) -> ComposeResult:
+        yield Label("Close EverQuest to finish restarting Very Vanilla MQ", id="question_title")
+        yield Label("This closes by itself once EverQuest has exited.", id="question_about")
+        with Grid(id="answers"):
+            yield Button("Cancel", id="canceleq")
 
     def on_mount(self) -> None:
         self.set_interval(1.0, self._check_closed)
@@ -80,61 +94,60 @@ class CloseEQScreen(DialogScreen[bool]):
             self.dismiss(False)
 
 
-class RestartVVMQScreen(DialogScreen[str]):
+class RestartVVMQScreen(QuestionScreen[str]):
     """Ask whether to restart a running Very Vanilla MQ."""
 
-    def compose(self) -> ComposeResult:
-        yield Grid(
-            Label("Restart Very Vanilla MQ?", id="question"),
-            Button("Yes", variant="primary", id="yesmq", action="screen.dismiss('yes')"),
-            Button("No", variant="default", id="nomq", action="screen.dismiss('no')"),
-            id="dialog",
-            classes="two_row",
-        )
+    BINDINGS = [("escape", "dismiss('no')", "Not now")]
+    HINT = "Esc Not now"
+
+    def compose_question(self) -> ComposeResult:
+        yield Label("Very Vanilla MQ was updated", id="question_title")
+        yield Label("It's running. Restart it now?", id="question_about")
+        with Grid(id="answers", classes="-pair"):
+            yield Button("Restart", variant="error", id="yesmq", action="screen.dismiss('yes')")
+            yield Button("Not now", id="nomq", action="screen.dismiss('no')")
 
 
-class MapsScreen(DialogScreen[str | None]):
+class MapsScreen(QuestionScreen[str | None]):
     """Offer the map packs."""
 
     BINDINGS = [("escape", "dismiss", "No thanks")]
+    HINT = "Esc No thanks"
 
-    def compose(self) -> ComposeResult:
-        yield Grid(
-            Label("Add maps to your EverQuest folder?", id="question"),
-            *(
-                Button(label, variant="primary", id=f"maps_{value}", action=f"screen.dismiss('{value}')")
-                for label, value in config.MAPS_CHOICES
-            ),
-            Button("No thanks", variant="default", id="maps_none", action="screen.dismiss"),
-            Center(Link("Watch a UI and it installs too.", url=utils.UI_CATEGORY_URL)),
-            id="dialog",
-            classes="maps",
-        )
+    def compose_question(self) -> ComposeResult:
+        yield Label("Add maps to your EverQuest folder?", id="question_title")
+        with HorizontalGroup(id="question_about"):
+            yield Link("Watch a UI", url=utils.UI_CATEGORY_URL)
+            yield Label(" and it installs too.")
+        with Grid(id="answers", classes="-trio"):
+            for label, value in config.MAPS_CHOICES:
+                yield Button(label, variant="error", id=f"maps_{value}",
+                             action=f"screen.dismiss('{value}')")
+            yield Button("No thanks", id="maps_none", classes="-across", action="screen.dismiss")
 
 
-class SourceTypeScreen(DialogScreen[str | None]):
+class SourceTypeScreen(QuestionScreen[str | None]):
     """Ask which picker to open: "file" or "folder"."""
 
     BINDINGS = [("escape", "dismiss", "Cancel")]
+    HINT = "Esc Cancel"
 
-    def compose(self) -> ComposeResult:
-        yield Grid(
-            Label(
-                "Is your clean RoF2 copy a file (zip, iso)\n"
-                "or a folder (DVD drive, folder)?",
-                id="question",
-            ),
-            Button("File", variant="primary", id="source_file", action="screen.dismiss('file')"),
-            Button("Folder", variant="primary", id="source_folder", action="screen.dismiss('folder')"),
-            Center(Button("Cancel", variant="default", id="source_cancel", action="screen.dismiss")),
-            id="dialog",
-        )
+    def compose_question(self) -> ComposeResult:
+        yield Label("Is your clean RoF2 copy a file or a folder?", id="question_title")
+        yield Label("A file is a zip or an iso. A folder can be a DVD drive.", id="question_about")
+        with Grid(id="answers", classes="-pair"):
+            yield Button("File", variant="error", id="source_file", action="screen.dismiss('file')")
+            yield Button("Folder", variant="error", id="source_folder",
+                         action="screen.dismiss('folder')")
+            yield Button("Cancel", id="source_cancel", classes="-across", action="screen.dismiss")
 
 
-class EQFolderScreen(DialogScreen[str | None]):
+class EQFolderScreen(QuestionScreen[str | None]):
     """Pick an EverQuest folder."""
 
+    AUTO_FOCUS = "OptionList"
     BINDINGS = [("escape", "dismiss", "Cancel")]
+    HINT = "Enter picks the highlighted folder"
     DECLINED = "declined"
 
     def __init__(self, question: str, candidates: list[detecteq.Candidate], *,
@@ -144,21 +157,20 @@ class EQFolderScreen(DialogScreen[str | None]):
         self._candidates = candidates
         self._can_decline = can_decline
 
-    def compose(self) -> ComposeResult:
-        with VerticalGroup(classes="dialog_box"):
-            yield Label(self._question, classes="dialog_title")
-            yield OptionList(
-                *(Option(Content.assemble(candidate.path, "\n", (f"  {candidate.source}", "dim")),
-                         id=candidate.path)
-                  for candidate in self._candidates),
-                id="eq_folder_list",
-            )
-            with Center():
-                if self._can_decline:
-                    yield Button("None of these", id="eq_folder_none",
-                                 action=f"screen.dismiss('{self.DECLINED}')")
-                else:
-                    yield Button("Cancel", id="eq_folder_cancel", action="screen.dismiss")
+    def compose_question(self) -> ComposeResult:
+        yield Label(self._question, id="question_title")
+        yield OptionList(
+            *(Option(Content.assemble(candidate.path, "\n", (f"  {candidate.source}", "dim")),
+                     id=candidate.path)
+              for candidate in self._candidates),
+            id="eq_folder_list",
+        )
+        with Grid(id="answers"):
+            if self._can_decline:
+                yield Button("None of these", id="eq_folder_none",
+                             action=f"screen.dismiss('{self.DECLINED}')")
+            else:
+                yield Button("Cancel", id="eq_folder_cancel", action="screen.dismiss")
 
     def on_option_list_option_selected(self, event: OptionList.OptionSelected) -> None:
         if self.is_current:  # a double-click sends two
@@ -183,16 +195,17 @@ class FolderPicker(SelectDirectory):
             self.notify(self.ERROR_A_DIRECTORY_MUST_EXIST, severity="error")
 
 
-class UninstallScreen(DialogScreen[bool]):
-    """A modal screen to confirm uninstallation."""
+class UninstallScreen(QuestionScreen[bool]):
+    """Confirm uninstalling redfetch."""
 
-    def compose(self) -> ComposeResult:
-        yield Grid(
-            Label("I noticed you pressed the uninstall button.", id="uninstall_message"),
-            Label("Was that on purpose?", id="confirm_uninstall"),
-            Button("Yes, uninstall redfetch", variant="error", id="yes_uninstall",
-                   action="screen.dismiss(True)"),
-            Button("No, I often click things for no reason.", variant="default", id="no_uninstall",
-                   action="screen.dismiss(False)"),
-            id="uninstall_dialog",
-        )
+    BINDINGS = [("escape", "dismiss(False)", "No")]
+    HINT = "Esc No"
+
+    def compose_question(self) -> ComposeResult:
+        yield Label("I noticed you pressed the uninstall button.", id="question_title", classes="-error")
+        yield Label("Was that on purpose?", id="question_about")
+        with Grid(id="answers"):
+            yield Button("Yes, uninstall redfetch", variant="error", id="yes_uninstall",
+                         action="screen.dismiss(True)")
+            yield Button("No, I often click things for no reason.", id="no_uninstall",
+                         action="screen.dismiss(False)")
