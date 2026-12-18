@@ -226,7 +226,7 @@ async def sync(
     _print_plan_summary(execution_plan, local_snapshot, resource_ids=resource_ids)
 
     if on_event:
-        on_event(("total", len(execution_plan.actions), None))
+        on_event(("total", execution_plan.action_counts()["download"], None))
 
     execution_result = await sync_executor.execute_plan(
         headers=headers,

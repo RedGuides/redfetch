@@ -36,14 +36,13 @@ class _TuiPostUpdate:
         self.app.notify(message, severity="error" if error else "information", markup=False)
 
     async def confirm_restart(self) -> bool:
-        return await self.app.push_screen_wait(RunVVMQScreen(post_update.Decision.RESTART)) == "yes"
+        return await self.app.push_screen_wait(RestartVVMQScreen()) == "yes"
 
     async def ask_cold_start(self) -> post_update.ColdStartChoice:
-        return await self.app.push_screen_wait(RunVVMQScreen(post_update.Decision.COLD_START))
+        return "no"  # never asked: the checkbox on Fetch decides a cold start
 
     def auto_run_persisted(self, value: str) -> None:
-        # config already written; the handler skips the no-op write and syncs the radio set
-        self.app.handle_toggle_auto_run_vvmq(value)
+        pass  # only an asked cold start persists
 
     async def wait_for_eq_close(self) -> bool:
         return await self.app.push_screen_wait(CloseEQScreen())
@@ -81,27 +80,17 @@ class CloseEQScreen(DialogScreen[bool]):
             self.dismiss(False)
 
 
-class RunVVMQScreen(DialogScreen[post_update.ColdStartChoice]):
-    """A modal screen to ask if the user wants to run (or restart) Very Vanilla MQ."""
-
-    def __init__(self, decision=None):
-        super().__init__()
-        self._decision = decision
+class RestartVVMQScreen(DialogScreen[str]):
+    """Ask whether to restart a running Very Vanilla MQ."""
 
     def compose(self) -> ComposeResult:
-        restart = self._decision is post_update.Decision.RESTART
-        widgets = [
-            Label("Restart Very Vanilla MQ?" if restart else "Run Very Vanilla MQ?", id="question"),
+        yield Grid(
+            Label("Restart Very Vanilla MQ?", id="question"),
             Button("Yes", variant="primary", id="yesmq", action="screen.dismiss('yes')"),
             Button("No", variant="default", id="nomq", action="screen.dismiss('no')"),
-        ]
-        if not restart:
-            # Always/Never persist AUTO_RUN_VVMQ, which governs cold starts only
-            widgets.append(Center(
-                Button("Always", variant="primary", id="alwaysmq", action="screen.dismiss('always')")))
-            widgets.append(Center(
-                Button("Never", variant="default", id="nevermq", action="screen.dismiss('never')")))
-        yield Grid(*widgets, id="dialog", classes="two_row" if restart else "")
+            id="dialog",
+            classes="two_row",
+        )
 
 
 class MapsScreen(DialogScreen[str | None]):

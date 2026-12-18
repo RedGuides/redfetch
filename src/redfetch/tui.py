@@ -11,11 +11,10 @@ import httpx
 from dynaconf import ValidationError
 
 # textual framework
-from textual import work
+from textual import events, work
 from textual.app import App, ComposeResult, SystemCommand
 from textual.binding import Binding
-from textual.containers import ScrollableContainer
-from textual.widgets import Footer, Button, Header, Input, Label, Select, TabbedContent, TabPane, Log, ProgressBar, RadioSet
+from textual.widgets import Footer, Button, Input, Label, Select, TabbedContent, TabPane, Log
 from textual.reactive import reactive
 from textual.worker import WorkerState, WorkerFailed, get_current_worker
 from textual.screen import Screen
@@ -39,19 +38,32 @@ from redfetch import desktop_shortcut
 from redfetch import laa
 from redfetch.sync_types import ExecutionPlan, SyncEvent, SyncOutcome
 from redfetch.runtime_errors import display_fatal_error
-from redfetch.tui_account import AccountTab
 from redfetch.tui_fetch import FetchTab
+from redfetch.tui_log import LogPanel
 from redfetch.tui_modals import (
     EQFolderScreen, FolderPicker, MapsScreen, UninstallScreen, _TuiPostUpdate,
 )
 from redfetch.tui_servers import BUSY_MESSAGE, ProvisionProgress, ServersTab
 from redfetch.tui_settings import SettingsTab, get_staff_pick_ids_for_env
 from redfetch.tui_shortcuts import ShortcutsTab
-from redfetch.tui_widgets import (
-    BARE_SETUP_ID, ItemHelpPanel, pick_clean_source, set_tristate, tristate_label,
-)
+from redfetch.tui_widgets import BARE_SETUP_ID, ClientHeader, ItemHelpPanel, pick_clean_source
 
 # dev mode, from root dir: "hatch shell dev", then "textual run --dev .\src\redfetch\main.py"
+
+# Window widths where the layout changes, named for the size each was drawn at.
+MEDIUM, WIDE, HUGE = 64, 108, 160
+# The narrowest window whose footer has room to list each key.
+FOOTER_ROOM = {
+    "start_interface": MEDIUM, "stop_interface": MEDIUM, "cycle_theme": MEDIUM, "focus_search": 100,
+}
+
+
+def _update_names(execution_plan: ExecutionPlan) -> tuple[str, ...]:
+    """What Update will fetch, Very Vanilla MQ first."""
+    vvmq_id = utils.get_current_vvmq_id()
+    downloads = [a for a in execution_plan.actions.values() if a.action == "download"]
+    downloads.sort(key=lambda action: action.resource_id != vvmq_id)
+    return tuple(action.title or action.resource_id for action in downloads)
 
 
 def _startup_update_summary(execution_plan: ExecutionPlan) -> tuple[int, str]:
@@ -75,8 +87,11 @@ class Redfetch(App):
     # Reactive state: neutral defaults here, real values from __init__ and the startup workers
     interface_running: reactive[bool] = reactive(False, bindings=True)
     is_updating: reactive[bool] = reactive(False)
-    # single source of truth for the progress bar (and its paired resource-id input)
+    # An update's downloads, as the sync reports them; visible once it has a total
     progress_visible: reactive[bool] = reactive(False)
+    progress_total: reactive[int] = reactive(0)
+    progress_done: reactive[int] = reactive(0)
+    progress_title: reactive[str] = reactive("")
     mq_down: reactive[bool | None] = reactive(None)
     download_folder: reactive[str] = reactive("")
     eq_path: reactive[str] = reactive("")
@@ -88,7 +103,12 @@ class Redfetch(App):
     is_level_2: reactive[bool | None] = reactive(None)
     # Startup update check: None = unknown, int = resources to be fetched
     update_count: reactive[int | None] = reactive(None)
-    # Transient post-sync flash on the Easy Update button
+    update_names: reactive[tuple[str, ...]] = reactive(())
+    # True when nothing is installed and nothing will be
+    nothing_installed: reactive[bool] = reactive(False)
+    # True while the startup check is counting
+    counting: reactive[bool] = reactive(False)
+    # How the last update went: "success" for a few seconds, "error" until the next one
     watched_flash: reactive[str | None] = reactive(None)
 
     patcher_install_running: reactive[bool] = reactive(False)
@@ -100,17 +120,24 @@ class Redfetch(App):
     # True while the post-update prompts are up
     _offer_active: reactive[bool] = reactive(False)
 
-    TITLE = "  redfetch"
+    TITLE = "redfetch"
     CSS_PATH = "tui.tcss"
-    VERTICAL_BREAKPOINTS = [(0, "-short"), (36, "-tall")]
+    # Drawn at 40, 64, 120 and 160 wide, and at 10, 18 and 40 tall.
+    HORIZONTAL_BREAKPOINTS = [(0, "-narrow"), (MEDIUM, "-medium"), (WIDE, "-wide"), (HUGE, "-huge")]
+    VERTICAL_BREAKPOINTS = [(0, "-tiny"), (18, "-short"), (40, "-tall")]
 
     BINDINGS = [
         ("ctrl+q", "quit", "Quit"),
-        ("ctrl+t", "cycle_theme", "Theme"),
-        ("ctrl+f", "focus_search", "Search Log"),
         ("ctrl+s", "cycle_env", "Client"),
         Binding("ctrl+r", "start_interface", "RG.com Interface", tooltip="Download resources while you browse redguides.com"),
         Binding("ctrl+r", "stop_interface", "Stop Interface", tooltip="Other buttons are disabled until you stop the interface"),
+        ("ctrl+f", "focus_search", "Search Log"),
+        ("ctrl+t", "cycle_theme", "Theme"),
+        # The same keys again, for a window whose footer has no room to list them.
+        Binding("ctrl+r", "unlisted('start_interface')", show=False),
+        Binding("ctrl+r", "unlisted('stop_interface')", show=False),
+        Binding("ctrl+f", "unlisted('focus_search')", show=False),
+        Binding("ctrl+t", "unlisted('cycle_theme')", show=False),
     ]
 
     def __init__(self) -> None:
@@ -121,23 +148,24 @@ class Redfetch(App):
         self.theme = config.settings.get('THEME', 'textual-dark')
 
     def compose(self) -> ComposeResult:
-        yield Header()
-        yield Footer()
+        # The tabs come first, so the header's dropdowns are last in the focus order.
         with TabbedContent():
             with TabPane("Fetch", id="fetch"):
                 yield FetchTab(id="fetch_scroll")
 
-            with TabPane("Settings", id="settings"):
-                yield SettingsTab(id="settings_scroll")
-
-            with TabPane("Servers", id="servers"):
-                yield ServersTab(id="servers_scroll")
+            with TabPane("Log", id="log"):
+                yield LogPanel(id="log_panel")
 
             with TabPane("Shortcuts", id="shortcuts"):
                 yield ShortcutsTab(id="shortcuts_scroll")
 
-            with TabPane("Account", id="account"):
-                yield AccountTab(id="account_grid")
+            with TabPane("Servers", id="servers"):
+                yield ServersTab(id="servers_scroll")
+
+            with TabPane("Settings", id="settings"):
+                yield SettingsTab(id="settings_scroll")
+        yield ClientHeader()
+        yield Footer()
 
     def on_mount(self) -> None:
         log = self.query_one("#fetch_log", Log)
@@ -284,9 +312,21 @@ class Redfetch(App):
 
     def on_tabbed_content_tab_activated(self, event: TabbedContent.TabActivated) -> None:
         """Show the new tab's help, even while the tab bar has the focus."""
-        event.tabbed_content.HELP = event.pane.query_one(ScrollableContainer).HELP
+        event.tabbed_content.HELP = event.pane.children[0].HELP
         for panel in self.query(ItemHelpPanel):
             panel.refresh_help()
+
+    _footer_listed: tuple[bool, ...] = ()
+
+    def on_resize(self, event: events.Resize) -> None:
+        """Give the footer the spacing, and the keys, that fit the new width."""
+        width = event.size.width
+        for footer in self.query(Footer):
+            footer.compact = width < WIDE
+        listed = tuple(width >= room for room in FOOTER_ROOM.values())
+        if listed != self._footer_listed:
+            self._footer_listed = listed
+            self.refresh_bindings()
 
     #
     # Action handlers
@@ -301,6 +341,14 @@ class Redfetch(App):
         """Open a URL in the default browser."""
         self.open_url(href)
 
+    def action_show_tab(self, tab: str) -> None:
+        """Switch to a tab by its id."""
+        self.query_one(TabbedContent).active = tab
+
+    def action_unlisted(self, action: str) -> None:
+        """Run a key's action from a window too narrow for the footer to list it."""
+        getattr(self, f"action_{action}")()
+
     def action_cycle_env(self) -> None:
         """Cycle to the next client; its active server resumes as-is."""
         if self.settings_busy:
@@ -311,7 +359,7 @@ class Redfetch(App):
 
     def action_focus_search(self) -> None:
         """Focus the log search input."""
-        self.query_one(TabbedContent).active = "fetch"
+        self.query_one(TabbedContent).active = "log"
         self.query_one("#log_search", Input).focus()
 
     def action_cycle_theme(self) -> None:
@@ -322,12 +370,16 @@ class Redfetch(App):
 
     def check_action(self, action: str, parameters: tuple[object, ...]) -> bool | None:
         """Check if an action may run (dynamic actions)."""
-        if action == "start_interface":
-            # Hide when running, and while a provision owns the app
-            return not self.interface_running and not self.provision_running
-        if action == "stop_interface":
-            return self.interface_running  # Hide when not running
-        return True
+        listed = action != "unlisted"
+        if not listed:
+            action = str(parameters[0])
+        # Hide when running, and while a provision owns the app
+        if action == "start_interface" and (self.interface_running or self.provision_running):
+            return False
+        if action == "stop_interface" and not self.interface_running:
+            return False  # Hide when not running
+        # In a narrower window the key's unlisted twin takes it.
+        return not listed or self.size.width >= FOOTER_ROOM.get(action, 0)
 
     #
     # Input handling
@@ -497,14 +549,15 @@ class Redfetch(App):
             state = "enabled" if value else "disabled"
             self.notify(f"Staff Picks for {config.ENVS[env]} are now {state}")
 
-    def handle_toggle_auto_run_vvmq(self, value: str) -> None:
-        current_value = config.normalize_tristate(
+    def _auto_run_vvmq(self) -> str:
+        return config.normalize_tristate(
             config.settings.from_env(self.current_env).get('AUTO_RUN_VVMQ'))
-        if current_value != value:
+
+    def handle_toggle_auto_run_vvmq(self, value: str) -> None:
+        if self._auto_run_vvmq() != value:
             config.update_setting(['AUTO_RUN_VVMQ'], value, env=self.current_env)
-            self.notify(f"Start MQ post-update set to {tristate_label(value)}.")
-        with self.prevent(RadioSet.Changed):
-            set_tristate(self.query_one("#auto_run_vvmq", RadioSet), value)
+            will = "will" if value == "always" else "won't"
+            self.notify(f"Very Vanilla MQ {will} start after updates.")
 
     def handle_toggle_post_update_launch(self, target: str, enabled: bool) -> None:
         targets = shortcuts.get_post_update_targets(self.current_env)
@@ -531,12 +584,10 @@ class Redfetch(App):
             self.notify(f"Post-update launch of {label} enabled.")
 
         if enabled and target == "myseq":
-            auto_run = config.normalize_tristate(
-                config.settings.from_env(self.current_env).get("AUTO_RUN_VVMQ"))
-            if auto_run != "always":
+            if self._auto_run_vvmq() != "always":
                 self.notify(
                     "RedGuides strongly recommends using MySEQ only with MQ. "
-                    "Consider setting 'Start MQ post-update' to Yes.",
+                    "Consider ticking \"Start Very Vanilla MQ when it's done\" on Fetch.",
                     severity="warning",
                 )
 
@@ -588,9 +639,10 @@ class Redfetch(App):
         self.download_folder = settings_for_env.DOWNLOAD_FOLDER or ""
         # These were about the last client or server.
         self.update_count = None
+        self.update_names = ()
+        self.nothing_installed = False
         self.watched_flash = None
         active = servers.get_active_server(env) if servers.is_multi_server(env) else None
-        self.sub_title = config.ENVS[env] + (f" · {servers.server_label(active, env)}" if active else "")
         # Last, so the tabs it refreshes see the rest.
         self.active_server = active
 
@@ -902,9 +954,15 @@ class Redfetch(App):
             pending = await post_update.prepare(outcome)
             self.progress_visible = False
             if outcome:
+                plan = outcome.execution_plan
+                self.update_names = ()
+                self.nothing_installed = bool(plan and plan.nothing_installed())
                 self.update_count = 0
             self.watched_flash = self._report_outcome(outcome)
             offering = pending.decision is not post_update.Decision.NONE
+            # The checkbox on Fetch answers for a cold start; only a restart is a question.
+            if pending.decision is post_update.Decision.COLD_START and self._auto_run_vvmq() != "always":
+                offering = False
             if offering:
                 self._offer_active = True
                 await post_update.execute(pending, _TuiPostUpdate(self))
@@ -922,17 +980,20 @@ class Redfetch(App):
             self.notify("Update canceled.", severity="warning")
 
     def _show_sync_progress(self, event: SyncEvent) -> None:
-        """Move the progress bar along with the sync."""
-        event_type, value, _details = event
-        progress_bar = self.query_one("#update_progress", ProgressBar)
-        if event_type == "total" and value > 0:
-            self.progress_visible = True
-            progress_bar.update(total=value, progress=0)
-        elif event_type == "add_total":
-            # Extend total (e.g., for navmesh phase)
-            progress_bar.update(total=(progress_bar.total or 0) + value)
-        elif event_type == "done":
-            progress_bar.advance(1)
+        """Keep the update's progress in step with the sync."""
+        match event:
+            case ("total", int(total), _):
+                self.progress_done, self.progress_title = 0, ""
+                self.progress_total = total
+            case ("add_total", int(extra), _):
+                # The navmesh phase names no files as it goes.
+                self.progress_title = "Nav meshes"
+                self.progress_total += extra
+            case ("start", str(resource_id), title):
+                self.progress_title = title or resource_id
+            case ("done", _, _):
+                self.progress_done += 1
+        self.progress_visible = self.progress_total > 0
 
     async def run_synchronization(self, resource_ids=None) -> SyncOutcome:
         try:
@@ -976,7 +1037,7 @@ class Redfetch(App):
         return "error"
 
     def handle_update_resource_id(self) -> None:
-        # Can be invoked via palette even when the button is disabled.
+        # The palette can run this while the input is disabled.
         if self.updates_busy:
             return
 
@@ -1003,15 +1064,10 @@ class Redfetch(App):
         finally:
             self.progress_visible = False
             self.is_updating = False
-        if not self.is_running:  # quitting cancels the sync, and the button is gone
+        if not self.is_running:  # quitting cancels the sync, and the input is gone
             return
-        button = self.query_one("#update_resource_id", Button)
-        variant = self._report_outcome(outcome)
-        button.variant = variant or "primary"
-        if variant != "error":
+        if self._report_outcome(outcome) != "error":
             self.query_one("#resource_id_input", Input).value = ""
-        if outcome:
-            self.set_timer(6, lambda: setattr(button, "variant", "default"))
 
     def action_reset_downloads(self) -> None:
         if self.updates_busy:
@@ -1067,7 +1123,15 @@ class Redfetch(App):
 
     @work
     async def load_startup_status(self):
-        """Set the account level and the update badge, print an update summary, then offer maps."""
+        """Set the account level and what's waiting, print an update summary, then offer maps."""
+        self.counting = True
+        try:
+            await self._load_startup_status()
+        finally:
+            if self.is_running:  # quitting cancels this, and the tabs are gone
+                self.counting = False
+
+    async def _load_startup_status(self) -> None:
         try:
             username = await auth.get_username()
         except RuntimeError:
@@ -1096,7 +1160,11 @@ class Redfetch(App):
         self.is_level_2 = prepared.sync_info.is_level_2
         self.username = username
 
-        self.update_count, summary = _startup_update_summary(prepared.execution_plan)
+        plan = prepared.execution_plan
+        count, summary = _startup_update_summary(plan)
+        self.update_names = _update_names(plan)
+        self.nothing_installed = not count and plan.nothing_installed()
+        self.update_count = count
         print(summary)
         self._offer_maps()
 

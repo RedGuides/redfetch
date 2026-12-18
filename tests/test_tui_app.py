@@ -6,15 +6,15 @@ the tabs, markup in toasts. Each test pins something only the running app shows.
 """
 import asyncio
 import sys
+from pathlib import Path
 from textwrap import dedent
 from types import SimpleNamespace
 
 import pytest
-from textual.containers import ScrollableContainer
 from textual.screen import ModalScreen
 from textual.widgets import (
-    Button, Checkbox, HelpPanel, Input, KeyPanel, Label, Link, Log, Markdown, OptionList,
-    ProgressBar, Select, Static, Switch, TabbedContent, TabPane,
+    Button, Checkbox, Footer, HelpPanel, Input, KeyPanel, Label, Link, Log, Markdown, OptionList,
+    Select, Static, Switch, TabbedContent, TabPane, Tabs,
 )
 
 from redfetch import config
@@ -22,6 +22,7 @@ from redfetch import detecteq
 from redfetch import listener
 from redfetch import post_update
 from redfetch import tui
+from redfetch import tui_fetch
 from redfetch import tui_modals
 from redfetch import tui_servers
 from redfetch.sync_types import SyncOutcome
@@ -98,6 +99,17 @@ async def _until(pilot, condition):
             return
         await pilot.pause(0.02)
     pytest.fail("timed out waiting for the app")
+
+
+def _text(app, widget):
+    return str(app.query_one(widget).render())
+
+
+def _card(app):
+    """The Fetch card's sentence, muted line, percentage and button label."""
+    button = app.query_one("#update_watched", Button)
+    return (*(_text(app, f"#fetch_{part}") for part in ("sentence", "detail", "percent")),
+            button.label.plain)
 
 
 # --- workers ------------------------------------------------------------------
@@ -254,21 +266,18 @@ def test_a_finished_update_is_reported_under_a_dialog(app, monkeypatch):
         assert app.eq_path and app.download_folder
         assert not app.query_one("#update_watched", Button).disabled
 
-        bar = app.query_one("#update_progress", ProgressBar)
-        box = app.query_one("#resource_id_input", Input)
-        assert (bar.display, box.display) == (False, True)
         app.update_count = 5
         app.handle_update_watched()
         app.push_screen(tui_modals.UninstallScreen())
         await _until(pilot, lambda: app.progress_visible)
-        assert (bar.display, box.display) == (True, False)
-        assert (bar.total, bar.progress) == (2, 1)
+        assert (app.progress_total, app.progress_done) == (2, 1)
+        assert _card(app)[:3] == ("Updating 2 of 2", "", "50%")
         finish.set()
         await _until(pilot, lambda: not app.is_updating)
         assert "All resources updated successfully." in app.toasts
         assert app.update_count == 0
         assert app.watched_flash == "success"
-        assert (bar.display, box.display) == (False, True)
+        assert _card(app) == ("Everything is up to date", "", "", "Update 🍦")
 
     _drive(app, steps)
 
@@ -285,7 +294,6 @@ def test_a_finished_single_update_is_reported_under_a_dialog(app, monkeypatch):
         finish.set()
         await _until(pilot, lambda: not app.is_updating)
         assert "All resources updated successfully." in app.toasts
-        assert app.query_one("#update_resource_id", Button).variant == "success"
         assert box.value == ""
 
     _drive(app, steps)
@@ -343,21 +351,20 @@ def test_the_interface_takes_over_the_update_buttons(app):
     async def steps(pilot):
         big = app.query_one("#update_watched", Button)
         box = app.query_one("#resource_id_input", Input)
-        single = app.query_one("#update_resource_id", Button)
-        box.value = "123"
         await pilot.pause()
-        assert not (big.disabled or box.disabled or single.disabled)
+        assert not (big.disabled or box.disabled)
 
         app.interface_running = True
-        assert big.disabled and box.disabled and single.disabled
+        assert big.disabled and box.disabled
         assert "redguides.com" in big.tooltip
+        assert _card(app)[0] == "The RedGuides interface is running"
 
         app.is_updating = True
         assert "Stop" in big.label.plain and not big.disabled
         app.is_updating = False
 
         app.interface_running = False
-        assert not (big.disabled or box.disabled or single.disabled)
+        assert not (big.disabled or box.disabled)
 
     _drive(app, steps)
 
@@ -378,37 +385,84 @@ def test_patch_day_stops_the_button_but_not_the_palette(app, monkeypatch):
     _drive(app, steps)
 
 
-@pytest.mark.parametrize("prompt, button, answer", [
-    ("ask_cold_start", "#alwaysmq", "always"),
-    ("confirm_restart", "#yesmq", True),
-])
-def test_the_offer_holds_the_update_until_its_answered(app, monkeypatch, prompt, button, answer):
-    """Switching clients mid-prompt would start the wrong client's MacroQuest."""
+def _offer(monkeypatch, decision):
+    """Finish the update with this post-update decision pending; returns what got executed."""
     _sync_returns(monkeypatch, UPDATED).set()
-    pending = post_update.PendingOffer(post_update.Decision.COLD_START, set(), "D:/MQ")
+    pending = post_update.PendingOffer(decision, set(), "D:/MQ")
 
     async def prepare(outcome):
         return pending
 
-    answers = []
+    executed = []
 
     async def execute(offer, surface):
         assert offer is pending
-        answers.append(await getattr(surface, prompt)())
+        executed.append(await surface.confirm_restart() if decision is post_update.Decision.RESTART else offer)
 
     monkeypatch.setattr(tui.post_update, "prepare", prepare)
     monkeypatch.setattr(tui.post_update, "execute", execute)
+    return executed
+
+
+def test_the_restart_question_holds_the_update_until_its_answered(app, monkeypatch):
+    """Switching clients mid-prompt would restart the wrong client's MacroQuest."""
+    answers = _offer(monkeypatch, post_update.Decision.RESTART)
 
     async def steps(pilot):
         app.handle_update_watched()
-        await _until(pilot, lambda: isinstance(app.screen, tui_modals.RunVVMQScreen))
+        await _until(pilot, lambda: isinstance(app.screen, tui_modals.RestartVVMQScreen))
         await pilot.pause()  # laid out, so the click lands
         assert app.is_updating and not app.progress_visible
-        assert "Finishing update" in app.query_one("#update_watched", Button).label.plain
-        await pilot.click(button)
+        assert _card(app) == ("Finishing update… 🏁", "Waiting on a question.", "", "Stop")
+        assert app.query_one("#update_watched", Button).disabled
+        await pilot.click("#yesmq")
         await _until(pilot, lambda: not app.is_updating)
-        assert answers == [answer]
+        assert answers == [True]
         assert not app._offer_active  # or the next update can't be stopped
+
+    _drive(app, steps)
+
+
+@pytest.mark.parametrize("stored, ticked", [(None, False), ("never", False), ("always", True)])
+def test_the_checkbox_answers_for_the_popup(app, monkeypatch, stored, ticked):
+    """Starting MacroQuest after an update used to be a popup. "Ask" has nobody to ask
+    now, so it reads as unticked: nothing starts, and nothing is said."""
+    if stored:
+        config.update_setting(["AUTO_RUN_VVMQ"], stored, env="EMU")
+    started = _offer(monkeypatch, post_update.Decision.COLD_START)
+
+    async def steps(pilot):
+        assert app.query_one("#auto_run_vvmq", Checkbox).value is ticked
+        app.handle_update_watched()
+        await _until(pilot, lambda: not app.is_updating)
+        await pilot.pause()
+        assert bool(started) is ticked
+        assert not isinstance(app.screen, ModalScreen)
+        assert app.toasts == ["Updating watched resources...", "All resources updated successfully."]
+
+    _drive(app, steps)
+
+
+def test_the_checkbox_saves_only_when_its_touched(app):
+    """Unticked is how "ask" looks, so showing it mustn't turn "ask" into "never"."""
+    def stored():
+        return config.settings.from_env("EMU").get("AUTO_RUN_VVMQ")
+
+    async def steps(pilot):
+        box = app.query_one("#auto_run_vvmq", Checkbox)
+        before = stored()
+        assert config.normalize_tristate(before) == "ask" and not box.value
+        for _ in range(3):  # round the clients and back
+            await pilot.press("ctrl+s")
+        assert stored() == before
+        app.toasts.clear()
+
+        await pilot.click("#auto_run_vvmq")
+        await pilot.pause()
+        assert (stored(), app.toasts) == ("always", ["Very Vanilla MQ will start after updates."])
+        await pilot.click("#auto_run_vvmq")
+        await pilot.pause()
+        assert (stored(), app.toasts[1:]) == ("never", ["Very Vanilla MQ won't start after updates."])
 
     _drive(app, steps)
 
@@ -425,14 +479,23 @@ def test_ding_survives_a_failed_username_lookup(app, monkeypatch):
     monkeypatch.setattr(tui.auth, "get_username", refuse)
 
     async def steps(pilot):
-        app.query_one("#btn_ding", Button).press()
+        await _ding(app, pilot)
         await _until(pilot, lambda: "Username not found." in app.toasts)
         assert app.is_running
 
     _drive(app, steps)
 
 
-def test_the_account_tab_says_when_the_lookup_failed(app, monkeypatch):
+async def _ding(app, pilot):
+    """Press Ding, which is only there for level 1."""
+    button = app.query_one("#btn_ding", Button)
+    assert not button.display
+    app.is_level_2 = False
+    await pilot.pause()
+    button.press()
+
+
+def test_the_name_line_says_when_the_lookup_failed(app, monkeypatch):
     """It said "Loading..." for as long as redfetch was open."""
     async def refuse():
         raise RuntimeError("Username not found.")
@@ -512,18 +575,23 @@ async def _no_dialog_after_startup(app, pilot):
 
 
 def test_level_1_is_told_what_it_gets(app):
-    """The Account tab said "some resources won't be downloaded" without naming the one
-    that matters."""
+    """It used to say "some resources won't be downloaded" without naming the one that
+    matters. The line has to fit beside Ding, so it does without the name."""
     async def steps(pilot):
         app.is_level_2 = False
         app.username = "Bob"
         await pilot.pause()
-        fetch = str(app.query_one("#welcome_label", Label).render())
-        account = str(app.query_one("#account_label", Label).render())
-        assert fetch == "Hey Bob, you're level 1 😞"
-        assert account == "Hey Bob, you're level 1. Very Vanilla MQ needs level 2."
+        line = app.query_one("#account_label", Label)
+        assert _text(app, "#account_label") == "Level 1 😞 Very Vanilla MQ needs level 2"
+        assert line.content_size.width >= line.render().cell_length  # not cut off
+        assert app.query_one("#btn_ding", Button).display
 
-    _drive(app, steps)
+        app.is_level_2 = True
+        await pilot.pause()
+        assert _text(app, "#account_label") == "Bob · Level 2 💛"
+        assert not app.query_one("#btn_ding", Button).display
+
+    _drive(app, steps, size=(64, 18))
 
 
 def test_level_1_is_offered_maps(app, monkeypatch):
@@ -632,7 +700,7 @@ def test_reaching_level_2_recounts_the_updates(app, monkeypatch):
 
     async def steps(pilot):
         app.username = "Bob"
-        app.query_one("#btn_ding", Button).press()
+        await _ding(app, pilot)
         await _until(pilot, lambda: len(counted_as) == 2)
         assert counted_as == [None, True]
 
@@ -687,7 +755,7 @@ def test_toasts_keep_brackets(app, tmp_path):
         app.update_selected_directory(folder, "eq_path_input")
         await _until(pilot, lambda: f"Directory selected: {folder}" in _shown_toasts(app))
         app.query_one("#log_search", Input).value = "[/]"
-        app.query_one(tui.FetchTab).action_search_next()
+        app.query_one(tui.LogPanel).action_search_next()
         await _until(pilot, lambda: "'[/]' not found in log." in _shown_toasts(app))
 
     _drive(app, steps, notifications=True)
@@ -696,11 +764,10 @@ def test_toasts_keep_brackets(app, tmp_path):
 def test_a_username_keeps_its_brackets(app):
     async def steps(pilot):
         app.username = "Bob [TAKP]"
-        for level_2 in (None, False, True):
+        for level_2 in (None, True):  # the level 1 line has no name in it
             app.is_level_2 = level_2
             await pilot.pause()
-            for label in ("#welcome_label", "#account_label"):
-                assert "Bob [TAKP]" in str(app.query_one(label, Label).render()), (label, level_2)
+            assert "Bob [TAKP]" in _text(app, "#account_label"), level_2
 
     _drive(app, steps)
 
@@ -728,8 +795,7 @@ def test_a_server_switch_reaches_every_tab(app):
         app.switch_active_server("takp")
         assert app.update_count is None  # it counted for the other server
         await pilot.pause()
-        for dropdown in ("#server_select", "#server_select_fetch"):
-            assert app.query_one(dropdown).value == "takp"
+        assert app.query_one("#server_select").value == "takp"
         assert "PEQ [TAKP]" in str(app.query_one("#active_server_panel").border_title)
         assert app.query_one("#server_settings_grid")
 
@@ -747,7 +813,7 @@ def test_a_refused_server_pick_goes_back(app, monkeypatch):
     monkeypatch.setattr(tui.servers, "switch_server", refuse)
 
     async def steps(pilot):
-        dropdown = app.query_one("#server_select_fetch")
+        dropdown = app.query_one("#server_select")
         dropdown.value = "takp"
         await _until(pilot, lambda: reason in _shown_toasts(app))
         await _until(pilot, lambda: dropdown.value == tui.BARE_SETUP_ID)
@@ -784,20 +850,11 @@ def test_switching_mid_rebuild_keeps_the_settings_tab(app, monkeypatch):
     _drive(app, steps)
 
 
-def test_a_rebuilt_dropdown_isnt_a_pick(app):
-    """A dropdown announces its value when it mounts. On a slow computer, the Settings tab's
-    rebuilt ones did that after you'd picked something else, and switched you back."""
+@pytest.mark.parametrize("size", [SIZE, (64, 18)])
+def test_the_header_dropdowns_take_a_pick(app, size):
+    """By keyboard or by mouse, with the list opening over the tabs below the header."""
     async def steps(pilot):
-        app.query_one(TabbedContent).active = "settings"
-        await pilot.pause()
-        clients = app.query_one("#client_select", Select)
-        clients.post_message(Select.Changed(clients, "LIVE"))
         servers = app.query_one("#server_select", Select)
-        servers.post_message(Select.Changed(servers, "takp"))
-        await pilot.pause()
-        assert (app.current_env, app.active_server) == ("EMU", None)
-
-        # A person's pick still counts, by keyboard or by mouse.
         servers.focus()
         await pilot.press("enter", "down", "enter")
         await _until(pilot, lambda: app.active_server == "takp")
@@ -805,8 +862,20 @@ def test_a_rebuilt_dropdown_isnt_a_pick(app):
         await pilot.click("#client_select SelectCurrent")
         options = app.query_one("#client_select SelectOverlay")
         await _until(pilot, lambda: options.region)
-        await pilot.click(offset=options.region.offset + (4, 1))
+        assert app.screen.region.contains_region(options.region)
+        await pilot.click(offset=options.region.offset + (4, 0))
         await _until(pilot, lambda: app.current_env == "LIVE")
+        assert app.query_one(tui.ClientHeader).size.height == 1  # a click there didn't make it tall
+
+    _drive(app, steps, size=size)
+
+
+def test_the_tab_bar_has_the_focus_at_launch(app):
+    """The dropdowns sit above the tabs but come after them, so Tab reaches the content first."""
+    async def steps(pilot):
+        assert isinstance(app.focused, Tabs)
+        await pilot.press("tab")
+        assert app.focused.id == "fetch_scroll"
 
     _drive(app, steps)
 
@@ -1000,38 +1069,127 @@ def test_moving_through_the_server_list_only_updates_the_row_buttons(app, monkey
 
 
 def test_the_header_names_the_client_and_server(app):
-    """Shortcuts and Account have no dropdowns to tell you."""
+    """Its dropdowns are on screen whichever tab is open, so the title needs no subtitle."""
     async def steps(pilot):
-        assert app.sub_title == "RoF2"
+        client, server = (app.query_one(f"#{name}_select", Select) for name in ("client", "server"))
+        assert (client.value, server.value) == ("EMU", tui.BARE_SETUP_ID)
         app.switch_active_server("takp")
-        assert app.sub_title == "RoF2 · PEQ [TAKP]"
+        await pilot.pause()
+        assert server.value == "takp"
+        header = app.query_one(tui.ClientHeader)
+        assert all(header.region.contains_region(select.region) for select in (client, server))
         app.current_env = "LIVE"
         await pilot.pause()
-        assert app.sub_title == "Live"
+        assert client.value == "LIVE" and not server.display
 
-    _drive(app, steps)
+    _drive(app, steps, size=(64, 18))
 
 
-@pytest.mark.parametrize("size", [(80, 24), (80, 50)], ids=["short", "tall"])
-def test_the_update_count_fits_a_narrow_window(app, size):
-    """At 80 columns "(3)" used to be cut off, and the Server dropdown must stay on screen.
-    A tall window's button is bigger. The level 1 greeting is longer than the column, and
-    was cut off too."""
+@pytest.mark.parametrize("size", [(64, 18), (80, 24), (115, 30)])
+def test_the_card_fits_its_window(app, size):
+    """64x18 is the size it was drawn for: every row shows, with none to spare and nothing
+    to scroll. The card is as wide there as in any bigger window."""
     async def steps(pilot):
         app.username = "A_Really_Quite_Long_Username"
-        app.is_level_2 = False
-        button = app.query_one("#update_watched", Button)
-        grid = app.query_one("#fetch_grid")
+        app.is_level_2 = True
+        app.update_names = ("Very Vanilla MQ Live", "rgmercs", "Brewall's EverQuest Maps")
+        card = app.query_one("#fetch_card")
         for count in (3, 12):
             app.update_count = count
             await pilot.pause()
-            assert button.content_size.width >= button.render().cell_length + 2  # and its line-pad
-            assert button.region.right <= button.parent.region.right
-            assert app.query_one("#server_select_fetch").region.right <= grid.region.right
-        greeting = app.query_one("#welcome_label")
-        assert greeting.parent.region.contains_region(greeting.region)  # wrapped, not cut off
+            assert _card(app)[0] == f"{count} updates ready"
+            for row in ("#fetch_sentence", "#fetch_detail", "#update_watched", "#auto_run_vvmq",
+                        "#account_label"):
+                widget = app.query_one(row)
+                assert app.screen.region.contains_region(widget.region), row
+                assert widget.content_size.width >= widget.render().cell_length, row
+        assert _card(app)[1] == "Very Vanilla MQ Live, rgmercs and 1 more"
+        assert (card.region.x, card.region.width) == (4, 56)
+        assert app.query_one("#update_watched").region.height == 5
+        assert app.query_one("#fetch_scroll").max_scroll_y == 0
+        if size == (64, 18):
+            assert app.query_one("#account_label").region.bottom == app.query_one(Footer).region.y
 
     _drive(app, steps, size=size)
+
+
+def test_the_names_that_fit_come_first():
+    names = ["Very Vanilla MQ Live", "rgmercs", "Brewall's EverQuest Maps"]
+    assert tui_fetch.names_line(names, 56) == "Very Vanilla MQ Live, rgmercs and 1 more"
+    assert tui_fetch.names_line(names, 36) == "Very Vanilla MQ Live and 2 more"
+    assert tui_fetch.names_line(names, 10) == "Very Vanilla MQ Live and 2 more"  # the label cuts it
+    assert tui_fetch.names_line(names[:2], 56) == "Very Vanilla MQ Live and rgmercs"
+    assert tui_fetch.names_line(names, 80) == "Very Vanilla MQ Live, rgmercs and Brewall's EverQuest Maps"
+    assert tui_fetch.names_line(names[:1], 56) == "Very Vanilla MQ Live"
+    assert tui_fetch.names_line([], 56) == ""
+
+
+@pytest.mark.parametrize("width, listed", [
+    (40, "^q Quit|^s Client"),
+    (64, "^q Quit|^s Client|^r RG.com Interface|^t Theme"),
+    (115, "^q Quit|^s Client|^r RG.com Interface|^f Search Log|^t Theme"),
+])
+def test_the_footer_lists_the_keys_it_has_room_for(app, width, listed):
+    """Quit leads, as in any Textual app, then Client. A key the footer drops still works."""
+    async def steps(pilot):
+        footer = app.query_one(Footer)
+
+        def keys():
+            return [key for key in footer.query("FooterKey") if not key.has_class("-command-palette")]
+
+        # The footer redraws itself a moment after the window gets its size.
+        await _until(pilot, lambda: "|".join(
+            f"{key.key_display} {key.description}" for key in keys()) == listed)
+        await pilot.pause()
+        assert keys()[-1].region.right <= footer.query_one(".-command-palette").region.x
+        assert footer.compact is (width < 108)
+
+        await pilot.press("ctrl+f")
+        await _until(pilot, lambda: app.focused is not None and app.focused.id == "log_search")
+        assert app.query_one(TabbedContent).active == "log"
+        before = app.theme
+        await pilot.press("ctrl+t")
+        await _until(pilot, lambda: app.theme != before)
+
+    _drive(app, steps, size=(width, 18))
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="redfetch only starts MacroQuest on Windows")
+def test_up_to_date_offers_to_start_macroquest(app, tmp_path, monkeypatch):
+    """With nothing waiting, the big button starts Very Vanilla MQ instead, and says what
+    comes with it. Updating anyway is still one press away."""
+    ran, updated = [], []
+    monkeypatch.setattr(tui.Redfetch, "run_target", lambda self, runnable: ran.append(runnable.key))
+    monkeypatch.setattr(tui.Redfetch, "handle_update_watched", lambda self: updated.append(True))
+    config.update_setting(["POST_UPDATE_LAUNCH", "targets"], ["eqbcs", "myseq"], env="EMU")
+
+    async def steps(pilot):
+        big, anyway = app.query_one("#update_watched", Button), app.query_one("#update_anyway", Button)
+        app.update_count = 0
+        await pilot.pause()
+        assert (big.label.plain, big.variant, anyway.display) == ("Update 🍦", "default", False)
+
+        mq_folder = Path(tui.utils.get_vvmq_path())
+        mq_folder.mkdir(parents=True)
+        (mq_folder / "MacroQuest.exe").write_bytes(b"MZ")
+        app.update_count = None
+        app.update_count = 0
+        await pilot.pause()
+        assert (big.label.plain, big.variant) == ("Start Very Vanilla MQ 🍦", "success")
+        assert _text(app, "#also_starts") == "Also starts EQBCS and MySEQ."
+        assert anyway.display and not app.query_one("#auto_run_vvmq").display
+
+        await pilot.click("#update_watched")
+        await pilot.click("#update_anyway")
+        await pilot.pause()
+        assert (ran, updated) == (["vvmq"], [True])
+
+        app.update_count = 2
+        await pilot.pause()
+        assert (big.label.plain, big.variant) == ("Update 🍦", "error")
+        assert app.query_one("#auto_run_vvmq").display and not anyway.display
+
+    _drive(app, steps)
 
 
 async def _help_fits(pilot, app, owner):
@@ -1054,7 +1212,7 @@ def test_the_help_panel_follows_the_tabs(app, size):
         app.action_show_help_panel()
         for pane in app.query(TabPane):
             app.query_one(TabbedContent).active = pane.id
-            assert await _help_fits(pilot, app, pane.query_one(ScrollableContainer)), pane.id
+            assert await _help_fits(pilot, app, pane.children[0]), pane.id
             assert app.query_one(HelpPanel).has_class("-show-help")
 
     _drive(app, steps, size=size)
@@ -1155,16 +1313,9 @@ def _delete_dialog():
 def test_each_dialog_button_gives_its_answer(app):
     """The buttons name their answer in an action string, which nothing checks until
     it's pressed."""
-    def ask(decision):
-        return lambda: tui_modals.RunVVMQScreen(decision)
-
     expected = [
-        (ask(post_update.Decision.COLD_START), "#yesmq", "yes"),
-        (ask(post_update.Decision.COLD_START), "#nomq", "no"),
-        (ask(post_update.Decision.COLD_START), "#alwaysmq", "always"),
-        (ask(post_update.Decision.COLD_START), "#nevermq", "never"),
-        (ask(post_update.Decision.RESTART), "#yesmq", "yes"),
-        (ask(post_update.Decision.RESTART), "#nomq", "no"),
+        (tui_modals.RestartVVMQScreen, "#yesmq", "yes"),
+        (tui_modals.RestartVVMQScreen, "#nomq", "no"),
         (tui_modals.SourceTypeScreen, "#source_file", "file"),
         (tui_modals.SourceTypeScreen, "#source_folder", "folder"),
         (tui_modals.SourceTypeScreen, "#source_cancel", None),
@@ -1259,7 +1410,6 @@ def test_account_links_open_in_the_browser(app, monkeypatch):
         "#btn_watched": f"{community}/watched/resources",
         "#btn_licensed": f"{community}/resources/market-place-user/licenses",
         "#btn_account": f"{community}/amember-sso/?to=member",
-        "#btn_redguides": community,
     }
 
     async def steps(pilot):
@@ -1290,7 +1440,7 @@ def test_the_log_search_finds_lines_written_since(app):
     """Matches were only looked up when the search term changed."""
     async def steps(pilot):
         log = app.query_one("#fetch_log", Log)
-        tab = app.query_one(tui.FetchTab)
+        tab = app.query_one(tui.LogPanel)
         app.query_one("#log_search", Input).value = "Needle"
         seen = []
 

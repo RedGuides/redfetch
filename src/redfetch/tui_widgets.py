@@ -8,11 +8,13 @@ from rich.text import Text
 from textual_fspicker import FileOpen, Filters
 
 # textual framework
+from textual import on
 from textual.app import ComposeResult
 from textual.color import Gradient
-from textual.containers import ScrollableContainer
+from textual.containers import HorizontalGroup
+from textual.events import Click
 from textual.widget import Widget
-from textual.widgets import HelpPanel, Input, RadioButton, RadioSet, Select, Static
+from textual.widgets import Header, HelpPanel, Input, Select, Static
 
 # local
 from redfetch import config
@@ -21,8 +23,6 @@ from redfetch import servers
 from redfetch import utils
 from redfetch.tui_modals import FolderPicker, SourceTypeScreen
 
-
-TRISTATE_VALUES = tuple(config.TRISTATE_LABELS)
 
 # Red at the tip, fading back to gold
 PROGRESS_GRADIENT = Gradient.from_colors("#ff4d4d", "#ff8a3d", "#ffd166")
@@ -91,38 +91,9 @@ def pick_clean_source(field: Input, save: Callable[[str], None]) -> None:
     field.app.push_screen(SourceTypeScreen(), callback=chosen)
 
 
-def tristate_index(value) -> int:
-    """Return the radio index for a stored config value (defaults to Ask)."""
-    return TRISTATE_VALUES.index(config.normalize_tristate(value))
-
-
-def tristate_label(value) -> str:
-    """Human-readable label for a stored config value."""
-    return config.TRISTATE_LABELS[config.normalize_tristate(value)]
-
-
-def make_tristate(widget_id: str, value) -> RadioSet:
-    """Build a horizontal No/Ask/Yes radio set for ``value``."""
-    selected = tristate_index(value)
-    return RadioSet(
-        *(
-            RadioButton(label, value=(i == selected), compact=True)
-            for i, label in enumerate(config.TRISTATE_LABELS.values())
-        ),
-        id=widget_id,
-        compact=True,
-    )
-
-
-def set_tristate(radio_set: RadioSet, value) -> None:
-    """Select the No/Ask/Yes button for ``value``. This saves it too, unless wrapped in prevent()."""
-    list(radio_set.query(RadioButton))[tristate_index(value)].value = True
-
-
 class ServerSelect(Select[str]):
     """The server dropdown: the bare setup plus the client's configured servers."""
 
-    BORDER_TITLE = "Server"
     HELP = """
     Each server has its own EverQuest folder and maps choice.
 
@@ -133,10 +104,10 @@ class ServerSelect(Select[str]):
         super().__init__(
             options,
             id=widget_id,
-            classes="bordertitles",
             value=value,
             prompt="Select server",
             allow_blank=False,
+            compact=True,
             tooltip=(
                 "The emu server you intend to play on."
             ),
@@ -156,19 +127,17 @@ def build_client_rows() -> list[tuple[str, str]]:
 
 def make_client_select(value: str, widget_id: str) -> Select[str]:
     """The client dropdown: Live / Test / RoF2. Its options never change."""
-    select = Select[str](
+    return Select[str](
         build_client_rows(),
         id=widget_id,
-        classes="bordertitles",
         value=value,
         prompt="Select client",
         allow_blank=False,
+        compact=True,
         tooltip=(
             "The game client you play. 'Live' is the normal retail client from everquest dot com."
         ),
     )
-    select.border_title = "Client"
-    return select
 
 
 def configured_servers(env: str) -> list[tuple[str, str]]:
@@ -202,23 +171,60 @@ def server_select_state(app) -> tuple[list[tuple[str | Text, str]], str]:
     return rows, value
 
 
-def sync_client_select(tab: ScrollableContainer, select_id: str) -> None:
+def sync_client_select(owner: Widget, select_id: str) -> None:
     """Point a client dropdown at the current client without emitting ``Changed``."""
-    select = tab.query_one(f"#{select_id}", Select)
-    with tab.prevent(Select.Changed):
-        select.value = tab.app.current_env
+    select = owner.query_one(f"#{select_id}", Select)
+    with owner.prevent(Select.Changed):
+        select.value = owner.app.current_env
 
 
-def sync_server_select(tab: ScrollableContainer, select_id: str) -> None:
+def sync_server_select(owner: Widget, select_id: str) -> None:
     """Refresh a server dropdown without emitting ``Changed``."""
-    app = tab.app
-    select = tab.query_one(f"#{select_id}", ServerSelect)
+    app = owner.app
+    select = owner.query_one(f"#{select_id}", ServerSelect)
     show = servers.is_multi_server(app.current_env)
     select.display = show
     if not show:
         return
     rows, value = server_select_state(app)
-    with tab.prevent(Select.Changed):
+    with owner.prevent(Select.Changed):
         if select.server_rows != rows:
             select.replace_options(rows)
         select.value = value
+
+
+class HeaderSelects(HorizontalGroup):
+    """The header's dropdowns. A click that left them would toggle the header's height."""
+
+    def on_click(self, event: Click) -> None:
+        event.stop()
+
+
+class ClientHeader(Header):
+    """Textual's header, with the client and server dropdowns at its right end."""
+
+    def compose(self) -> ComposeResult:
+        yield from super().compose()
+        with HeaderSelects(id="header_selects"):
+            server_rows, server_value = server_select_state(self.app)
+            yield ServerSelect(server_rows, server_value, "server_select")
+            yield make_client_select(self.app.current_env, "client_select")
+
+    def on_mount(self) -> None:
+        for attr in ("current_env", "active_server", "is_updating", "interface_running",
+                     "provision_running"):
+            self.watch(self.app, attr, self._recompute, init=False)
+        self._recompute()
+
+    def _recompute(self) -> None:
+        self.query(Select).set(disabled=self.app.settings_busy)
+        sync_client_select(self, "client_select")
+        sync_server_select(self, "server_select")
+
+    @on(Select.Changed, "#client_select")
+    def handle_client_changed(self, event: Select.Changed) -> None:
+        self.app.handle_client_selected(event.value)
+
+    @on(Select.Changed, "#server_select")
+    def handle_server_changed(self, event: Select.Changed) -> None:
+        self.app.handle_server_selected(event.value)

@@ -104,7 +104,6 @@ async def execute_plan(
         result.items[action.target_key] = _make_item(action, outcome, version=version)
         if action.action == "skip":
             satisfied.add(action.target_key)
-        emit(("done", action.resource_id, outcome))
 
     download_actions = {
         k: a for k, a in execution_plan.actions.items() if a.action == "download"

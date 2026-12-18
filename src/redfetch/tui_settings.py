@@ -10,7 +10,7 @@ from textual import on
 from textual.app import ComposeResult
 from textual.containers import Horizontal, HorizontalGroup, ItemGrid, ScrollableContainer
 from textual.content import Content
-from textual.widgets import Button, Checkbox, Input, Label, RadioSet, Select, Switch
+from textual.widgets import Button, Checkbox, Input, Label, Select, Switch
 
 # local
 from redfetch import config
@@ -20,10 +20,7 @@ from redfetch import provision
 from redfetch import servers
 from redfetch import shortcuts
 from redfetch import utils
-from redfetch.tui_widgets import (
-    RESOURCE_LINK, ServerSelect, TRISTATE_VALUES, make_client_select, make_tristate,
-    server_select_state, set_tristate, sync_client_select, sync_server_select, with_help,
-)
+from redfetch.tui_widgets import RESOURCE_LINK, with_help
 
 
 # Switches that only save a setting: id -> (setting, name in the toast).
@@ -51,11 +48,6 @@ STAFF_PICKS_HELP = """
 Off stops all updates to these, even if you watch them.
 
 If you opt out of just one, this shows as off, but the rest still update.
-"""
-AUTO_RUN_HELP = """
-*Always* and *Never* on the popup change this too.
-
-If MQ is already running when Very Vanilla updates, redfetch always asks before restarting it.
 """
 LAUNCH_HELP = f"""
 These start whenever redfetch starts MacroQuest.
@@ -154,10 +146,6 @@ class SettingsTab(ScrollableContainer):
         # EQPATH and maps are per server (servers.SERVER_SLOT_PATHS), so they get the server's own box.
         server_scoped = self.server_scoped = self.app.active_server is not None
 
-        with HorizontalGroup(id="dropdowns_grid"):
-            yield make_client_select(current_env, "client_select")
-            server_rows, server_value = server_select_state(self.app)
-            yield ServerSelect(server_rows, server_value, "server_select")
         if server_scoped:
             with ItemGrid(id="server_settings_grid", classes="bordertitles") as server_grid:
                 server_grid.border_title = Content(
@@ -265,11 +253,6 @@ class SettingsTab(ScrollableContainer):
                     "Run an update silently when MacroQuest is launched."
                 ),
             )
-            yield Label("Start MQ post-update:", classes="left_middle")
-            yield with_help(AUTO_RUN_HELP, make_tristate(
-                "auto_run_vvmq",
-                config.settings.from_env(current_env).get("AUTO_RUN_VVMQ"),
-            ).with_tooltip("Start MacroQuest after updates."))
             yield Label("Also start post-update:", classes="left_middle")
             yield with_help(
                 LAUNCH_HELP, make_launch_toggles(set(shortcuts.get_post_update_targets(current_env)))
@@ -299,6 +282,29 @@ class SettingsTab(ScrollableContainer):
                 variant="error",
                 action="app.uninstall",
                 tooltip="Uninstall redfetch and guide through manual cleanup.",
+            )
+        with HorizontalGroup(id="account_row", classes="bordertitles") as account:
+            account.border_title = "Account"
+            yield Button(
+                "Watched 👀",
+                id="btn_watched",
+                variant="default",
+                tooltip="Manage the resources you're watching.",
+                action="app.link('https://www.redguides.com/community/watched/resources')",
+            )
+            yield Button(
+                "Licenses 🎫",
+                id="btn_licensed",
+                variant="default",
+                tooltip="Manage your purchased resources.",
+                action="app.link('https://www.redguides.com/community/resources/market-place-user/licenses')",
+            )
+            yield Button(
+                "Membership 🧾",
+                id="btn_account",
+                variant="default",
+                tooltip="Manage your RedGuides 'Level 2' subscription.",
+                action="app.link('https://www.redguides.com/community/amember-sso/?to=member')",
             )
 
     def on_mount(self) -> None:
@@ -338,9 +344,6 @@ class SettingsTab(ScrollableContainer):
         # Only emu servers have patchers.
         self.query_one("#launch_patcher", Checkbox).display = multi_server
 
-        sync_client_select(self, "client_select")
-        sync_server_select(self, "server_select")
-
         if server_scoped:
             self.query_one("#server_settings_grid").border_title = Content(
                 servers.server_label(app.active_server, app.current_env)
@@ -355,10 +358,6 @@ class SettingsTab(ScrollableContainer):
 
         # Environment-specific settings for the current env
         settings_for_env = config.settings.from_env(app.current_env)
-
-        auto_run_vvmq_radio = self.query_one("#auto_run_vvmq", RadioSet)
-        with self.prevent(RadioSet.Changed):
-            set_tristate(auto_run_vvmq_radio, settings_for_env.get("AUTO_RUN_VVMQ"))
 
         # Keep the per-env launch toggles from writing back during app sync.
         enabled_targets = set(shortcuts.get_post_update_targets(app.current_env))
@@ -471,24 +470,10 @@ class SettingsTab(ScrollableContainer):
     def handle_desktop_shortcut_changed(self, event: Switch.Changed) -> None:
         self.app.handle_toggle_desktop_shortcut(event.value)
 
-    @on(RadioSet.Changed, "#auto_run_vvmq")
-    def handle_auto_run_vvmq_changed(self, event: RadioSet.Changed) -> None:
-        self.app.handle_toggle_auto_run_vvmq(TRISTATE_VALUES[event.index])
-
     @on(Select.Changed, "#eq_maps")
     def handle_eq_maps_changed(self, event: Select.Changed) -> None:
         if event.value != self.app.get_current_eq_maps_value():
             self.app.update_eq_maps_settings(event.value)
-
-    @on(Select.Changed, "#client_select")
-    def handle_client_select_changed(self, event: Select.Changed) -> None:
-        if event.select.has_focus_within:  # not a rebuilt dropdown announcing its value
-            self.app.handle_client_selected(event.value)
-
-    @on(Select.Changed, "#server_select")
-    def handle_server_select_changed(self, event: Select.Changed) -> None:
-        if event.select.has_focus_within:
-            self.app.handle_server_selected(event.value)
 
     @on(Checkbox.Changed, "#post_update_launch Checkbox")
     def handle_launch_toggle_changed(self, event: Checkbox.Changed) -> None:

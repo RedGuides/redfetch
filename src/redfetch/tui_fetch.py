@@ -1,38 +1,101 @@
-"""The Fetch tab: the update button, the single-resource input, and the log."""
+"""The Fetch tab: what's waiting, the big button, and who's signed in."""
 # standard
+import sys
+from collections.abc import Sequence
 from math import cos, pi
 from typing import NamedTuple
 
 # third-party
+from rich.cells import cell_len
 from rich.console import detect_legacy_windows
 
 # textual framework
 from textual import on
 from textual.app import ComposeResult
-from textual.containers import Center, Grid, Right, ScrollableContainer, VerticalGroup
+from textual.containers import HorizontalGroup, ScrollableContainer, VerticalGroup
 from textual.content import Content
-from textual.events import Print
-from textual.geometry import Offset
-from textual.selection import Selection
-from textual.widgets import Button, Input, Label, Log, ProgressBar, Select
+from textual.widgets import Button, Checkbox, Input, Label
 
 # local
-from redfetch.tui_widgets import (
-    PROGRESS_GRADIENT, ServerSelect, make_client_select, server_select_state, sync_client_select,
-    sync_server_select, with_help,
-)
+from redfetch import config
+from redfetch import shortcuts
+from redfetch import utils
+from redfetch.tui_widgets import with_help
 
 
 EASY_UPDATE_HELP = """
 To add more MacroQuest scripts, "watch" them [on RedGuides](https://www.redguides.com/community/resources).
 """
+AUTO_RUN_HELP = """
+If MQ is already running when Very Vanilla updates, redfetch always asks before restarting it.
+"""
+
+UPDATE_LABEL = "Update 🍦"
+UPDATE_TOOLTIP = (
+    "Update all resources that you've watched, as well as those we've marked 'special' like Very Vanilla MQ and other staff picks. "
+    "(Manage watched resources on the website, and opt-in or out of any 'special' resources in settings.local.toml)"
+)
+CARD_WIDTH = 56
+
+VVMQ = shortcuts.find_runnable("vvmq")
+
+PATCH_DETAIL = Content.from_markup(
+    "Check [@click=app.link('https://www.redguides.com/community')]redguides.com[/] for news."
+)
+SETUP_DETAIL = Content.from_markup(
+    "Wait for the server setup on [@click=app.show_tab('servers')]Servers[/] to finish."
+)
+NO_FOLDER_DETAIL = Content.from_markup(
+    "It's in [@click=app.show_tab('settings')]Settings[/], under Folders."
+)
+FAILED_DETAIL = Content.from_markup("The [@click=app.show_tab('log')]Log[/] tab says which.")
+NOTHING_DETAIL = Content.from_markup(
+    "Turn on maps in [@click=app.show_tab('settings')]Settings[/], or "
+    f"[@click=app.link('{utils.UI_CATEGORY_URL}')]watch a UI[/] on RedGuides."
+)
+LEVEL_1 = Content("Level 1 😞 Very Vanilla MQ needs level 2")
 
 
-class WatchedButtonState(NamedTuple):
+class CardState(NamedTuple):
+    """What the card shows for the app's current state."""
+
+    sentence: str
+    detail: Content
     label: str
     tooltip: str
-    variant: str | None  # None keeps the button's current variant
-    disabled: bool
+    variant: str = "default"
+    disabled: bool = True
+    tone: str = ""          # the sentence's class: "", "-warning" or "-error"
+    press: str = "update"   # what the big button does: "update", "stop" or "start"
+    percent: str = ""
+
+
+def names_line(names: Sequence[str], width: int) -> str:
+    """As many of the names as fit in width, then how many more there are."""
+    for shown in range(len(names), 0, -1):
+        rest = len(names) - shown
+        if rest:
+            line = f"{', '.join(names[:shown])} and {rest} more"
+        elif shown > 1:
+            line = f"{', '.join(names[:-1])} and {names[-1]}"
+        else:
+            line = names[0]
+        if shown == 1 or cell_len(line) <= width:
+            return line
+    return ""
+
+
+def also_starts_line(env: str) -> str:
+    """Name what starts along with MacroQuest."""
+    names = [
+        "your custom command" if target == "custom" else shortcuts.POST_UPDATE_LABELS[target]
+        for target in shortcuts.get_post_update_targets(env)
+        if target in shortcuts.POST_UPDATE_LABELS
+    ]
+    if not names:
+        return ""
+    listed = names[0] if len(names) == 1 else f"{', '.join(names[:-1])} and {names[-1]}"
+    return f"Also starts {listed}."
 
 
 class FetchTab(ScrollableContainer):
@@ -44,125 +107,63 @@ class FetchTab(ScrollableContainer):
     For a single resource, enter its URL or ID.
     """
 
-    # Limit n/N to the Fetch tab.
-    BINDINGS = [
-        ("n", "search_next"),
-        ("N", "search_prev"),
-    ]
+    _press = "update"
 
     def compose(self) -> ComposeResult:
-        # Determine input verb based on terminal
         input_verb = "Enter" if detect_legacy_windows() else "Paste"
-
-        with Grid(id="fetch_layout"):
-            with Grid(id="fetch_grid"):
-                yield make_client_select(self.app.current_env, "client_select_fetch")
-                with VerticalGroup():
-                    with Center(id="center_welcome"):
-                        yield Label("Who's this?", id="welcome_label")
-                    with Center(id="center_watched"):
-                        yield with_help(EASY_UPDATE_HELP, Button("", id="update_watched"))  # _recompute fills it in
-                # Right-hand grid cell even when the server dropdown is hidden
-                with Right():
-                    server_rows, server_value = server_select_state(self.app)
-                    yield ServerSelect(server_rows, server_value, "server_select_fetch")
+        with VerticalGroup(id="fetch_card"):
+            yield Label("", id="fetch_sentence")
+            with HorizontalGroup(id="fetch_detail_row"):
+                yield Label("", id="fetch_detail")
+                yield Label("", id="fetch_percent")
+            yield with_help(EASY_UPDATE_HELP, Button("", id="update_watched"))  # _recompute fills it in
+            with HorizontalGroup(id="fetch_options"):
+                yield with_help(AUTO_RUN_HELP, Checkbox(
+                    "Start Very Vanilla MQ when it's done",
+                    id="auto_run_vvmq",
+                    compact=True,
+                    tooltip="Start Very Vanilla MQ after an update.",
+                ))
+                yield Label("", id="also_starts")
                 yield Button(
-                    "Update Single Resource",
-                    id="update_resource_id",
-                    variant="default",
-                    disabled=True,
-                    tooltip="Update a single resource by its ID or URL.",
+                    "Update anyway",
+                    id="update_anyway",
+                    compact=True,
+                    tooltip="Run the update again, even though nothing is waiting.",
                 )
+            with HorizontalGroup(id="fetch_account"):
+                yield Label("", id="account_label")
+                yield Button(
+                    "Ding 🆙",
+                    id="btn_ding",
+                    compact=True,
+                    tooltip="Upgrade your RedGuides account to level 2.",
+                    action="app.ding_check",
+                )
+            with HorizontalGroup(id="fetch_single"):
+                yield Label("Update just one", id="fetch_single_label")
                 yield Input(
-                    placeholder=f"{input_verb} resource URL or ID",
+                    placeholder=f"{input_verb} a resource URL or ID",
                     id="resource_id_input",
+                    compact=True,
                     tooltip="Update a single resource by its ID or URL.",
                 )
-                yield ProgressBar(
-                    total=None, show_eta=True, id="update_progress", gradient=PROGRESS_GRADIENT,
-                )
-            with Grid(id="fetch_log_container"):
-                # Toolbar row with log actions
-                with Grid(id="log_toolbar"):
-                    yield Input(
-                        placeholder="Search log... 🔍",
-                        id="log_search",
-                        tooltip="Search the log below.",
-                    )
-                    yield Button(
-                        "<-",
-                        id="log_search_prev",
-                        variant="default",
-                        tooltip="Previous log match (N)",
-                    )
-                    yield Button(
-                        "->",
-                        id="log_search_next",
-                        variant="default",
-                        tooltip="Next log match (n)",
-                    )
-                    yield Button(
-                        "Copy Log 📋",
-                        id="copy_log",
-                        variant="default",
-                        tooltip="Copy the entire log to your clipboard.",
-                        action="app.copy_log",
-                    )
-                    yield Button(
-                        "Clear Log 🧹",
-                        id="clear_log",
-                        variant="default",
-                        tooltip="Clear all text from the log view.",
-                        action="app.clear_log",
-                    )
-                # Log widget that captures print statements
-                yield PrintCapturingLog(id="fetch_log")
-
-    #
-    # Log search helpers
-    #
-
-    _search_row = -1  # the log line the last search landed on
-
-    def _step_search(self, delta: int) -> None:
-        """Highlight the next match below (1) or above (-1) the last one, wrapping around."""
-        term = self.query_one("#log_search", Input).value
-        if not term:
-            self.app.notify("Enter a search term first.")
-            return
-        log = self.query_one("#fetch_log", Log)
-        rows = [i for i, line in enumerate(log.lines) if term.lower() in line.lower()]
-        if not rows:
-            self.app.notify(f"'{term}' not found in log.", markup=False)
-            return
-        last = self._search_row
-        if delta > 0:
-            row = next((r for r in rows if r > last), rows[0])
-        else:
-            row = next((r for r in reversed(rows) if r < last), rows[-1])
-        self._search_row = row
-
-        log.scroll_to(y=row, animate=False, immediate=True)
-        line_start = Offset(0, row)
-        line_end = Offset(len(log.lines[row]), row)
-        self.screen.selections = {log: Selection(line_start, line_end)}
-
-    def action_search_next(self) -> None:
-        self._step_search(1)
-
-    def action_search_prev(self) -> None:
-        self._step_search(-1)
 
     def on_mount(self) -> None:
-        for attr in ("mq_down", "is_updating", "progress_visible", "interface_running",
-                     "download_folder", "current_env", "active_server", "_offer_active",
-                     "update_count", "watched_flash", "provision_running"):
+        for attr in ("mq_down", "is_updating", "progress_visible", "progress_total",
+                     "progress_done", "progress_title", "interface_running", "download_folder",
+                     "current_env", "active_server", "_offer_active", "update_count",
+                     "update_names", "nothing_installed", "counting", "watched_flash",
+                     "provision_running"):
             self.watch(self.app, attr, self._recompute, init=False)
         for attr in ("username", "is_level_2"):
-            self.watch(self.app, attr, self._refresh_welcome, init=False)
+            self.watch(self.app, attr, self._refresh_account, init=False)
         self.set_interval(1 / 10, self._pulse_update_button)
         self._recompute()
-        self._refresh_welcome()
+        self._refresh_account()
+
+    def on_resize(self) -> None:
+        self._recompute()  # the names that fit depend on the width
 
     _glow_step = 0
 
@@ -181,109 +182,136 @@ class FetchTab(ScrollableContainer):
         away = button.styles.background.get_contrast_text().inverse
         button.styles.background_tint = away.with_alpha(glow)
 
-    def _refresh_welcome(self) -> None:
+    def _refresh_account(self) -> None:
         app = self.app
-        if not app.username:
-            return  # keep the compose default until identity resolves
-        if app.is_level_2 is True:
-            greeting = "[italic]Hail, [bold]$name![/bold][/italic]"
-        elif app.is_level_2 is False:
-            greeting = "Hey $name, you're level 1 😞"
+        level_1 = app.is_level_2 is False
+        self.query_one("#btn_ding", Button).display = level_1
+        if level_1:
+            text = LEVEL_1
+        elif not app.username:
+            return  # blank, or what the startup check said, until the name arrives
+        elif app.is_level_2:
+            text = Content.from_markup("$name · Level 2 💛", name=app.username)
         else:
-            greeting = "Hey [bold]$name[/bold]!"
-        self.query_one("#welcome_label", Label).update(Content.from_markup(greeting, name=app.username))
+            text = Content.from_markup("$name · couldn't verify your level", name=app.username)
+        self.query_one("#account_label", Label).update(text)
 
-    def _watched_button_state(self) -> WatchedButtonState:
-        """Derive button state."""
+    def _can_start(self) -> bool:
+        return sys.platform == "win32" and shortcuts.runnable_available(VVMQ)
+
+    def _progress_state(self) -> CardState:
+        app = self.app
+        stop = dict(label="Stop 🛑", tooltip="Update in progress. Click to cancel.",
+                    disabled=False, press="stop")
+        if not app.progress_visible:
+            return CardState("Updating…", Content(""), **stop)
+        total, done = app.progress_total, app.progress_done
+        return CardState(
+            f"Updating {min(done + 1, total)} of {total}",
+            Content(app.progress_title),
+            percent=f"{100 * done // total}%",
+            **stop,
+        )
+
+    def _card_state(self) -> CardState:
+        """Derive the card from app state."""
         app = self.app
         if app.mq_down is None:
-            return WatchedButtonState(
-                "Checking MQ status...📞",
+            return CardState(
+                "Checking MQ status… 📞", Content("One moment."), "Update",
                 "Please wait while we check MQ status.",
-                variant=None,
-                disabled=True,
             )
         if app.mq_down:
-            return WatchedButtonState(
-                "MQ Down: Patch Day 💔",
+            return CardState(
+                "Very Vanilla MQ is down for the patch 💔", PATCH_DETAIL, "Update",
                 "Very Vanilla MQ is down for patch day, check redguides.com for current status.",
-                variant="default",
-                disabled=True,
+                tone="-warning",
             )
-        label = "Easy Update Button 🍦"
         if app.provision_running:
             # Not a cancel toggle: this button doesn't own the work that's running.
-            return WatchedButtonState(
-                label,
-                "Wait for the server setup to finish.",
-                variant="default",
-                disabled=True,
+            return CardState(
+                "Setting up a server", SETUP_DETAIL, "Update", "Wait for the server setup to finish.",
             )
         if app.is_updating:
             if app._offer_active:
                 # The update is past its cancellable phase.
-                return WatchedButtonState(
-                    "Finishing update... 🏁",
+                return CardState(
+                    "Finishing update… 🏁", Content("Waiting on a question."), "Stop",
                     "Waiting on the post-update prompts.",
-                    variant=None,
-                    disabled=True,
                 )
-            return WatchedButtonState(
-                "Stop Update 🛑", "Update in progress. Click to cancel.", variant=None, disabled=False
-            )
+            return self._progress_state()
         if app.interface_running:
-            return WatchedButtonState(
-                label,
+            return CardState(
+                "The RedGuides interface is running",
+                Content("Update from redguides.com, or stop it with ^r."), "Update",
                 "Update from redguides.com, or stop the interface first.",
-                variant="default",
-                disabled=True,
             )
-        base_tooltip = (
-            "Update all resources that you've watched, as well as those we've marked 'special' like Very Vanilla MQ and other staff picks. "
-            "(Manage watched resources on the website, and opt-in or out of any 'special' resources in settings.local.toml)"
-        )
+        if not app.download_folder:
+            return CardState(
+                "Choose a download folder first", NO_FOLDER_DETAIL, "Update",
+                "Choose a download folder in Settings first.",
+            )
+
+        ready = dict(label=UPDATE_LABEL, tooltip=UPDATE_TOOLTIP, variant="error", disabled=False)
         count = app.update_count
+        if app.watched_flash == "error":
+            return CardState("Some resources failed to update", FAILED_DETAIL, tone="-error", **ready)
+        if app.nothing_installed:
+            return CardState("Nothing to update yet", NOTHING_DETAIL, **ready)
         if count:
             s = "" if count == 1 else "s"
-            label = f"{label} ({count})"
-            tooltip = f"{count} resource{s} ready to fetch. {base_tooltip}"
-            resting_variant = "primary"
-        else:  # 0 is current; None is unchecked.
-            tooltip = base_tooltip
-            resting_variant = "default" if count == 0 else "primary"
-        # Transient sync feedback overrides the resting variant.
-        variant = app.watched_flash or resting_variant
-        return WatchedButtonState(label, tooltip, variant, disabled=not bool(app.download_folder))
+            width = self.query_one("#fetch_detail", Label).size.width or CARD_WIDTH
+            ready["tooltip"] = f"{count} resource{s} ready to fetch. {UPDATE_TOOLTIP}"
+            return CardState(
+                f"{count} update{s} ready", Content(names_line(app.update_names, width)), **ready,
+            )
+        if count == 0:
+            if self._can_start():
+                return CardState(
+                    "Everything is up to date", Content(""), "Start Very Vanilla MQ 🍦",
+                    shortcuts.runnable_tooltip(VVMQ), "success", False, press="start",
+                )
+            ready["variant"] = "default"
+            return CardState("Everything is up to date", Content(""), **ready)
+        # None: this client hasn't been counted.
+        sentence = "Checking for updates…" if app.counting else "Ready to update"
+        return CardState(sentence, Content(""), **ready)
 
     def _recompute(self) -> None:
         """Apply current app state to widgets."""
         app = self.app
-        busy = app.settings_busy
-        download_folder = app.download_folder
+        state = self._card_state()
+        self._press = state.press
 
-        update_watched_button = self.query_one("#update_watched", Button)
-        label, tooltip, variant, disabled = self._watched_button_state()
-        update_watched_button.label = label
-        update_watched_button.tooltip = tooltip
-        if variant is not None:
-            update_watched_button.variant = variant
-        update_watched_button.disabled = disabled
-        update_watched_button.refresh(layout=True)  # a new label alone doesn't resize a button
+        sentence = self.query_one("#fetch_sentence", Label)
+        sentence.update(Content(state.sentence))
+        sentence.set_classes(state.tone)
+        self.query_one("#fetch_detail", Label).update(state.detail)
+        self.query_one("#fetch_percent", Label).update(state.percent)
 
-        # Progress bar and resource-id input are a pair: bar shown ⇒ input hidden.
-        resource_input = self.query_one("#resource_id_input", Input)
-        self.query_one("#update_progress", ProgressBar).display = app.progress_visible
-        resource_input.display = not app.progress_visible
+        button = self.query_one("#update_watched", Button)
+        button.label = state.label
+        button.tooltip = state.tooltip
+        button.variant = state.variant
+        button.disabled = state.disabled
 
-        # Resource ID input and button
-        resource_input.disabled = busy
-        self.query_one("#update_resource_id", Button).disabled = (
-            busy or not bool(download_folder) or not bool(resource_input.value)
+        # Starting needs no "when it's done", so the row says what starts instead.
+        starting = state.press == "start"
+        checkbox = self.query_one("#auto_run_vvmq", Checkbox)
+        checkbox.display = not starting
+        also_starts = self.query_one("#also_starts", Label)
+        also_starts.display = starting
+        also_starts.update(Content(also_starts_line(app.current_env) if starting else ""))
+        self.query_one("#update_anyway", Button).display = starting
+
+        auto_run = config.normalize_tristate(
+            config.settings.from_env(app.current_env).get("AUTO_RUN_VVMQ"))
+        with self.prevent(Checkbox.Changed):
+            checkbox.value = auto_run == "always"
+
+        self.query_one("#resource_id_input", Input).disabled = (
+            app.settings_busy or not app.download_folder
         )
-
-        self.query("#client_select_fetch, #server_select_fetch").set(disabled=busy)
-        sync_client_select(self, "client_select_fetch")
-        sync_server_select(self, "server_select_fetch")
 
     #
     # Event handlers for widgets on this tab
@@ -291,52 +319,22 @@ class FetchTab(ScrollableContainer):
 
     @on(Button.Pressed, "#update_watched")
     def handle_update_watched_pressed(self, event: Button.Pressed) -> None:
-        """Handle presses of the 'update_watched' button."""
-        if not self.app.is_updating:
-            event.button.variant = "primary"
-            self.app.handle_update_watched()
-        else:
+        """Update, stop or start, whichever the button offers."""
+        if self._press == "stop":
             self.app.cancel_update()
+        elif self._press == "start":
+            self.app.run_target(VVMQ)
+        else:
+            self.app.handle_update_watched()
 
-    @on(Button.Pressed, "#update_resource_id")
-    def handle_update_resource_id_pressed(self, event: Button.Pressed) -> None:
-        """Handle presses of the 'update_resource_id' button."""
-        event.button.variant = "default"
-        self.app.handle_update_resource_id()
+    @on(Button.Pressed, "#update_anyway")
+    def handle_update_anyway_pressed(self, event: Button.Pressed) -> None:
+        self.app.handle_update_watched()
 
-    @on(Button.Pressed, "#log_search_next")
-    def handle_log_search_next_pressed(self, event: Button.Pressed) -> None:
-        self._step_search(1)
-
-    @on(Button.Pressed, "#log_search_prev")
-    def handle_log_search_prev_pressed(self, event: Button.Pressed) -> None:
-        self._step_search(-1)
+    @on(Checkbox.Changed, "#auto_run_vvmq")
+    def handle_auto_run_changed(self, event: Checkbox.Changed) -> None:
+        self.app.handle_toggle_auto_run_vvmq("always" if event.value else "never")
 
     @on(Input.Submitted, "#resource_id_input")
     def handle_resource_id_submitted(self, event: Input.Submitted) -> None:
         self.app.handle_update_resource_id()
-
-    @on(Input.Submitted, "#log_search")
-    def handle_log_search_submitted(self, event: Input.Submitted) -> None:
-        self._step_search(1)
-
-    @on(Input.Changed, "#resource_id_input")
-    def handle_resource_id_changed(self, event: Input.Changed) -> None:
-        self._recompute()
-
-    @on(Select.Changed, "#client_select_fetch")
-    def handle_client_select_fetch_changed(self, event: Select.Changed) -> None:
-        self.app.handle_client_selected(event.value)
-
-    @on(Select.Changed, "#server_select_fetch")
-    def handle_server_select_fetch_changed(self, event: Select.Changed) -> None:
-        self.app.handle_server_selected(event.value)
-
-
-# display print statements in the log widget
-class PrintCapturingLog(Log):
-    def on_mount(self) -> None:
-        self.begin_capture_print()
-
-    def on_print(self, event: Print) -> None:
-        self.write(event.text)

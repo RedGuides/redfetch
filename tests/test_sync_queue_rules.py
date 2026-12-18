@@ -541,3 +541,40 @@ def test_a_run_with_nothing_installed_says_what_to_do(capsys, decisions, last_li
 
     assert outcome.success
     assert capsys.readouterr().out.splitlines()[-1] == last_line
+
+
+# --- progress events ---------------------------------------------------------------
+
+DOWNLOAD = ("download", "outdated")
+
+
+def test_the_total_counts_what_will_download():
+    """Skips and blocks are over at once. Counted in, they had the progress most of the
+    way along before the first download began."""
+    prepared = PreparedSync(
+        DesiredSet(mode="full"), RemoteSnapshot(), LocalSnapshot(),
+        _plan_with(BLOCKED, SKIPPED, DOWNLOAD), SyncInfo(),
+    )
+    events = []
+    with patch(
+        "redfetch.sync.prepare_sync", new=AsyncMock(return_value=prepared),
+    ), patch(
+        "redfetch.sync.sync_executor.execute_plan", new=AsyncMock(return_value=ExecutionResult()),
+    ), patch(
+        "redfetch.sync.store.record_installed_state", new=AsyncMock(),
+    ):
+        asyncio.run(sync.sync("db", headers={}, on_event=events.append))
+
+    assert events == [("total", 1, None)]
+
+
+def test_only_a_download_reports_when_its_done():
+    plan = _plan_with(BLOCKED, SKIPPED, DOWNLOAD)  # with no file to fetch, the download fails
+    events = []
+    result = asyncio.run(sync.sync_executor.execute_plan(
+        headers={}, desired_set=DesiredSet(mode="full"), remote_snapshot=RemoteSnapshot(),
+        execution_plan=plan, on_event=events.append,
+    ))
+
+    assert events == [("done", "3", "error")]
+    assert [item.outcome for item in result.items.values()] == ["blocked", "skipped", "error"]
