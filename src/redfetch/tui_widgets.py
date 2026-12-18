@@ -9,13 +9,13 @@ from textual_fspicker import FileOpen, Filters
 
 # textual framework
 from textual import on
-from textual.app import ComposeResult
+from textual.app import App, ComposeResult
 from textual.color import Gradient
 from textual.containers import HorizontalGroup
 from textual.events import Click
 from textual.visual import VisualType
 from textual.widget import Widget
-from textual.widgets import Header, HelpPanel, Input, Select, Static
+from textual.widgets import Header, HelpPanel, Select, Static
 
 # local
 from redfetch import config
@@ -82,7 +82,11 @@ class HintLine(Static):
 
     def _describe_again(self) -> None:
         # Once the tab has caught up, and of whatever has the focus by then.
-        self.call_after_refresh(lambda: self.describe(self.screen.focused))
+        self.call_after_refresh(self._describe_focused)
+
+    def _describe_focused(self) -> None:
+        if self.is_attached:  # a tab that rebuilt itself has a new line
+            self.describe(self.screen.focused)
 
     def describe(self, focused: Widget | None) -> None:
         inside = focused is not None and self.parent in focused.ancestors
@@ -98,24 +102,23 @@ def clean_source_filters() -> Filters:
     )
 
 
-def pick_clean_source(field: Input, save: Callable[[str], None]) -> None:
-    """Ask file or folder, fill the field with the pick, and pass it to save."""
-    def picked(path: Path | None) -> None:
+def pick_clean_source(app: App, start: str, picked: Callable[[str], None]) -> None:
+    """Ask file or folder, open that picker near start, and pass the pick to picked."""
+    def closed(path: Path | None) -> None:
         if path:
-            field.value = str(path)
-            save(field.value)
+            picked(str(path))
 
     def chosen(kind: str | None) -> None:
         if kind is None:
             return
-        start = utils.nearest_dir(field.value.strip())
+        location = utils.nearest_dir(start.strip())
         picker = (
-            FolderPicker(location=start) if kind == "folder"
-            else FileOpen(location=start, filters=clean_source_filters())
+            FolderPicker(location=location) if kind == "folder"
+            else FileOpen(location=location, filters=clean_source_filters())
         )
-        field.app.push_screen(picker, callback=picked)
+        app.push_screen(picker, callback=closed)
 
-    field.app.push_screen(SourceTypeScreen(), callback=chosen)
+    app.push_screen(SourceTypeScreen(), callback=chosen)
 
 
 class ServerSelect(Select[str]):

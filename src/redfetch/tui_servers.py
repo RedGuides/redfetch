@@ -611,7 +611,13 @@ class AddServerScreen(DialogScreen[dict | None]):
 
     @on(Button.Pressed, "#add_source_browse")
     def handle_source_browse(self, event: Button.Pressed) -> None:
-        pick_clean_source(self.query_one("#add_source", Input), self._remember_source)
+        field = self.query_one("#add_source", Input)
+
+        def picked(path: str) -> None:
+            field.value = path
+            self._remember_source(path)
+
+        pick_clean_source(self.app, field.value, picked)
 
     def _remember_source(self, path: str) -> None:
         """Save the first source they name, so the next server needs no typing."""

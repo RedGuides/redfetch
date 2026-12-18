@@ -1100,19 +1100,13 @@ def test_recompose_derives_nothing_when_the_mount_was_skipped():
     assert tab._rebuilding is False
 
 
-def test_select_clean_source_asks_file_or_folder_then_routes():
+def test_picking_a_clean_source_asks_file_or_folder_first():
     """One button for both source kinds: the chooser modal picks the picker."""
     pushed = []
-    saved = []
-    input_widget = FakeInput("")
-    app = SimpleNamespace(
-        query_one=lambda selector, _type=None: input_widget,
-        push_screen=lambda modal, callback=None: pushed.append((modal, callback)),
-        handle_input_update=lambda input_id, value: saved.append((input_id, value)),
-    )
-    input_widget.app = app
+    picked = []
+    app = SimpleNamespace(push_screen=lambda modal, callback=None: pushed.append((modal, callback)))
 
-    tui.Redfetch.action_select_clean_source(app, "clean_source_input")
+    tui_widgets.pick_clean_source(app, "", picked.append)
     chooser, chosen = pushed[0]
     assert isinstance(chooser, tui_widgets.SourceTypeScreen)
 
@@ -1122,8 +1116,7 @@ def test_select_clean_source_asks_file_or_folder_then_routes():
     assert [type(modal) for modal, _ in pushed[1:]] == [tui_widgets.FileOpen, tui_widgets.FolderPicker]
     pushed[1][1](Path("rof2.zip"))
     pushed[2][1](None)
-    assert input_widget.value == "rof2.zip"
-    assert saved == [("clean_source_input", "rof2.zip")]
+    assert picked == ["rof2.zip"]
 
 
 def test_rows_keep_brackets_and_mark_the_active_server(monkeypatch):

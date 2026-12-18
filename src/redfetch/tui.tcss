@@ -110,10 +110,6 @@ Screen.-tiny, Screen.-short {
     }
 }
 
-.left_middle {
-    content-align: left middle;
-}
-
 /* Fetch: the card */
 
 #fetch_card {
@@ -401,44 +397,12 @@ Screen.-tall LogPanel {
     margin-bottom: 1;
 }
 
-/* Settings Grid */
 /* Server rows need more width than the dropdown itself.
    SelectOverlay is a private Textual widget  */
 ServerSelect > SelectOverlay {
     width: 34;
 }
 
-/* Settings boxes are label/control (or button/input) pairs */
-#server_settings_grid, #inputs_grid, #settings_grid, #special_resources_grid {
-    grid-size: 2;
-    grid-columns: auto 1fr;
-    grid-rows: auto;
-    grid-gutter: 1;
-    margin-bottom: 1;
-    min-width: 50;
-}
-#settings_grid, #special_resources_grid {
-    grid-gutter: 1 2;
-}
-#maintenance_row, #account_row {
-    min-width: 50;
-}
-#maintenance_row Button, #account_row Button {
-    margin-right: 2;
-}
-#post_update_launch {
-    layout: horizontal;
-    width: auto;
-    height: auto;
-    background: transparent;
-}
-#post_update_launch > Checkbox {
-    width: auto;
-    margin-right: 2;
-}
-#eq_path_row {
-    margin-right: 1;  /* ends level with the boxes below */
-}
 .bordertitles {
     border: round $secondary-background;
     border-title-color: $text-secondary;
@@ -453,8 +417,233 @@ ServerSelect > SelectOverlay {
 }
 
 Screen.-narrow, Screen.-medium {
-    #shortcuts_scroll {
+    #shortcuts_scroll, #settings_scroll {
         scrollbar-size-vertical: 1;
+    }
+}
+
+/* Settings: sections of one-line rows, each a name, then its control */
+
+/* The rows always fit, so no bar across the bottom shows up while the one down the side settles */
+#settings_scroll {
+    overflow-x: hidden;
+}
+
+#settings_locked {
+    dock: top;
+    width: 100%;
+    margin-bottom: 1;
+    padding: 0 1;
+    color: $text-warning;
+    background: $warning-muted;
+}
+
+.settings_section {
+    margin-bottom: 1;
+}
+
+/* Short of the scrollbar, while there is one */
+#settings_scroll.-scrolling .settings_section {
+    margin: 0 2 1 0;
+}
+
+.settings_heading, .setting_about, #settings_level {
+    color: $text-muted;
+}
+
+Setting:focus-within {
+    background: $panel;
+    .setting_name {
+        text-style: bold;
+    }
+}
+
+.setting_name {
+    width: 1fr;
+    text-wrap: nowrap;
+    text-overflow: ellipsis;
+}
+
+.setting_control {
+    width: auto;
+}
+
+.setting_about {
+    display: none;
+    text-wrap: nowrap;
+    text-overflow: ellipsis;
+}
+
+Setting.-unavailable .setting_name,
+.settings_section:disabled .setting_name,
+.settings_section:disabled FolderValue {
+    color: $text-muted;
+}
+
+/* Why it's unavailable takes the control's place, until there's a column for it */
+Setting.-unavailable {
+    .setting_control {
+        display: none;
+    }
+    .setting_about {
+        display: block;
+        width: auto;
+    }
+}
+
+Setting Button {
+    min-width: 0;
+    text-style: none;
+}
+
+#uninstall {
+    color: $text-error;
+}
+
+#settings_scroll Switch {
+    padding: 0;
+    border: none;
+    &:focus {
+        border: none;
+    }
+}
+
+#eq_maps {
+    width: 20;
+}
+
+#eq_maps SelectCurrent {
+    padding: 0 1;
+    background: $panel-lighten-1;
+}
+
+#eq_maps SelectOverlay > .option-list--option {
+    padding: 0 1;
+}
+
+#post_update_launch Checkbox {
+    margin-left: 2;
+    background: transparent;
+    &:first-child {
+        margin-left: 0;
+    }
+}
+
+/* Under its name where it doesn't fit beside it, and in two columns where it doesn't fit on a line */
+#post_update_launch.-stacked {
+    layout: vertical;
+    .setting_name {
+        width: 100%;
+    }
+}
+
+#post_update_launch.-wrapped .setting_control {
+    layout: grid;
+    grid-size: 2;
+    grid-columns: auto;
+    grid-gutter: 0 2;
+    width: 100%;
+    Checkbox {
+        margin-left: 0;
+    }
+}
+
+Setting.-folder {
+    .setting_name {
+        width: 15;
+        margin-right: 2;
+    }
+    .setting_control {
+        width: 1fr;
+    }
+    Button {
+        margin-left: 2;
+    }
+}
+
+FolderValue {
+    width: 1fr;
+    height: 1;
+    color: $foreground 80%;
+    text-wrap: nowrap;
+    text-overflow: ellipsis;
+    &.-absent {
+        color: $text-muted;
+    }
+}
+
+#eq_path.-absent {
+    color: $text-warning;
+}
+
+#account_links Link {
+    margin-left: 2;
+    color: $text-muted;
+    text-style: none;
+    &:first-child {
+        margin-left: 0;
+    }
+    &:hover {
+        color: $foreground;
+    }
+    &:focus {
+        color: $block-cursor-foreground;
+        background: $block-cursor-background;
+        text-style: $block-cursor-text-style;
+    }
+}
+
+/* A narrow tab shortens the names, and leaves Detect to a wider one */
+#settings_scroll.-snug {
+    Setting.-folder .setting_name {
+        width: 10;
+    }
+    #detect_eq_path {
+        display: none;
+    }
+    #account_links Link {
+        margin-left: 1;
+    }
+    #account_links Link:first-child {
+        margin-left: 0;
+    }
+}
+
+/* A wide tab has a column for what each control is for, in place of the line about the focused one */
+#settings_scroll.-described {
+    .setting_name {
+        width: 18;
+        margin-right: 2;
+    }
+    .setting_control {
+        width: 20;
+        margin-right: 2;
+    }
+    .setting_about {
+        display: block;
+        width: 1fr;
+    }
+    Setting.-unavailable .setting_control {
+        display: block;
+    }
+    Setting.-folder .setting_control, #post_update_launch .setting_control {
+        width: 1fr;
+        margin-right: 0;
+    }
+    Setting.-folder .setting_about, #post_update_launch .setting_about {
+        display: none;
+    }
+    HintLine {
+        display: none;
+    }
+    #account_rows {
+        layout: horizontal;
+    }
+    #account_who, #settings_level {
+        width: 1fr;
+    }
+    #account_links {
+        width: auto;
     }
 }
 
@@ -526,7 +715,7 @@ Screen.-tiny HintLine {
     margin-left: 2;
 }
 
-#eq_path_row Input, #server_eq_path_row Input, #add_source_row Input, #add_folder_row Input {
+#server_eq_path_row Input, #add_source_row Input, #add_folder_row Input {
     width: 1fr;
 }
 
@@ -572,7 +761,7 @@ DialogScreen {
 }
 
 /* Kept narrow so the path box gets the space. */
-#eq_path_row Button, #add_source_row Button {
+#add_source_row Button {
     margin-left: 1;
     min-width: 10;
 }

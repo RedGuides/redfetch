@@ -12,6 +12,7 @@ from types import SimpleNamespace
 
 import pytest
 from textual.geometry import Size
+from textual_fspicker.parts import DirectoryNavigation
 from textual.screen import ModalScreen
 from textual.widgets import (
     Button, Checkbox, Digits, Footer, HelpPanel, Input, KeyPanel, Label, Link, Log, Markdown,
@@ -28,7 +29,7 @@ from redfetch import tui_modals
 from redfetch import tui_servers
 from redfetch import tui_widgets
 from redfetch.sync_types import SyncOutcome
-from redfetch.tui_settings import LAUNCH_HELP
+from redfetch.tui_settings import LAUNCH_HELP, FolderValue, Setting, path_tail
 
 from conftest import (
     LIVE_HOST, TEST_HOST, _client_folder, _eq_folder, _install_settings, _plan_with,
@@ -793,6 +794,7 @@ def test_a_username_keeps_its_brackets(app):
             app.is_level_2 = level_2
             await pilot.pause()
             assert "Bob [TAKP]" in _text(app, "#account_label"), level_2
+            assert _text(app, "#settings_username") == "Bob [TAKP]"
 
     _drive(app, steps)
 
@@ -822,7 +824,7 @@ def test_a_server_switch_reaches_every_tab(app):
         await pilot.pause()
         assert app.query_one("#server_select").value == "takp"
         assert "PEQ [TAKP]" in str(app.query_one("#active_server_panel").border_title)
-        assert app.query_one("#server_settings_grid")
+        assert _text(app, "#server_heading") == "PEQ [TAKP]"
 
     _drive(app, steps)
 
@@ -867,10 +869,10 @@ def test_switching_mid_rebuild_keeps_the_settings_tab(app, monkeypatch):
         await pilot.pause(0.05)  # the rebuild is under way, without a server
         app.switch_active_server("takp")
         tab = app.query_one(tui.SettingsTab)
-        await _until(pilot, lambda: tab.query("#server_settings_grid #eq_maps") and not tab._rebuilding)
-        assert app.query_one("#eq_path_input", Input).value == app.eq_path
+        await _until(pilot, lambda: tab.query("#server_settings #eq_maps") and not tab._rebuilding)
+        assert app.query_one("#eq_path", FolderValue).path == app.eq_path
         app.switch_to_bare_setup("EMU")
-        await _until(pilot, lambda: tab.query("#inputs_grid #eq_path_input") and not tab._rebuilding)
+        await _until(pilot, lambda: tab.query("#folder_settings #eq_path") and not tab._rebuilding)
 
     _drive(app, steps)
 
@@ -933,9 +935,9 @@ def test_a_new_folder_reaches_the_settings_tab(app, tmp_path):
         app.handle_input_update("server_eq_path_input", str(moved))
         app.handle_input_update("dl_path_input", str(downloads))
         await pilot.pause()
-        assert app.query_one("#eq_path_input", Input).value == str(moved)
-        assert app.query_one("#dl_path_input", Input).value == str(downloads)
-        assert str(downloads) in app.query_one("#vvmq_path_input", Input).value
+        assert app.query_one("#eq_path", FolderValue).path == str(moved)
+        assert app.query_one("#dl_path", FolderValue).path == str(downloads)
+        assert str(downloads) in app.query_one("#vvmq_path", FolderValue).path
         assert app.query_one("#eq_maps").disabled is False
 
     _drive(app, steps)
@@ -1486,9 +1488,9 @@ def test_the_help_panel_shows_the_focused_items_tooltip(app):
 
         app.query_one(TabbedContent).active = "settings"
         tab_help = dedent(app.query_one(tui.SettingsTab).HELP.rstrip())
-        app.query_one("#auto_update", Switch).focus()
+        app.query_one("#auto_update", Switch).focus()  # the tooltip is its row's
         await _until(pilot, lambda: help.source == tab_help)
-        assert box.content == app.query_one("#auto_update").tooltip
+        assert box.content == "Run an update silently when MacroQuest is launched."
 
         app.query_one("#launch_custom", Checkbox).focus()  # its row has the tooltip and the help
         await _until(pilot, lambda: help.source == LAUNCH_HELP.rstrip())
@@ -1662,8 +1664,12 @@ def test_account_links_open_in_the_browser(app, monkeypatch):
     }
 
     async def steps(pilot):
-        for button, url in links.items():
-            app.query_one(button, Button).press()
+        await _settings(pilot, app, SIZE[0] - 4)
+        app.is_updating = True  # they aren't settings, so nothing locks them
+        await pilot.pause()
+        for link, url in links.items():
+            app.query_one(link, Link).focus()
+            await pilot.press("enter")
             await _until(pilot, lambda: opened)
             assert opened.pop() == url
 
@@ -1910,6 +1916,227 @@ def test_a_small_window_stacks_the_shortcuts(app):
         assert last.region.bottom == line.region.y == footer.region.y - 1
 
     _drive(app, steps, size=(40, 10))
+
+
+# --- settings -----------------------------------------------------------------
+
+
+async def _settings(pilot, app, right):
+    """Open the Settings tab, and wait for its rows to end at this column. Where the tab
+    scrolls, that takes the layout a second pass, which a pause alone doesn't always wait for."""
+    app.query_one(TabbedContent).active = "settings"
+    tab = app.query_one(tui.SettingsTab)
+    await _until(pilot, lambda: tab.query_one("#vvmq_path_row").region.right == right)
+    await pilot.pause()
+    return tab
+
+
+def _settings_hint(app):
+    return _text(app, "#settings_scroll HintLine")
+
+
+def test_settings_is_a_line_a_setting(app):
+    """64x18 as drawn: a heading for each group, then a row a setting, its name on the left and
+    its control on the right. A folder's row is its path and Change. The rows end two cells
+    short of a thin scrollbar, and the last row over the footer is about the focused one."""
+    async def steps(pilot):
+        tab, footer = await _settings(pilot, app, 57), app.query_one(Footer).region
+        headings = [str(heading.render()) for heading in tab.query(".settings_heading")]
+        assert headings == ["FOLDERS", "DOWNLOADS", "VERY VANILLA MQ", "REDFETCH", "ACCOUNT"]
+        rows = list(tab.query(Setting))
+        stacked = tab.query_one("#post_update_launch")  # RoF2's four don't fit beside the name
+        assert all(row.region.height == 1 for row in rows if row.region and row is not stacked)
+        assert (tab.styles.scrollbar_size_vertical, tab.max_scroll_x) == (1, 0)
+        assert tab.max_scroll_y > 0
+
+        folder = tab.query_one("#eq_path_row")
+        name, path = folder.query_one(".setting_name").region, folder.query_one(FolderValue).region
+        assert (folder.region.x, folder.region.y, folder.region.right) == (4, 4, 57)
+        assert (name.x, name.width, path.x) == (4, 15, 21)
+        assert folder.query_one("#select_eq_path").region.right == 57
+        switch = tab.query_one("#navmesh", Switch).region
+        assert (switch.width, switch.height, switch.right) == (4, 1, 57)
+
+        line = tab.query_one(tui_widgets.HintLine).region
+        assert (line.x, line.y, line.bottom, line.width) == (4, footer.y - 1, footer.y, 55)
+        assert _settings_hint(app) == ""  # the tab bar has the focus
+        for row in rows:
+            assert 0 < len(row.hint or row.tooltip) <= line.width, row
+        tab.query_one("#navmesh", Switch).focus()
+        await _until(pilot, lambda: _settings_hint(app) == "Ready-made meshes for the Nav plugin")
+        tab.query_one("#select_eq_path", Button).focus()
+        await _until(
+            pilot, lambda: _settings_hint(app) == "The EverQuest directory, the one with eqgame.exe.")
+
+    _drive(app, steps, size=(64, 18))
+
+
+def test_a_long_path_shows_its_end():
+    """Cut from the left, at a folder's name where that leaves any of it."""
+    path = r"C:\Users\Public\Daybreak Game Company\Installed Games\EverQuest"
+    assert path_tail(path, 80) == path
+    assert path_tail(path, 29) == r"…\Installed Games\EverQuest"
+    assert path_tail(path, 14) == r"…\EverQuest"
+    assert path_tail(path, 8) == "…erQuest"
+    assert path_tail("/home/redbot/Games/EverQuest", 20) == "…/Games/EverQuest"
+    assert path_tail(path, 0) == "…"
+
+
+def test_change_opens_the_picker_where_the_folder_is(app, tmp_path):
+    """There's no box to type a path in any more. The picker opens at the folder in use and
+    takes a typed path; what it returns is saved and shown, and a folder that's refused
+    leaves the row as it was."""
+    async def pick(pilot, change, typed):
+        await pilot.click(change)
+        await _until(pilot, lambda: isinstance(app.screen, tui_modals.FolderPicker))
+        await pilot.pause()
+        opened_at = app.screen.query_one(DirectoryNavigation).location
+        app.screen.query_one(Input).value = str(typed)
+        app.screen.query_one("#select", Button).press()
+        await _until(pilot, lambda: not isinstance(app.screen, ModalScreen))
+        return opened_at
+
+    async def steps(pilot):
+        tab = await _settings(pilot, app, 60)
+        macroquest = tmp_path / "a folder with quite a long name" / "MacroQuest"
+        macroquest.mkdir(parents=True)
+        shown = tab.query_one("#vvmq_path", FolderValue)
+
+        opened_at = await pick(pilot, "#select_vvmq_path", macroquest)
+        assert opened_at.samefile(tmp_path)  # its default folder isn't made yet, so the one above
+        await _until(pilot, lambda: Path(shown.path) == macroquest.resolve())
+        assert Path(tui.utils.get_vvmq_path()) == macroquest.resolve()
+        assert "Very Vanilla MQ folder updated" in app.toasts
+        cut = str(shown.render())
+        assert cut.startswith("…") and cut.endswith("MacroQuest") and len(cut) <= shown.size.width
+        assert shown.tooltip.plain == shown.path
+
+        opened_at = await pick(pilot, "#select_eq_path", macroquest)  # no eqgame.exe in it
+        assert opened_at.samefile(app.eq_path)
+        await _until(pilot, lambda: any("eqgame.exe not found" in toast for toast in app.toasts))
+        assert tab.query_one("#eq_path", FolderValue).path == app.eq_path == str(tmp_path / "EQ")
+
+    _drive(app, steps, size=(64, 40))
+
+
+@pytest.mark.parametrize("width, described", [(107, False), (108, True), (120, True)])
+def test_a_wide_settings_tab_says_what_each_is_for(app, width, described):
+    """From 108 wide each row has a third column for its description, and the line over the
+    footer goes. It's the tab's own width that counts, so the help panel puts the line back."""
+    async def steps(pilot):
+        app.username = "Redbot"
+        app.is_level_2 = True
+        tab = await _settings(pilot, app, width - 4)
+        line = tab.query_one(tui_widgets.HintLine)
+        about = tab.query_one("#navmesh_row .setting_about")
+        assert bool(about.region) is described and bool(line.region) is not described
+        assert (tab.max_scroll_x, tab.max_scroll_y) == (0, 0)
+        if not described:
+            return
+
+        abouts = [label for label in tab.query(".setting_about") if label.region]
+        assert len(abouts) > 6 and {label.region.x for label in abouts} == {46}
+        assert all(label.content_size.width >= label.render().cell_length for label in abouts)
+        assert str(about.render()) == "Ready-made meshes for the Nav plugin"
+        controls = {tab.query_one(control).region.x for control in ("#navmesh", "#eq_maps", "#uninstall")}
+        assert controls == {24}
+        assert tab.query_one("#eq_path").region.x == tab.query_one("#launch_eqbcs").region.x == 24
+        level, links = tab.query_one("#settings_level").region, tab.query_one("#account_links").region
+        assert (level.x, level.y, links.right) == (24, links.y, width - 4)
+
+        app.action_show_help_panel()
+        await _until(pilot, lambda: line.region and not about.region)
+
+    _drive(app, steps, size=(width, 40))
+
+
+def test_a_narrow_settings_tab_shortens_and_stacks(app):
+    """40 wide as drawn: shorter names in a narrower column, and no Detect, so a path keeps some
+    room. What starts with MacroQuest goes under its name, and in two columns where a line
+    can't hold it: RoF2 has four. At 64 wide the other clients' three fit beside the name."""
+    async def steps(pilot):
+        tab = await _settings(pilot, app, 38)
+        names = [str(row.query_one(".setting_name").render()) for row in tab.query("Setting.-folder")]
+        assert names == ["EverQuest", "VV MQ", "Downloads", "RoF2 copy"]
+        assert tab.query_one("#eq_path").region.x == 14
+        assert not any(button.region for button in tab.query("#detect_eq_path"))
+        assert (tab.max_scroll_x, tab.max_scroll_y) == (0, 0)
+
+        launch = tab.query_one("#post_update_launch")
+        name = launch.query_one(".setting_name")
+
+        def boxes():
+            return [box.region for box in launch.query(Checkbox) if box.display]
+
+        def rows():
+            return sorted({box.y - name.region.y for box in boxes()})
+
+        assert (len(boxes()), len({box.x for box in boxes()}), rows()) == (4, 2, [1, 2])
+        assert all(tab.region.contains_region(box) for box in boxes())
+
+        app.current_env = "LIVE"
+        await _until(pilot, lambda: (len(boxes()), rows()) == (3, [1]))
+        assert all(tab.region.contains_region(box) for box in boxes())
+
+        await pilot.resize_terminal(64, 40)
+        await _until(pilot, lambda: rows() == [0] and boxes()[-1].right == 60)
+        await _until(
+            pilot, lambda: str(tab.query_one("#vvmq_path_row .setting_name").render()) == "Very Vanilla MQ")
+
+    _drive(app, steps, size=(40, 40))
+
+
+def test_settings_lock_while_redfetch_is_busy(app):
+    """A banner says why, and stays put while the rows scroll under it."""
+    lines = [("is_updating", "Locked while an update runs."),
+             ("interface_running", "Locked while the RedGuides interface runs."),
+             ("provision_running", "Locked while a server is set up.")]
+
+    async def steps(pilot):
+        tab = await _settings(pilot, app, 57)
+        banner = tab.query_one("#settings_locked")
+        sections = list(tab.query(".settings_section"))
+        assert not banner.region
+        for busy, line in lines:
+            setattr(app, busy, True)
+            await _until(pilot, lambda: banner.region)
+            assert _text(app, "#settings_locked") == line
+            assert [section.id for section in sections if not section.disabled] == ["account_settings"]
+            assert not tab.query_one("#navmesh").focusable
+            tab.scroll_end(animate=False)
+            await _until(pilot, lambda: tab.scroll_y > 0)
+            await pilot.pause()
+            assert banner.region.y == 3
+            setattr(app, busy, False)
+            await _until(pilot, lambda: not banner.region)
+            assert not any(section.disabled for section in sections)
+
+    _drive(app, steps, size=(64, 18))
+
+
+def test_a_setting_that_cant_be_used_says_why(app, tmp_path):
+    """A control that's switched off can't take the focus, so the line about the focused row
+    never gets to explain it. The reason takes the control's place instead, or the
+    description's where there's a column for that."""
+    async def steps(pilot):
+        tab = await _settings(pilot, app, 60)
+        maps, about = tab.query_one("#eq_maps"), tab.query_one("#maps_row .setting_about")
+        assert maps.region and not about.region
+        app.eq_path = ""
+        await _until(pilot, lambda: about.region and not maps.region)
+        assert maps.disabled
+        assert (str(about.render()), about.region.right) == ("Needs an EverQuest folder", 60)
+        assert _text(app, "#myseq_row .setting_about") == "Not for this client"  # RoF2 has none
+
+        await pilot.resize_terminal(120, 40)
+        await _until(pilot, lambda: maps.region and about.region.x == 46)
+        assert maps.disabled and str(about.render()) == "Needs an EverQuest folder"
+
+        app.eq_path = str(tmp_path / "EQ")
+        await _until(pilot, lambda: str(about.render()) == "Added to your EverQuest map")
+        assert not maps.disabled
+
+    _drive(app, steps, size=(64, 40))
 
 
 def _clipboard(monkeypatch, open_clipboard=lambda: None):

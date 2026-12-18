@@ -48,7 +48,7 @@ from redfetch.tui_modals import (
 from redfetch.tui_servers import BUSY_MESSAGE, ProvisionProgress, ServersTab
 from redfetch.tui_settings import SettingsTab, get_staff_pick_ids_for_env
 from redfetch.tui_shortcuts import ShortcutsTab
-from redfetch.tui_widgets import BARE_SETUP_ID, ClientHeader, ItemHelpPanel, pick_clean_source
+from redfetch.tui_widgets import BARE_SETUP_ID, ClientHeader, ItemHelpPanel
 
 # dev mode, from root dir: "hatch shell dev", then "textual run --dev .\src\redfetch\main.py"
 
@@ -107,7 +107,7 @@ class Redfetch(App):
     current_env: reactive[str] = reactive("")
     # Active server slug on a multi-server env, else None. Setting it always refreshes the tabs.
     active_server: reactive[str | None] = reactive(None, always_update=True)
-    # User account identity and permissions: set reactively by background workers, observed by AccountTab for live updates
+    # Who's logged in and at what level: set by background workers, shown on Fetch and Settings
     username: reactive[str] = reactive("")
     is_level_2: reactive[bool | None] = reactive(None)
     # Startup update check: None = unknown, int = resources to be fetched
@@ -527,16 +527,8 @@ class Redfetch(App):
         if folder:
             self.handle_input_update("eq_path_input", folder)
 
-    def action_select_clean_source(self, input_id: str) -> None:
-        """Pick a clean RoF2 source."""
-        pick_clean_source(
-            self.query_one(f"#{input_id}", Input),
-            lambda path: self.handle_input_update(input_id, path),
-        )
-
     def update_selected_directory(self, selected_path: Path | None, input_id: str) -> None:
         if selected_path:
-            self.query_one(f"#{input_id}", Input).value = str(selected_path)
             self.notify(f"Directory selected: {selected_path}", markup=False)
             self.handle_input_update(input_id, str(selected_path))
         else:
@@ -1257,7 +1249,7 @@ class Redfetch(App):
             return
 
         if sync_info.is_level_2:
-            # User is now level 2! AccountTab + FetchTab react to this.
+            # User is now level 2! Fetch and Settings react to this.
             self.is_level_2 = True
             self.notify("🎉 DING! Welcome to level 2!", severity="information")
             self.load_startup_status()  # the big button counts what just unlocked
