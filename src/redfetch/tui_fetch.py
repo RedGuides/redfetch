@@ -28,7 +28,7 @@ from redfetch import shortcuts
 from redfetch import utils
 from redfetch.tui_log import LogPanel
 from redfetch.tui_shortcuts import ShortcutRows
-from redfetch.tui_widgets import PROGRESS_GRADIENT, with_help
+from redfetch.tui_widgets import PROGRESS_GRADIENT, first_fit, with_help
 
 
 EASY_UPDATE_HELP = """
@@ -152,11 +152,6 @@ def names_line(names: Sequence[str], width: int) -> str:
         if shown == 1 or cell_len(line) <= width:
             return line
     return ""
-
-
-def first_fit[T: (str, Content)](wordings: tuple[T, ...], width: int) -> T:
-    """The first of the wordings that fits in width, or else the last."""
-    return next((wording for wording in wordings if cell_len(str(wording)) <= width), wordings[-1])
 
 
 def also_starts_line(env: str) -> str:

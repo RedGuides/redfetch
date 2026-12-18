@@ -13,7 +13,6 @@ import pytest
 from rich.text import Text
 from textual.content import Content
 from textual.reactive import Reactive
-from textual.widgets.option_list import Option
 
 from redfetch import config
 from redfetch import tui
@@ -889,47 +888,57 @@ def _folder_input_app(monkeypatch, updates, notices):
     )
 
 
-def test_servers_tab_folder_input_shares_the_settings_branch(monkeypatch, tmp_path):
-    """One branch for both copies of the setting, so the write and the gate come free."""
+def test_servers_tab_change_saves_through_the_settings_branch(monkeypatch, tmp_path):
+    """The tab has no box to type a path in any more. Its Change opens the picker at the folder
+    in use and hands the pick to the Settings tab's own branch, so the write and the eqgame.exe
+    gate come free."""
     folder = _eq_folder(tmp_path)
-    updates, notices = [], []
+    updates, notices, pushed = [], [], []
     app = _folder_input_app(monkeypatch, updates, notices)
+    app.eq_path = str(tmp_path)
+    app.push_screen = lambda screen, callback=None: pushed.append((screen, callback))
+    app.update_selected_directory = lambda path, input_id: tui.Redfetch.handle_input_update(
+        app, input_id, str(path))
 
-    tui.Redfetch.handle_input_update(app, "server_eq_path_input", str(folder))
+    tui_servers.ServersTab.handle_change_folder_pressed(SimpleNamespace(app=app), None)
+    picker, picked = pushed[0]
+    assert isinstance(picker, tui_servers.FolderPicker)
+    picked(folder)
 
     assert updates == [(["EQPATH"], str(folder), "EMU")]
     assert app.eq_path == str(folder)
 
 
-def test_servers_tab_folder_input_refuses_a_folder_without_eqgame(monkeypatch, tmp_path):
+def test_the_folder_branch_refuses_a_folder_without_eqgame(monkeypatch, tmp_path):
     plain = tmp_path / "not-eq"
     plain.mkdir()
     updates, notices = [], []
     app = _folder_input_app(monkeypatch, updates, notices)
 
-    tui.Redfetch.handle_input_update(app, "server_eq_path_input", str(plain))
+    tui.Redfetch.handle_input_update(app, "eq_path_input", str(plain))
 
     assert updates == [] and app.eq_path == ""
     assert "eqgame.exe" in notices[0]
 
 
-def test_servers_tab_syncs_the_folder_input(monkeypatch):
-    """The box and the active row's own text both read app.eq_path, so they can't drift."""
+def test_servers_tab_syncs_its_folder_row(monkeypatch):
+    """The row and the active server's line in the list both read app.eq_path, so they can't drift."""
     tab, widgets = _servers_tab(eq_path="D:/EQ-Laz")
     monkeypatch.setattr(tui.servers, "is_multi_server", lambda env: True)
     monkeypatch.setattr(tui.utils, "dx9_missing", lambda: False)
 
     tui_servers.ServersTab._recompute(tab)
 
-    assert widgets["#server_eq_path_input"].value == "D:/EQ-Laz"
+    assert widgets["#server_eq_path"].path == "D:/EQ-Laz"
 
 
 def _servers_tab(*, eq_path="", provisioning=False, cancellable=False):
     """A ServersTab stand-in carrying the widgets _recompute reaches for."""
     widgets = {
         "#dx9_notice": SimpleNamespace(display=False),
-        "#server_eq_path_input": FakeInput("stale"),
-        "#server_provision_row": SimpleNamespace(display=None),
+        "#server_eq_path": SimpleNamespace(path="stale"),
+        "#server_provision": SimpleNamespace(display=None),
+        "#active_rows": SimpleNamespace(display=None),
         "#provision_cancel": FakeButton(),
     }
     tab = SimpleNamespace(
@@ -945,17 +954,20 @@ def _servers_tab(*, eq_path="", provisioning=False, cancellable=False):
     return tab, widgets
 
 
-def test_provision_row_hides_unless_a_provision_is_running(monkeypatch):
+def test_the_setup_takes_the_active_servers_rows_while_it_runs(monkeypatch):
+    """As drawn: its progress shows where the active server's rows were, and gives them back."""
     monkeypatch.setattr(tui.servers, "is_multi_server", lambda env: True)
     monkeypatch.setattr(tui.utils, "dx9_missing", lambda: False)
 
     idle, idle_widgets = _servers_tab()
     tui_servers.ServersTab._recompute(idle)
-    assert idle_widgets["#server_provision_row"].display is False
+    assert idle_widgets["#server_provision"].display is False
+    assert idle_widgets["#active_rows"].display is True
 
     busy, busy_widgets = _servers_tab(provisioning=True, cancellable=True)
     tui_servers.ServersTab._recompute(busy)
-    assert busy_widgets["#server_provision_row"].display is True
+    assert busy_widgets["#server_provision"].display is True
+    assert busy_widgets["#active_rows"].display is False
     assert busy_widgets["#provision_cancel"].disabled is False
 
 
@@ -981,55 +993,58 @@ def test_cancel_greys_once_the_folder_has_landed(monkeypatch):
     assert widgets["#provision_cancel"].disabled is True
 
 
-# --- which row the server list opens on ---
+# --- the server list: its rows, and which one it opens on ---
 
 
-class FakeOptionList:
-    """The slice of OptionList _rebuild_list drives."""
-
-    def __init__(self, options=(), highlighted=None):
-        self.options = list(options)
-        self.highlighted = highlighted
-
-    def set_options(self, options):
-        self.options = list(options)
-        self.highlighted = None
-
-    @property
-    def highlighted_option(self):
-        return None if self.highlighted is None else self.options[self.highlighted]
-
-
-def _rebuild(monkeypatch, *, active, option_list=None, aporia="Aporia"):
+def _rebuild(monkeypatch, *, active, aporia="Aporia", setting_up=""):
+    """Drive ServersTab._rebuild_list, and return the rows it lists and the one it opens on."""
     listed = {
-        "aporia": {"label": aporia, "eqpath": "D:/EQ-Ap"},
-        "lazarus": {"label": "Project Lazarus", "eqpath": "D:/EQ-Laz"},
+        "aporia": {"label": aporia, "eqpath": "D:/EQ-Ap", "opt_in": True},
+        "lazarus": {"label": "Project Lazarus", "eqpath": "D:/EQ-Laz", "opt_in": True},
+        "newcomer": {"label": "Newcomer"},
     }
     monkeypatch.setattr(tui.servers, "list_servers", lambda env: listed)
     monkeypatch.setattr(tui.servers, "get_active_server", lambda env: active)
-    monkeypatch.setattr(tui.servers, "is_server_configured", lambda slug, env: True)
+    monkeypatch.setattr(tui.servers, "is_known_server", lambda slug, env: True)
     monkeypatch.setattr(tui.servers, "generic_eqpath", lambda env: "D:/EQ")
-    option_list = option_list if option_list is not None else FakeOptionList()
+    shown = []
+    server_list = SimpleNamespace(
+        show=lambda rows, opening, stay: shown.append((rows, opening if stay else f"{opening}!")))
     tab = SimpleNamespace(
-        app=SimpleNamespace(current_env="EMU", eq_path="D:/EQ-Laz"),
-        query_one=lambda selector, _type=None: option_list,
+        app=SimpleNamespace(current_env="EMU", eq_path="D:/EQ-Laz",
+                            provision_running=bool(setting_up), provision_slug=setting_up),
+        query_one=lambda selector, _type=None: server_list,
     )
-    tab._highlighted_slug = lambda: tui_servers.ServersTab._highlighted_slug(tab)
     tui_servers.ServersTab._rebuild_list(tab)
-    return option_list
+    return shown[0]
 
 
 def test_first_build_highlights_the_active_server(monkeypatch):
     """Nothing to preserve yet, so the list opens on the server you're on, not row 0."""
-    option_list = _rebuild(monkeypatch, active="lazarus")
+    _rows, opening = _rebuild(monkeypatch, active="lazarus")
 
-    assert option_list.highlighted_option.id == "lazarus"
+    assert opening == "lazarus"
 
 
 def test_first_build_lands_on_the_bare_setup_when_nothing_is_active(monkeypatch):
-    option_list = _rebuild(monkeypatch, active=None)
+    rows, opening = _rebuild(monkeypatch, active=None)
 
-    assert option_list.highlighted_option.id == tui.BARE_SETUP_ID
+    assert opening == tui.BARE_SETUP_ID
+    assert rows[0] == tui_servers.ServerRow(tui.BARE_SETUP_ID, config.BARE_SERVER_LABEL, "active", "D:/EQ-Laz")
+
+
+def test_the_list_names_the_server_being_set_up(monkeypatch):
+    """As drawn. The highlight goes there too, so the row is in view however long the list is."""
+    rows, opening = _rebuild(monkeypatch, active="lazarus", setting_up="newcomer")
+
+    assert opening == "newcomer!"  # the highlight moves there, wherever it was
+    assert {row.slug: row.state for row in rows} == {
+        tui.BARE_SETUP_ID: "ready", "aporia": "ready", "lazarus": "active", "newcomer": "setup"}
+    lines = {row.slug: tui_servers.row_prompt(row, 60).plain for row in rows}
+    assert lines["newcomer"] == "  Newcomer — setting up"
+
+    rows, _opening = _rebuild(monkeypatch, active="lazarus")
+    assert rows[-1].state == "available"
 
 
 def test_settings_recompute_waits_out_a_recompose():
@@ -1121,17 +1136,22 @@ def test_picking_a_clean_source_asks_file_or_folder_first():
 
 def test_rows_keep_brackets_and_mark_the_active_server(monkeypatch):
     """'PEQ [TAKP]' is a real server's name, and markup would read the end as a style tag."""
-    rows = {option.id: option.prompt.plain
-            for option in _rebuild(monkeypatch, active="lazarus", aporia="PEQ [TAKP]").options}
+    rows, _opening = _rebuild(monkeypatch, active="lazarus", aporia="PEQ [TAKP]")
+    lines = {row.slug: tui_servers.row_prompt(row, 60).plain for row in rows}
 
-    assert rows["lazarus"] == "● Project Lazarus  D:/EQ-Laz"
-    assert rows["aporia"] == "○ PEQ [TAKP]  D:/EQ-Ap"
-    assert rows[tui.BARE_SETUP_ID].startswith("○ ")
+    assert lines["lazarus"] == "● Project Lazarus  D:/EQ-Laz"
+    assert lines["aporia"] == "○ PEQ [TAKP]  D:/EQ-Ap"
+    assert lines[tui.BARE_SETUP_ID].startswith("○ ")
 
 
-def test_rebuild_keeps_the_row_you_moved_to(monkeypatch):
-    """A refresh mid-browse can't yank the highlight back to the active server."""
-    browsing = FakeOptionList([Option(Text("Aporia"), id="aporia")], highlighted=0)
-    option_list = _rebuild(monkeypatch, active="lazarus", option_list=browsing)
+def test_a_row_shows_the_end_of_its_path_where_theres_room():
+    """A server's folder is usually deep in a download folder, so its start says nothing. The
+    row keeps a cell either side and one for the scrollbar, and the path gets what the name
+    leaves. Under 40 cells there's no path, as drawn at 40x10."""
+    row = tui_servers.ServerRow(
+        "lazarus", "Project Lazarus", "active", r"C:\Users\Public\redfetch\EverQuest_lazarus")
 
-    assert option_list.highlighted_option.id == "aporia"
+    assert tui_servers.row_prompt(row, 80).plain == f"● Project Lazarus  {row.eqpath}"
+    assert tui_servers.row_prompt(row, 56).plain == r"● Project Lazarus  …\redfetch\EverQuest_lazarus"
+    assert tui_servers.row_prompt(row, 42).plain == r"● Project Lazarus  …\EverQuest_lazarus"
+    assert tui_servers.row_prompt(row, 39).plain.rstrip() == "● Project Lazarus"

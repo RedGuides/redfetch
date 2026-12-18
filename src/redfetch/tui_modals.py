@@ -48,11 +48,7 @@ class _TuiPostUpdate:
         return await self.app.push_screen_wait(CloseEQScreen())
 
 
-class DialogScreen(ModalScreen[ScreenResultType]):
-    """A modal with the look tui.tcss gives all our dialogs."""
-
-
-class QuestionScreen(DialogScreen[ScreenResultType]):
+class QuestionScreen(ModalScreen[ScreenResultType]):
     """A question: a sentence, a line about it, big buttons, and a hint along the bottom."""
 
     AUTO_FOCUS = "#answers Button"  # past a link in the line above them
@@ -62,10 +58,15 @@ class QuestionScreen(DialogScreen[ScreenResultType]):
         with Vertical(id="question"):
             with Vertical(id="question_body"):
                 yield from self.compose_question()
+            yield from self.compose_foot()
             yield Label(self.HINT, id="question_hint")
 
     def compose_question(self) -> ComposeResult:
         """The sentence, the line about it, and the answers."""
+        yield from ()
+
+    def compose_foot(self) -> ComposeResult:
+        """What stays put under a question long enough to scroll."""
         yield from ()
 
 

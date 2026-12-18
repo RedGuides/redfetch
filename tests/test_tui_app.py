@@ -30,7 +30,8 @@ from redfetch import tui_modals
 from redfetch import tui_servers
 from redfetch import tui_widgets
 from redfetch.sync_types import SyncOutcome
-from redfetch.tui_settings import LAUNCH_HELP, FolderValue, Setting, path_tail
+from redfetch.tui_settings import LAUNCH_HELP
+from redfetch.tui_widgets import FolderValue, Setting, StatusValue, path_tail
 
 from conftest import (
     LIVE_HOST, TEST_HOST, _client_folder, _eq_folder, _install_settings, _plan_with,
@@ -830,7 +831,7 @@ def test_a_server_switch_reaches_every_tab(app):
         assert app.update_count is None  # it counted for the other server
         await pilot.pause()
         assert app.query_one("#server_select").value == "takp"
-        assert "PEQ [TAKP]" in str(app.query_one("#active_server_panel").border_title)
+        assert _text(app, "#active_heading") == "ACTIVE: PEQ [TAKP]"
         assert _text(app, "#server_heading") == "PEQ [TAKP]"
 
     _drive(app, steps)
@@ -939,10 +940,11 @@ def test_a_new_folder_reaches_the_settings_tab(app, tmp_path):
         app.eq_path = ""
         await pilot.pause()
         assert app.query_one("#eq_maps").disabled  # maps go into the EverQuest folder
-        app.handle_input_update("server_eq_path_input", str(moved))
+        app.handle_input_update("eq_path_input", str(moved))
         app.handle_input_update("dl_path_input", str(downloads))
         await pilot.pause()
         assert app.query_one("#eq_path", FolderValue).path == str(moved)
+        assert app.query_one("#server_eq_path", FolderValue).path == str(moved)  # the Servers tab's copy
         assert app.query_one("#dl_path", FolderValue).path == str(downloads)
         assert str(downloads) in app.query_one("#vvmq_path", FolderValue).path
         assert app.query_one("#eq_maps").disabled is False
@@ -1093,7 +1095,7 @@ def test_moving_through_the_server_list_only_updates_the_row_buttons(app, monkey
 
         # Setup owns the list and the folder while it runs.
         app.provision_running = True
-        for widget in ("#server_list", "#server_add", "#server_select_eq_path", "#server_eq_path_input"):
+        for widget in ("#server_list", "#server_add", "#select_server_eq_path"):
             assert app.query_one(widget).disabled, widget
 
     _drive(app, steps)
@@ -1738,6 +1740,9 @@ def _questions(monkeypatch):
         tui_modals.SourceTypeScreen, tui_modals.UninstallScreen,
         lambda: tui_modals.EQFolderScreen(
             "Is one of these your RoF2 EverQuest folder?", folders, can_decline=True),
+        lambda: tui_servers.RenameServerScreen("takp"),
+        lambda: tui_servers.ConfirmDeleteServerScreen("Project Lazarus", known=True, is_active=True),
+        lambda: tui_servers.ConfirmDeleteServerScreen("PEQ [TAKP]", known=False, is_active=True),
     ]
 
 
@@ -2358,6 +2363,221 @@ def test_a_setting_that_cant_be_used_says_why(app, tmp_path):
         assert not maps.disabled
 
     _drive(app, steps, size=(64, 40))
+
+
+# --- servers ------------------------------------------------------------------
+
+
+async def _servers(pilot, app, right, *, patcher=False):
+    """Open the Servers tab on Project Lazarus, which has a patcher and a guide, in the folder
+    the app started with. The list is then the bare setup, redfetch's five and PEQ [TAKP].
+    The list is given its height once the tab knows its own, so this waits for the heading's
+    row to end at the column it settles on."""
+    folder = Path(app.eq_path)
+    (folder / "eqhost.txt").write_text("[LoginServer]\nHost=login.example:5998\n")
+    if patcher:
+        (folder / "LazarusPatcherCLI.exe").write_bytes(b"MZ")
+    tui.servers.add_server("lazarus", env="EMU", eqpath=str(folder))
+    app.load_env_state()
+    app.switch_active_server("lazarus")
+    app.query_one(TabbedContent).active = "servers"
+    tab = app.query_one(tui.ServersTab)
+    await _until(pilot, lambda: tab.query_one("#server_actions").region.right == right)
+    await pilot.pause()
+    return tab
+
+
+def _status(tab, row):
+    return str(tab.query_one(f"#{row}_status", StatusValue).render())
+
+
+def test_the_servers_tab_is_a_list_over_the_active_servers_rows(app):
+    """64x18 as drawn: a heading with Add, Rename and Remove at its right end, six rows of
+    servers, then the active server's own rows, each a name, where it stands and its buttons.
+    eqhost.txt and the guide share the last line as links. Nothing scrolls but the list, and
+    the line over the footer says what Enter does to the highlighted server."""
+    async def steps(pilot):
+        tab, footer = await _servers(pilot, app, 60), app.query_one(Footer).region
+        heading = tab.query_one("#server_actions .settings_heading").region
+        actions = [tab.query_one(f"#server_{name}", Button).region for name in ("add", "rename", "delete")]
+        assert (heading.x, heading.y) == (4, 3)
+        assert [action.y for action in actions] == [3, 3, 3] and actions[-1].right == 60
+        assert all(right.x - left.right == 2 for left, right in zip(actions, actions[1:]))
+
+        servers = tab.query_one("#server_list", OptionList)
+        assert len(servers.options) == 7
+        assert tuple(servers.region) == (4, 4, 56, 6)
+
+        assert _text(app, "#active_heading") == "ACTIVE: PROJECT LAZARUS"
+        assert tab.query_one("#active_heading").region.y == 11
+        rows = [tab.query_one(f"#{row}_row").region for row in ("server_eq_path", "patcher", "laa")]
+        assert [(row.x, row.y, row.right, row.height) for row in rows] == [
+            (4, 12, 60, 1), (4, 13, 60, 1), (4, 14, 60, 1)]
+        assert tab.query_one("#server_eq_path", FolderValue).region.x == 22  # past a 16-cell name
+        eqhost, guide = (tab.query_one(f"#server_{name}", Button) for name in ("eqhost", "guide"))
+        assert (eqhost.region.x, eqhost.region.y) == (4, 15)
+        assert (guide.region.x, guide.region.y) == (eqhost.region.right + 3, 15)
+        assert (eqhost.label.plain, guide.label.plain) == ("eqhost.txt 🐲", "↗ Setup guide")
+        assert (_status(tab, "patcher"), _status(tab, "laa")) == ("Not installed", "Off")
+
+        line = tab.query_one(tui_widgets.HintLine).region
+        assert (line.y, line.bottom) == (footer.y - 1, footer.y)
+        assert (tab.max_scroll_x, tab.max_scroll_y) == (0, 0)
+
+        # The list opened on the server the app started on. Moving along it changes what Enter does.
+        hint = lambda: _text(app, "#servers_scroll HintLine")
+        assert hint() == ""  # the tab bar has the focus
+        servers.focus()
+        await pilot.pause()
+        assert hint() == "Enter switches to the highlighted server."
+        for slug, line in (("lazarus", "This is the active server."),
+                           ("ascendant", "Enter sets up the highlighted server.")):
+            servers.highlighted = servers.get_option_index(slug)
+            await _until(pilot, lambda: hint() == line)
+
+        # A refresh mid-browse can't yank the highlight back to the active server.
+        tab._recompute()
+        assert servers.highlighted_option.id == "ascendant"
+
+    _drive(app, steps, size=(64, 18))
+
+
+def test_a_wide_servers_tab_gives_the_active_server_a_column(app):
+    """120x30 as drawn: the list in a 42-cell column, the active server's rows in the rest.
+    There eqhost.txt and the guide are rows like the others, each with a line about it and a
+    button, and the rest say where they stand in more words. A path shows its end."""
+    async def steps(pilot):
+        tab = await _servers(pilot, app, 46, patcher=True)
+        browser, panel = tab.query_one("#server_browser").region, tab.query_one("#active_server_panel").region
+        assert (browser.x, browser.y, browser.width) == (4, 4, 42)
+        assert (panel.x, panel.y, panel.right) == (52, 4, 116)
+        servers = tab.query_one("#server_list", OptionList)
+        assert servers.region.height == 7  # all of them, with rows to spare
+        row = servers.get_option("takp").prompt.plain
+        assert row.startswith("○ PEQ [TAKP]  …") and row.endswith(r"\EQ")
+
+        rows = [tab.query_one(f"#{row}_row").region.y for row in (
+            "server_eq_path", "patcher", "laa", "eqhost", "guide")]
+        assert rows == [5, 6, 7, 8, 9]
+        eqhost, guide = (tab.query_one(f"#server_{name}", Button) for name in ("eqhost", "guide"))
+        assert (eqhost.label.plain, guide.label.plain) == ("Open", "↗ Open")
+        assert eqhost.region.right == guide.region.right == 116
+        assert [_status(tab, row) for row in ("patcher", "laa", "eqhost", "guide")] == [
+            "LazarusPatcherCLI.exe", "Off: eqgame.exe is limited to 2GB",
+            "Which login server EverQuest uses", "lazaruseq.com"]
+        assert tab.query_one("#server_run_patcher", Button).disabled is False
+
+        # The bare setup has no patcher and no guide, so it has no rows for them.
+        app.switch_to_bare_setup("EMU")
+        await pilot.pause()
+        assert _text(app, "#active_heading") == "ACTIVE: ANY EMU SERVER"
+        shown = [row.id for row in tab.query("#active_rows Setting") if row.region]
+        assert shown == ["server_eq_path_row", "laa_row", "eqhost_row"]
+
+    _drive(app, steps, size=(120, 30))
+
+
+def test_a_small_window_keeps_the_server_list(app):
+    """40x10 as drawn: the heading with Add alone, then five rows of the list with no room for
+    paths. The active server's rows are a scroll away, under shorter names."""
+    async def steps(pilot):
+        tab, footer = await _servers(pilot, app, 35), app.query_one(Footer).region
+        shown = [button.id for button in tab.query("#server_actions Button") if button.region]
+        assert shown == ["server_add"]
+        servers = tab.query_one("#server_list", OptionList)
+        assert (servers.region.y, servers.region.bottom) == (4, footer.y)
+        assert servers.get_option("takp").prompt.plain.rstrip() == "○ PEQ [TAKP]"
+        assert tab.max_scroll_x == 0 and tab.max_scroll_y > 0
+        names = [str(name.render()) for name in tab.query("#active_rows .setting_name")]
+        assert names[:3] == ["EverQuest", "Patcher", "4GB memory"]
+
+    _drive(app, steps, size=(40, 10))
+
+
+def test_setting_up_a_server_shows_how_far_it_is(app):
+    """64x18 as drawn: the list dims and names the server being set up, and where the active
+    server's rows were there's the step it's on, a bar, Cancel and what the setup does."""
+    async def steps(pilot):
+        tab = await _servers(pilot, app, 60)
+        app.provision_label, app.provision_slug = "Ascendant", "ascendant"
+        app.provision_cancellable = app.provision_running = True
+        tab.show_provision_progress("Installing the Ascendant patcher", None)
+        await pilot.pause()
+
+        servers = tab.query_one("#server_list", OptionList)
+        assert servers.disabled and servers.highlighted_option.id == "ascendant"
+        assert servers.highlighted_option.prompt.plain == "  Ascendant — setting up"
+        assert _text(app, "#active_heading") == "SETTING UP ASCENDANT"
+        assert not tab.query_one("#active_rows").region
+        status, bar, cancel = (tab.query_one(f"#provision_{name}").region
+                               for name in ("status", "progress", "cancel"))
+        assert status.y == bar.y == cancel.y == 12
+        assert (status.x, cancel.right) == (4, 60) and bar.width >= 8
+        assert tab.query_one("#provision_steps").region.height == 3
+        assert tab.query_one("#provision_cancel", Button).disabled is False
+        assert (tab.max_scroll_x, tab.max_scroll_y) == (0, 0)
+
+        app.provision_cancellable = app.provision_running = False
+        await pilot.pause()
+        assert tab.query_one("#active_rows").region and not tab.query_one("#server_provision").region
+        assert _text(app, "#active_heading") == "ACTIVE: PROJECT LAZARUS"
+
+    _drive(app, steps, size=(64, 18))
+
+
+def test_the_directx_notice_can_be_dismissed(app, monkeypatch):
+    """A band over the list, with the link to Microsoft and Dismiss on its second line."""
+    monkeypatch.setattr(tui.utils, "dx9_notice_wanted", lambda: True)
+    dismissed = []
+    monkeypatch.setattr(tui.utils, "dismiss_dx9_notice", lambda: dismissed.append(True))
+
+    async def steps(pilot):
+        tab = await _servers(pilot, app, 59)  # three more rows than 64x18 holds, so a scrollbar
+        notice, link = tab.query_one("#dx9_notice").region, tab.query_one("#dx9_link", Link)
+        dismiss = tab.query_one("#dx9_dismiss", Button)
+        assert (notice.y, notice.height) == (3, 2)
+        assert link.url == tui.utils.DX9_INSTALLER_URL
+        assert link.region.y == dismiss.region.y == 4 and dismiss.region.right == notice.right - 1
+        dismiss.press()
+        await _until(pilot, lambda: not tab.query_one("#dx9_notice").region)
+        assert dismissed == [True]
+
+    _drive(app, steps, size=(64, 18))
+
+
+@pytest.mark.parametrize("size, panel, scrolls", [
+    ((64, 18), (0, 0, 64, 18), True), ((120, 30), (28, 3, 64, 23), False),
+])
+def test_the_add_form_keeps_its_buttons_in_reach(app, size, panel, scrolls):
+    """64x18 as drawn for a server redfetch knows, made from a clean copy: every box shows and
+    nothing scrolls. A custom server has four more boxes. They scroll over Add and Cancel, which
+    stay put with what the form says back, and a window with the rows to spare has a taller form."""
+    async def steps(pilot):
+        form = tui_servers.AddServerScreen()
+        app.push_screen(form)
+        await pilot.pause()
+        body, buttons = form.query_one("#question_body"), form.query_one("#form_buttons")
+        form.query_one("#add_mode_provision").value = True
+        await _until(pilot, lambda: form.query_one("#add_source_row").region)
+        await pilot.pause()
+        assert tuple(form.query_one("#question").region) == (panel[0], (size[1] - 18) // 2, 64, 18)
+        assert body.max_scroll_y == 0
+        assert form.query_one("#add_folder_row").region.bottom <= buttons.region.y - 1
+        assert buttons.region.bottom == form.query_one("#question_hint").region.y
+
+        form.query_one("#add_known").value = form.CUSTOM
+        await _until(pilot, lambda: form.query_one("#add_patcher_exe").display)
+        await _until(pilot, lambda: tuple(form.query_one("#question").region) == panel)
+        await pilot.pause()
+        assert (body.max_scroll_y > 0) is scrolls
+        assert buttons.region.bottom == form.query_one("#question_hint").region.y
+        form.query_one("#add_folder", Input).value = ""
+        form.query_one("#add_confirm", Button).press()
+        error = form.query_one("#server_dialog_error", Label)
+        await _until(pilot, lambda: str(error.render()))
+        assert error.region and error.region.bottom == buttons.region.y
+
+    _drive(app, steps, size=size)
 
 
 def _clipboard(monkeypatch, open_clipboard=lambda: None):

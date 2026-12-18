@@ -42,9 +42,7 @@ from redfetch.sync_types import ExecutionPlan, SyncEvent, SyncOutcome
 from redfetch.runtime_errors import display_fatal_error
 from redfetch.tui_fetch import Change, FetchTab, fetch_layout
 from redfetch.tui_log import LogPanel, PrintCapturingLog
-from redfetch.tui_modals import (
-    EQFolderScreen, FolderPicker, MapsScreen, UninstallScreen, _TuiPostUpdate,
-)
+from redfetch.tui_modals import EQFolderScreen, MapsScreen, UninstallScreen, _TuiPostUpdate
 from redfetch.tui_servers import BUSY_MESSAGE, ProvisionProgress, ServersTab
 from redfetch.tui_settings import SettingsTab, get_staff_pick_ids_for_env
 from redfetch.tui_shortcuts import ShortcutsTab
@@ -128,7 +126,7 @@ class Redfetch(App):
     laa_enable_running: reactive[bool] = reactive(False)
     provision_running: reactive[bool] = reactive(False, bindings=True)
     provision_cancellable: reactive[bool] = reactive(False)
-    provision_label = ""  # the server being set up, for Fetch to name
+    provision_label = provision_slug = ""  # the server being set up, for Fetch and Servers to name
     _provision_cancel: threading.Event
 
     # True while the post-update prompts are up
@@ -429,8 +427,7 @@ class Redfetch(App):
                 self._notify_next_sync()
             except ValidationError as e:
                 self.notify(f"Invalid Download Folder: {e}", severity="error", markup=False)
-        elif input_id in ("eq_path_input", "server_eq_path_input"):
-            # One branch for both copies of the setting: Settings tab and Servers tab.
+        elif input_id == "eq_path_input":
             folder = detecteq.resolve_eq_dir(input_value)
             if folder:
                 try:
@@ -476,14 +473,6 @@ class Redfetch(App):
                     self._notify_next_sync()
                 except ValidationError as e:
                     self.notify(f"Invalid VVMQ Path: {e}", severity="error", markup=False)
-
-    def action_select_directory(self, input_id: str) -> None:
-        """Open a directory picker for the given input."""
-        start = utils.nearest_dir(self.query_one(f"#{input_id}", Input).value.strip())
-        self.push_screen(
-            FolderPicker(location=start),
-            callback=lambda path: self.update_selected_directory(path, input_id)
-        )
 
     @work(exit_on_error=False)  # not worth closing the app over
     async def _offer_eq_folder(self) -> None:
@@ -765,6 +754,7 @@ class Redfetch(App):
             return
         self._provision_cancel = threading.Event()
         self.provision_cancellable = True
+        self.provision_slug = payload["slug"]
         self.provision_label = payload.get("label") or servers.server_label(payload["slug"], self.current_env)
         self.provision_running = True
         self._provision_worker(payload, env=self.current_env, switch_after=switch_after)

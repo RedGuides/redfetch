@@ -331,11 +331,9 @@ ShortcutRows.-stacked {
     }
 }
 
-.shortcut_column Button {
-    width: 100%;
+/* A button that reads as plain text until it's pointed at or has the focus */
+.shortcut_column Button, #server_actions Button, #server_links.-links Button, #dx9_dismiss {
     min-width: 0;
-    text-align: left;
-    content-align: left middle;
     text-style: none;
     background: transparent;
     &:blur:hover {
@@ -346,6 +344,12 @@ ShortcutRows.-stacked {
         background: $block-cursor-background;
         text-style: $block-cursor-text-style;
     }
+}
+
+.shortcut_column Button {
+    width: 100%;
+    text-align: left;
+    content-align: left middle;
 }
 
 /* Log: one panel on its own tab, another as the band on Fetch */
@@ -411,13 +415,6 @@ ServerSelect > SelectOverlay {
     width: 34;
 }
 
-.bordertitles {
-    border: round $secondary-background;
-    border-title-color: $text-secondary;
-    border-title-style: bold;
-    border-subtitle-color: $text-muted;
-}
-
 /* Shortcuts tab: the same rows as Fetch, over a line about the focused one */
 
 #shortcut_rows {
@@ -425,7 +422,7 @@ ServerSelect > SelectOverlay {
 }
 
 Screen.-narrow, Screen.-medium {
-    #shortcuts_scroll, #settings_scroll {
+    #shortcuts_scroll, #settings_scroll, #servers_scroll {
         scrollbar-size-vertical: 1;
     }
 }
@@ -556,7 +553,8 @@ Setting Button {
     }
 }
 
-Setting.-folder {
+/* A row whose control starts with a value: a folder's path, or where something stands */
+Setting.-folder, Setting.-status {
     .setting_name {
         width: 15;
         margin-right: 2;
@@ -569,7 +567,7 @@ Setting.-folder {
     }
 }
 
-FolderValue {
+FolderValue, StatusValue {
     width: 1fr;
     height: 1;
     color: $foreground 80%;
@@ -669,138 +667,165 @@ Screen.-tiny HintLine {
     display: none;
 }
 
-/* Servers Tab */
+/* Servers: the list, then the active server's own rows, under it or in a column beside it */
+
+#servers_scroll {
+    overflow-x: hidden;
+}
 
 #dx9_notice {
     margin-bottom: 1;
+    padding: 0 1;
+    color: $text-warning;
+    background: $warning-muted;
 }
 
-#dx9_notice_text {
+/* A window under 64 wide scrolls this tab, and its rows end short of the bar */
+Screen.-narrow {
+    #dx9_notice {
+        margin: 0 2 1 0;
+    }
+    #servers_body {
+        margin-right: 2;
+    }
+}
+
+#dx9_link {
+    color: $text-warning;
+    &:hover {
+        color: $foreground;
+    }
+    &:focus {
+        color: $block-cursor-foreground;
+        background: $block-cursor-background;
+        text-style: $block-cursor-text-style;
+    }
+}
+
+#dx9_dismiss {
+    dock: right;
+    color: $text-warning;
+}
+
+#server_actions .settings_heading {
     width: 1fr;
-    content-align-vertical: middle;
-    height: 3;
+    text-wrap: nowrap;
+    text-overflow: ellipsis;
 }
 
-/* The list and its toolbar share one box */
-#server_browser {
-    margin-bottom: 1;
+#server_actions Button {
+    margin-left: 2;
+}
+
+#server_delete {
+    color: $text-error;
+    &:focus {
+        color: $block-cursor-foreground;
+    }
 }
 
 #server_list {
     height: auto;
-    max-height: 20;
+    max-height: 6;
+    padding: 0;
+    border: none;
+    background: transparent;
+    scrollbar-size-vertical: 1;
     text-wrap: nowrap;
     text-overflow: ellipsis;
-    padding: 0 1;
-    margin-bottom: 1;
-    border: none;
+    & > .option-list--option {
+        padding: 0 1;
+    }
 }
 
-#server_actions, #server_tools_row {
-    padding: 0 1;
-    background: $boost;
-}
-
-#server_actions Button, #server_tools_row Button, #server_eq_path_row Button {
-    margin-right: 2;
-}
-
-#server_actions #server_delete {
-    color: $text-error;
-}
-
-#server_provision_row, #server_eq_path_row {
+#active_server_panel {
     margin-top: 1;
+}
+
+#active_server_panel .setting_name {
+    width: 16;
+}
+
+/* Under the list the last two rows are links that share a line */
+#server_links.-links {
+    layout: horizontal;
+    Setting {
+        width: auto;
+        margin-right: 3;
+    }
+    .setting_name, StatusValue {
+        display: none;
+    }
+    .setting_control {
+        width: auto;
+    }
+    Button {
+        margin-left: 0;
+    }
+}
+
+/* In a column of their own they are rows, with a button like the rest */
+#server_links Button {
     padding: 0 1;
 }
 
-#server_provision_row #provision_status {
+#server_links.-links Button {
+    padding: 0;
+}
+
+#provision_status {
+    max-width: 70%;
+    text-wrap: nowrap;
+    text-overflow: ellipsis;
+}
+
+#provision_progress {
     width: 1fr;
-    padding-right: 2;
+    margin: 0 2;
+    Bar {
+        width: 1fr;
+    }
 }
 
-#server_provision_row Button {
-    margin-left: 2;
-}
-
-#server_eq_path_row Input, #add_source_row Input, #add_folder_row Input {
-    width: 1fr;
-}
-
-/* Every dialog of ours; the folder and file pickers keep their own look */
-
-DialogScreen {
-    align: center top;
-    background: $background-darken-2 70%;
-}
-
-/* The wide dialogs: servers (add / rename / delete) */
-
-.dialog_box {
-    margin: 4 1;
-    padding: 1 2;
-    /* Wide enough for a real path in the source and destination boxes. */
-    width: 80;
-    max-width: 100%;
-    border: thick $primary-background-darken-3;
-    background: $surface;
-}
-
-/* The body scrolls: a custom server created from a clean copy is a tall form. */
-#server_dialog_body {
-    height: auto;
-    max-height: 24;
-}
-
-.dialog_box > *, #server_dialog_body > * {
-    margin-bottom: 1;
-}
-
-#add_provision_steps {
-    color: $text-muted;
-    width: 1fr;
-}
-
-/* Field labels sit against the box they name, not a blank line above it. */
-#add_source_label, #add_folder_label {
-    color: $text-accent;
-    width: 1fr;
-    margin-bottom: 0;
-}
-
-/* Kept narrow so the path box gets the space. */
-#add_source_row Button {
-    margin-left: 1;
-    min-width: 10;
-}
-
-.dialog_title {
-    width: 1fr;
-    content-align: center middle;
-}
-
-#server_dialog_error {
+#provision_cancel {
+    min-width: 0;
     color: $text-error;
-    width: 1fr;
+    text-style: none;
 }
 
-#add_folder_row Button {
-    margin-left: 1;
+#provision_steps, #add_provision_steps {
+    width: 100%;
+    color: $text-muted;
 }
 
-#server_dialog_buttons {
-    align-horizontal: center;
+/* A narrow tab shortens the names, and leaves Rename and Remove to a wider one */
+#servers_scroll.-snug {
+    #active_server_panel .setting_name {
+        width: 10;
+    }
+    #server_rename, #server_delete {
+        display: none;
+    }
 }
 
-#server_dialog_buttons Button {
-    margin: 0 1;
-    min-width: 14;
+#servers_scroll.-columns {
+    #servers_body {
+        layout: horizontal;
+    }
+    #server_browser {
+        width: 42;
+        margin: 1 6 0 0;
+    }
+    #active_server_panel {
+        width: 1fr;
+    }
 }
 
 /* Questions: the whole of a small window, and a panel that size in the middle of a bigger one */
 
 QuestionScreen {
     align: center middle;
+    background: $background-darken-2 70%;
 }
 
 #question {
@@ -932,5 +957,104 @@ QuestionScreen.-tiny {
 }
 
 QuestionScreen.-tiny.-narrow #question_body {
+    padding: 0 2;
+}
+
+/* Questions with something to say back, or a box to answer in */
+
+#question_note {
+    width: 100%;
+    margin-top: 1;
+    color: $text-muted;
+}
+
+#rename_slug {
+    margin-top: 1;
+}
+
+#server_dialog_error {
+    width: 100%;
+    min-height: 1;
+    color: $text-error;
+}
+
+QuestionScreen.-tiny {
+    #question_note, #rename_slug {
+        margin-top: 0;
+    }
+}
+
+/* The Add form: its boxes scroll where the window is short, over buttons that stay put */
+
+AddServerScreen #question_body {
+    padding: 1 4 0 4;
+}
+
+AddServerScreen.-narrow #question_body {
+    padding: 1 2 0 2;
+}
+
+/* A custom server made from a clean copy has the most boxes */
+AddServerScreen.-long #question {
+    height: 23;
+}
+
+#add_known_row, #add_mode, #add_source_label, #add_folder_label, #add_patcher_url {
+    margin-top: 1;
+}
+
+AddServerScreen.-provision #add_folder_label {
+    margin-top: 0;
+}
+
+#add_known {
+    width: 26;
+}
+
+#add_known SelectCurrent {
+    padding: 0 1;
+    background: $panel-lighten-1;
+}
+
+#add_known SelectOverlay > .option-list--option {
+    padding: 0 1;
+}
+
+#add_mode {
+    width: 100%;
+    background: transparent;
+}
+
+/* Until the set has the focus, only the button that's on stands out */
+#add_mode:blur > RadioButton.-selected > .toggle--label {
+    background: transparent;
+}
+
+#add_source_label, #add_folder_label {
+    width: 100%;
+    color: $text-primary;
+}
+
+#add_source_row Input, #add_folder_row Input {
+    width: 1fr;
+}
+
+#add_source_row Button, #add_folder_row Button {
+    min-width: 0;
+    margin-left: 2;
+    text-style: none;
+}
+
+#form_foot {
+    padding: 0 4;
+}
+
+QuestionScreen.-narrow #form_foot {
+    padding: 0 2;
+}
+
+#form_buttons Button {
+    min-width: 0;
+    margin-right: 2;
     padding: 0 2;
 }

@@ -4,18 +4,21 @@ from collections.abc import Callable
 from pathlib import Path
 
 # third-party
+from rich.cells import cell_len
 from rich.text import Text
 from textual_fspicker import FileOpen, Filters
 
 # textual framework
 from textual import on
-from textual.app import App, ComposeResult
+from textual.app import App, ComposeResult, RenderResult
 from textual.color import Gradient
 from textual.containers import HorizontalGroup
+from textual.content import Content
 from textual.events import Click
+from textual.reactive import reactive
 from textual.visual import VisualType
 from textual.widget import Widget
-from textual.widgets import Header, HelpPanel, Select, Static
+from textual.widgets import Button, Header, HelpPanel, Label, Select, Static
 
 # local
 from redfetch import config
@@ -82,15 +85,100 @@ class HintLine(Static):
 
     def _describe_again(self) -> None:
         # Once the tab has caught up, and of whatever has the focus by then.
-        self.call_after_refresh(self._describe_focused)
+        self.call_after_refresh(self.describe_focused)
 
-    def _describe_focused(self) -> None:
+    def describe_focused(self) -> None:
+        """Say it again, for an item whose hint changed while it kept the focus."""
         if self.is_attached:  # a tab that rebuilt itself has a new line
             self.describe(self.screen.focused)
 
     def describe(self, focused: Widget | None) -> None:
         inside = focused is not None and self.parent in focused.ancestors
         self.update((inside and item_text(focused, "hint", "tooltip")) or "")
+
+
+def first_fit[T: (str, Content)](wordings: tuple[T, ...], width: int) -> T:
+    """The first of the wordings that fits in width, or else the last."""
+    return next((wording for wording in wordings if cell_len(str(wording)) <= width), wordings[-1])
+
+
+def path_tail(path: str, width: int) -> str:
+    """The end of path that fits in width, from a folder's name where one does."""
+    if cell_len(path) <= width:
+        return path
+    for start, character in enumerate(path):
+        if character in "\\/" and cell_len(path[start:]) < width:
+            return f"…{path[start:]}"
+    while path and cell_len(path) >= width:
+        path = path[1:]
+    return f"…{path}"
+
+
+class FolderValue(Widget):
+    """A path on one line, cut from the left so its end shows, or a few words where there's none."""
+
+    path: reactive[str] = reactive("")
+
+    def __init__(self, absent: str, id: str) -> None:
+        super().__init__(id=id)
+        self.absent = absent
+        self.add_class("-absent")
+
+    def watch_path(self, path: str) -> None:
+        self.set_class(not path, "-absent")
+        self.tooltip = Content(path) if path else None
+
+    def render(self) -> RenderResult:
+        return Content(path_tail(self.path, self.size.width) if self.path else self.absent)
+
+
+class StatusValue(Widget):
+    """A state on one line, in the first of its wordings to fit."""
+
+    wordings: reactive[tuple[str, ...]] = reactive(("",))
+
+    def render(self) -> RenderResult:
+        return Content(first_fit(self.wordings, self.size.width))
+
+
+class Setting(HorizontalGroup):
+    """One line: a name, its controls and, where there's room, what they're for."""
+
+    def __init__(self, name: str, *controls: Widget, short: str = "", about: str = "",
+                 tooltip: str = "", help: str = "", id: str | None = None,
+                 classes: str | None = None) -> None:
+        super().__init__(id=id, classes=classes)
+        self._name, self._short, self._controls, self._about = name, short or name, controls, about
+        self.hint = about
+        self.tooltip = tooltip or None
+        if help:
+            self.HELP = help
+
+    def compose(self) -> ComposeResult:
+        yield Label(self._name, classes="setting_name")
+        with HorizontalGroup(classes="setting_control"):
+            yield from self._controls
+        yield Label(self._about, classes="setting_about")
+
+    def shorten(self, snug: bool) -> None:
+        """Go by the short name where the tab is narrow."""
+        for name in self.query(".setting_name").results(Label):
+            name.update(self._short if snug else self._name)
+
+    def needs(self, reason: str) -> None:
+        """Dim the row and say what it's waiting on in place of what it's for; "" puts it back."""
+        self.set_class(bool(reason), "-unavailable")
+        for control in self._controls:
+            control.disabled = bool(reason)
+        self.query_one(".setting_about", Label).update(reason or self._about)
+
+
+def folder_setting(name: str, key: str, *buttons: Button, absent: str = "Not set",
+                   **described: str) -> Setting:
+    """A row for a folder: its path, then Change."""
+    change = Button("Change", id=f"select_{key}", compact=True)
+    return Setting(name, FolderValue(absent, id=key), *buttons, change,
+                   id=f"{key}_row", classes="-folder", **described)
 
 
 def clean_source_filters() -> Filters:

@@ -8,11 +8,9 @@ from rich.cells import cell_len
 
 # textual framework
 from textual import events, on
-from textual.app import ComposeResult, RenderResult
+from textual.app import ComposeResult
 from textual.containers import HorizontalGroup, ScrollableContainer, VerticalGroup
 from textual.content import Content
-from textual.reactive import reactive
-from textual.widget import Widget
 from textual.widgets import Button, Checkbox, Label, Link, Select, Switch
 
 # local
@@ -24,7 +22,9 @@ from redfetch import servers
 from redfetch import shortcuts
 from redfetch import utils
 from redfetch.tui_modals import FolderPicker
-from redfetch.tui_widgets import RESOURCE_LINK, HintLine, pick_clean_source
+from redfetch.tui_widgets import (
+    RESOURCE_LINK, FolderValue, HintLine, Setting, folder_setting, pick_clean_source,
+)
 
 
 # Switches that only save a setting: id -> (setting, name in the toast).
@@ -97,76 +97,6 @@ def staff_picks_enabled(env: str) -> bool:
     staff_ids = get_staff_pick_ids_for_env(env)
     specials = config.settings.from_env(env).SPECIAL_RESOURCES
     return bool(staff_ids) and all(specials.get(rid, {}).get("opt_in", False) for rid in staff_ids)
-
-
-def path_tail(path: str, width: int) -> str:
-    """The end of path that fits in width, from a folder's name where one does."""
-    if cell_len(path) <= width:
-        return path
-    for start, character in enumerate(path):
-        if character in "\\/" and cell_len(path[start:]) < width:
-            return f"…{path[start:]}"
-    while path and cell_len(path) >= width:
-        path = path[1:]
-    return f"…{path}"
-
-
-class FolderValue(Widget):
-    """A path on one line, cut from the left so its end shows, or a few words where there's none."""
-
-    path: reactive[str] = reactive("")
-
-    def __init__(self, absent: str, id: str) -> None:
-        super().__init__(id=id)
-        self.absent = absent
-        self.add_class("-absent")
-
-    def watch_path(self, path: str) -> None:
-        self.set_class(not path, "-absent")
-        self.tooltip = Content(path) if path else None
-
-    def render(self) -> RenderResult:
-        return Content(path_tail(self.path, self.size.width) if self.path else self.absent)
-
-
-class Setting(HorizontalGroup):
-    """One line: a name, its controls and, where there's room, what they're for."""
-
-    def __init__(self, name: str, *controls: Widget, short: str = "", about: str = "",
-                 tooltip: str = "", help: str = "", id: str | None = None,
-                 classes: str | None = None) -> None:
-        super().__init__(id=id, classes=classes)
-        self._name, self._short, self._controls, self._about = name, short or name, controls, about
-        self.hint = about
-        self.tooltip = tooltip or None
-        if help:
-            self.HELP = help
-
-    def compose(self) -> ComposeResult:
-        yield Label(self._name, classes="setting_name")
-        with HorizontalGroup(classes="setting_control"):
-            yield from self._controls
-        yield Label(self._about, classes="setting_about")
-
-    def shorten(self, snug: bool) -> None:
-        """Go by the short name where the tab is narrow."""
-        for name in self.query(".setting_name").results(Label):
-            name.update(self._short if snug else self._name)
-
-    def needs(self, reason: str) -> None:
-        """Dim the row and say what it's waiting on in place of what it's for; "" puts it back."""
-        self.set_class(bool(reason), "-unavailable")
-        for control in self._controls:
-            control.disabled = bool(reason)
-        self.query_one(".setting_about", Label).update(reason or self._about)
-
-
-def folder_setting(name: str, key: str, *buttons: Button, absent: str = "Not set",
-                   **described: str) -> Setting:
-    """A row for a folder: its path, then Change."""
-    change = Button("Change", id=f"select_{key}", compact=True)
-    return Setting(name, FolderValue(absent, id=key), *buttons, change,
-                   id=f"{key}_row", classes="-folder", **described)
 
 
 class SettingsTab(ScrollableContainer):
