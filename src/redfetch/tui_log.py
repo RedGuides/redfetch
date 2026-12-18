@@ -2,11 +2,11 @@
 # textual framework
 from textual import on
 from textual.app import ComposeResult
-from textual.containers import Grid, Vertical
+from textual.containers import HorizontalGroup, Vertical
 from textual.events import Print
 from textual.geometry import Offset
 from textual.selection import Selection
-from textual.widgets import Button, Input, Log
+from textual.widgets import Button, Input, Label, Log
 
 
 class PrintCapturingLog(Log):
@@ -14,13 +14,14 @@ class PrintCapturingLog(Log):
 
     def on_mount(self) -> None:
         self.begin_capture_print()
+        self.anchor()  # what's written while the log is out of sight doesn't scroll it
 
     def on_print(self, event: Print) -> None:
         self.write(event.text)
 
 
 class LogPanel(Vertical):
-    """The log and its toolbar."""
+    """The log and its toolbar. Every panel holds the same lines."""
 
     HELP = """
     What redfetch has done since it started.
@@ -34,41 +35,46 @@ class LogPanel(Vertical):
     ]
 
     def compose(self) -> ComposeResult:
-        with Grid(id="log_toolbar"):
+        with HorizontalGroup(id="log_toolbar"):
+            yield Label("LOG", id="log_heading")
             yield Input(
-                placeholder="Search log... 🔍",
+                placeholder="Search log… 🔍",
                 id="log_search",
+                compact=True,
                 tooltip="Search the log below.",
             )
             yield Button(
                 "<-",
                 id="log_search_prev",
-                variant="default",
+                compact=True,
                 tooltip="Previous log match (N)",
             )
             yield Button(
                 "->",
                 id="log_search_next",
-                variant="default",
+                compact=True,
                 tooltip="Next log match (n)",
             )
             yield Button(
-                "Copy Log 📋",
+                "Copy 📋",
                 id="copy_log",
-                variant="default",
+                compact=True,
                 tooltip="Copy the entire log to your clipboard.",
                 action="app.copy_log",
             )
             yield Button(
-                "Clear Log 🧹",
+                "Clear 🧹",
                 id="clear_log",
-                variant="default",
+                compact=True,
                 tooltip="Clear all text from the log view.",
                 action="app.clear_log",
             )
         yield PrintCapturingLog(id="fetch_log")
 
     _search_row = -1  # the log line the last search landed on
+
+    def focus_search(self) -> None:
+        self.query_one("#log_search", Input).focus()
 
     def _step_search(self, delta: int) -> None:
         """Highlight the next match below (1) or above (-1) the last one, wrapping around."""

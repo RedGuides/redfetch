@@ -15,7 +15,7 @@ from textual import events, work
 from textual.app import App, ComposeResult, SystemCommand
 from textual.binding import Binding
 from textual.widgets import (
-    Footer, Button, ContentSwitcher, Input, Label, Select, TabbedContent, TabPane, Log,
+    Footer, Button, ContentSwitcher, Input, Label, Select, TabbedContent, TabPane,
 )
 from textual.reactive import reactive
 from textual.worker import WorkerState, WorkerFailed, get_current_worker
@@ -41,7 +41,7 @@ from redfetch import laa
 from redfetch.sync_types import ExecutionPlan, SyncEvent, SyncOutcome
 from redfetch.runtime_errors import display_fatal_error
 from redfetch.tui_fetch import Change, FetchTab, fetch_layout
-from redfetch.tui_log import LogPanel
+from redfetch.tui_log import LogPanel, PrintCapturingLog
 from redfetch.tui_modals import (
     EQFolderScreen, FolderPicker, MapsScreen, UninstallScreen, _TuiPostUpdate,
 )
@@ -121,7 +121,7 @@ class Redfetch(App):
     counting: reactive[bool] = reactive(False)
     # How the last update went: "success" for a few seconds, "error" until the next one
     watched_flash: reactive[str | None] = reactive(None)
-    # What Fetch has room for: "card", "stack" or "columns"
+    # What Fetch has room for: "card", "stack", "columns" or "full"
     fetch_layout: reactive[str] = reactive("card", init=False)
 
     patcher_install_running: reactive[bool] = reactive(False)
@@ -182,18 +182,20 @@ class Redfetch(App):
         yield Footer()
 
     def on_mount(self) -> None:
-        log = self.query_one("#fetch_log", Log)
-        log.write_line(f"redfetch v{meta.get_current_version()} allows you to download resources from RedGuides, and more.")
-        log.write_line("It is not affiliated with or endorsed by EverQuest or its owners.")
         env = self.current_env
-        log.write_line("Client: " + config.ENVS[env])
+        lines = [
+            f"redfetch v{meta.get_current_version()} allows you to download resources from RedGuides, and more.",
+            "It is not affiliated with or endorsed by EverQuest or its owners.",
+            "Client: " + config.ENVS[env],
+        ]
         if servers.is_multi_server(env):
             active = self.active_server
-            log.write_line(
+            lines.append(
                 "Server: "
                 + (servers.server_label(active, env) if active else config.BARE_SERVER_LABEL)
             )
-        log.write_line("\n")
+        for log in self.query(PrintCapturingLog):
+            log.write("".join(f"{line}\n" for line in lines))
 
         self.apply_servers_tab_visibility()
         self.load_startup_status()
@@ -328,12 +330,13 @@ class Redfetch(App):
     def watch_fetch_layout(self, layout: str) -> None:
         """A tab has no purpose once Fetch shows its content."""
         tabbed = self.query_one(TabbedContent)
-        if layout == "card":
-            tabbed.show_tab("shortcuts")
-            return
-        if tabbed.active == "shortcuts":
-            tabbed.active = "fetch"
-        tabbed.hide_tab("shortcuts")
+        for tab, on_fetch in (("shortcuts", layout != "card"), ("log", layout == "full")):
+            if not on_fetch:
+                tabbed.show_tab(tab)
+                continue
+            if tabbed.active == tab:
+                tabbed.active = "fetch"
+            tabbed.hide_tab(tab)
 
     def on_tabbed_content_tab_activated(self, event: TabbedContent.TabActivated) -> None:
         """Show the new tab's help, even while the tab bar has the focus."""
@@ -383,9 +386,10 @@ class Redfetch(App):
         self.current_env = order[(order.index(self.current_env) + 1) % len(order)]
 
     def action_focus_search(self) -> None:
-        """Focus the log search input."""
-        self.query_one(TabbedContent).active = "log"
-        self.query_one("#log_search", Input).focus()
+        """Focus the log search input, on Fetch where the log is there."""
+        on_fetch = self.fetch_layout == "full"
+        self.query_one(TabbedContent).active = "fetch" if on_fetch else "log"
+        self.query_one("#log_band" if on_fetch else "#log_panel", LogPanel).focus_search()
 
     def action_cycle_theme(self) -> None:
         """Cycle to the next theme."""
@@ -873,20 +877,26 @@ class Redfetch(App):
         return True
 
     def action_copy_log(self) -> None:
-        copy_button = self.query_one("#copy_log", Button)
-        if not self.copy_to_clipboard("\n".join(self.query_one("#fetch_log", Log).lines)):
+        if not self.copy_to_clipboard("\n".join(self.query(PrintCapturingLog).first().lines)):
             return
         self.notify("Log contents copied to clipboard")
-        copy_button.variant = "success"
-        self.set_timer(3, lambda: setattr(copy_button, "variant", "default"))
+        self._flash_log_buttons("#copy_log")
 
     def action_clear_log(self) -> None:
-        clear_button = self.query_one("#clear_log", Button)
-        self.query_one("#fetch_log", Log).clear()
+        for log in self.query(PrintCapturingLog):
+            log.clear()
         self.default_screen.clear_selection()
         self.notify("Log cleared")
-        clear_button.variant = "success"
-        self.set_timer(3, lambda: setattr(clear_button, "variant", "default"))
+        self._flash_log_buttons("#clear_log")
+
+    def _flash_log_buttons(self, selector: str) -> None:
+        """Turn a log button green for a moment, on each of the log's panels."""
+        def show(variant: str) -> None:
+            for button in self.query(selector).results(Button):
+                button.variant = variant
+
+        show("success")
+        self.set_timer(3, lambda: show("default"))
 
     STARTUP_GROUP = "startup_group"
 

@@ -206,7 +206,7 @@ Screen.-tiny {
 
 /* Fetch: what joins the card where there's room, under it or in a column beside it */
 
-#fetch_single, #fetch_more {
+#fetch_single, #fetch_more, #log_band {
     display: none;
 }
 
@@ -223,13 +223,34 @@ Screen.-tiny {
 }
 
 #fetch_scroll.-columns {
-    layout: horizontal;
+    #fetch_top {
+        layout: horizontal;
+    }
     #fetch_card {
         width: 56;
     }
     #fetch_more {
         width: 1fr;
         margin: 2 0 0 4;
+    }
+}
+
+/* The biggest windows: the changes get a column of their own, and the log runs under all three */
+#fetch_scroll.-full {
+    #fetch_more {
+        layout: horizontal;
+        max-width: 100%;
+    }
+    #fetch_changes {
+        width: 40;
+        margin: 0 4 0 0;
+    }
+    #fetch_shortcuts {
+        max-width: 56;
+    }
+    #log_band {
+        display: block;
+        margin: 1 0;
     }
 }
 
@@ -314,52 +335,61 @@ Screen.-tiny {
     }
 }
 
-/* Log */
+/* Log: one panel on its own tab, another as the band on Fetch */
 
-#log_panel {
+LogPanel {
     height: 1fr;
 }
 
-#log_toolbar {
-    height: 1;
-    background: $secondary-background-darken-2;
-    grid-size: 5;
-    grid-columns: 6fr 3 3 4fr 4fr;
-    grid-rows: 1;
-}
-
-#copy_log, #clear_log, #log_search, #log_search_prev, #log_search_next {
-    width: 100%;
-    height: 1;
+#log_heading {
+    margin-right: 2;
     color: $text-muted;
-    background: $secondary-background-darken-1 39%;
-    border: none;
 }
 
-#copy_log, #clear_log, #log_search {
-    border-left: vkey $secondary-background-darken-1;
-    border-right: vkey $secondary-background-darken-1;
+#log_search {
+    width: 1fr;
 }
 
-#log_search_prev, #log_search_next {
-    text-wrap: nowrap;
-    text-overflow: clip;
-}
-
-#copy_log, #clear_log {
-    text-wrap: nowrap;
-    text-overflow: ellipsis;
+#log_toolbar Button {
+    min-width: 0;
+    margin-left: 2;
+    text-style: none;
 }
 
 #fetch_log {
-    border: vkey $secondary-background-darken-1;
-    border-bottom: none;
-    border-top: none;
-    background: $secondary-background-darken-3 59%;
-    color: $text-muted;
     height: 1fr;
-    min-height: 8;
+    padding-left: 1;
     overflow: auto;
+    color: $text-muted;
+    background: $background-darken-1;
+}
+
+#log_band #fetch_log {
+    padding: 1 0 1 2;
+}
+
+/* A window under 64 wide keeps the search and its arrows */
+Screen.-narrow {
+    #log_heading, #copy_log, #clear_log {
+        display: none;
+    }
+    #log_toolbar Button {
+        margin-left: 1;
+    }
+    #fetch_log {
+        padding-left: 0;
+    }
+}
+
+Screen.-narrow, Screen.-medium {
+    #fetch_log {
+        scrollbar-size-vertical: 1;
+    }
+}
+
+/* A tall window leaves a row free over the footer */
+Screen.-tall LogPanel {
+    margin-bottom: 1;
 }
 
 /* Settings Grid */

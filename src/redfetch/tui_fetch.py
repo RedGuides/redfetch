@@ -22,6 +22,7 @@ from textual.widgets import Button, Checkbox, Digits, Input, Label
 from redfetch import config
 from redfetch import shortcuts
 from redfetch import utils
+from redfetch.tui_log import LogPanel
 from redfetch.tui_shortcuts import ShortcutRows
 from redfetch.tui_widgets import with_help
 
@@ -43,6 +44,8 @@ AUTO_RUN_LABEL_NARROW = "Start VV MQ when it's done"
 CARD_WIDTH = 56
 # The room the changes and shortcuts need to join the card: beside it, or under it.
 COLUMN_WIDTH, COLUMN_HEIGHT, STACK_HEIGHT = 50, 20, 36
+# The room the changes need for a column of their own, and the log for a band under all three.
+CHANGES_WIDTH, FULL_HEIGHT = 44, 36
 CHANGE_ROWS = 5
 # How the list words each status, and the class that colours it.
 CHANGE_STATUS = {
@@ -98,7 +101,9 @@ class Change(NamedTuple):
 
 
 def fetch_layout(room: Size) -> str:
-    """What Fetch shows in a room this size: the "card" alone, or more in a "stack" or in "columns"."""
+    """What Fetch shows in a room this size: the "card" alone, more in a "stack" or in "columns", or the "full" set."""
+    if room.width >= CARD_WIDTH + CHANGES_WIDTH + COLUMN_WIDTH and room.height >= FULL_HEIGHT:
+        return "full"
     if room.width >= CARD_WIDTH + COLUMN_WIDTH and room.height >= COLUMN_HEIGHT:
         return "columns"
     if room.width >= CARD_WIDTH and room.height >= STACK_HEIGHT:
@@ -192,48 +197,50 @@ class FetchTab(ScrollableContainer):
 
     def compose(self) -> ComposeResult:
         input_verb = "Enter" if detect_legacy_windows() else "Paste"
-        with VerticalGroup(id="fetch_card"):
-            with HorizontalGroup(id="fetch_headline"):
-                yield Digits("", id="fetch_digits")
-                yield Label("", id="fetch_sentence")
-            with HorizontalGroup(id="fetch_detail_row"):
-                yield Label("", id="fetch_detail")
-                yield Label("", id="fetch_percent")
-            yield with_help(EASY_UPDATE_HELP, Button("", id="update_watched"))  # _recompute fills it in
-            with HorizontalGroup(id="fetch_options"):
-                yield with_help(AUTO_RUN_HELP, Checkbox(
-                    AUTO_RUN_LABEL,
-                    id="auto_run_vvmq",
-                    compact=True,
-                    tooltip="Start Very Vanilla MQ after an update.",
-                ))
-                yield Label("", id="also_starts")
-                yield Button(
-                    "Update anyway",
-                    id="update_anyway",
-                    compact=True,
-                    tooltip="Run the update again, even though nothing is waiting.",
-                )
-            with HorizontalGroup(id="fetch_account"):
-                yield Label("", id="account_label")
-                yield Button(
-                    "Ding 🆙",
-                    id="btn_ding",
-                    compact=True,
-                    tooltip="Upgrade your RedGuides account to level 2.",
-                    action="app.ding_check",
-                )
-            with HorizontalGroup(id="fetch_single"):
-                yield Label("Update just one", id="fetch_single_label")
-                yield Input(
-                    placeholder=f"{input_verb} a resource URL or ID",
-                    id="resource_id_input",
-                    compact=True,
-                    tooltip="Update a single resource by its ID or URL.",
-                )
-        with VerticalGroup(id="fetch_more"):
-            yield ChangeList(id="fetch_changes")
-            yield ShortcutRows(id="fetch_shortcuts")
+        with VerticalGroup(id="fetch_top"):
+            with VerticalGroup(id="fetch_card"):
+                with HorizontalGroup(id="fetch_headline"):
+                    yield Digits("", id="fetch_digits")
+                    yield Label("", id="fetch_sentence")
+                with HorizontalGroup(id="fetch_detail_row"):
+                    yield Label("", id="fetch_detail")
+                    yield Label("", id="fetch_percent")
+                yield with_help(EASY_UPDATE_HELP, Button("", id="update_watched"))  # _recompute fills it in
+                with HorizontalGroup(id="fetch_options"):
+                    yield with_help(AUTO_RUN_HELP, Checkbox(
+                        AUTO_RUN_LABEL,
+                        id="auto_run_vvmq",
+                        compact=True,
+                        tooltip="Start Very Vanilla MQ after an update.",
+                    ))
+                    yield Label("", id="also_starts")
+                    yield Button(
+                        "Update anyway",
+                        id="update_anyway",
+                        compact=True,
+                        tooltip="Run the update again, even though nothing is waiting.",
+                    )
+                with HorizontalGroup(id="fetch_account"):
+                    yield Label("", id="account_label")
+                    yield Button(
+                        "Ding 🆙",
+                        id="btn_ding",
+                        compact=True,
+                        tooltip="Upgrade your RedGuides account to level 2.",
+                        action="app.ding_check",
+                    )
+                with HorizontalGroup(id="fetch_single"):
+                    yield Label("Update just one", id="fetch_single_label")
+                    yield Input(
+                        placeholder=f"{input_verb} a resource URL or ID",
+                        id="resource_id_input",
+                        compact=True,
+                        tooltip="Update a single resource by its ID or URL.",
+                    )
+            with VerticalGroup(id="fetch_more"):
+                yield ChangeList(id="fetch_changes")
+                yield ShortcutRows(id="fetch_shortcuts")
+        yield LogPanel(id="log_band")
 
     def on_mount(self) -> None:
         for attr in ("mq_down", "is_updating", "progress_visible", "progress_total",
@@ -375,7 +382,8 @@ class FetchTab(ScrollableContainer):
         """Apply current app state to widgets."""
         app = self.app
         self.set_class(app.fetch_layout != "card", "-roomy")
-        self.set_class(app.fetch_layout == "columns", "-columns")
+        self.set_class(app.fetch_layout in ("columns", "full"), "-columns")
+        self.set_class(app.fetch_layout == "full", "-full")
         state = self._card_state()
         self._press = state.press
 

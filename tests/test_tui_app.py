@@ -777,8 +777,9 @@ def test_toasts_keep_brackets(app, tmp_path):
     async def steps(pilot):
         app.update_selected_directory(folder, "eq_path_input")
         await _until(pilot, lambda: f"Directory selected: {folder}" in _shown_toasts(app))
-        app.query_one("#log_search", Input).value = "[/]"
-        app.query_one(tui.LogPanel).action_search_next()
+        tab = app.query_one("#log_panel", tui.LogPanel)
+        tab.query_one(Input).value = "[/]"
+        tab.action_search_next()
         await _until(pilot, lambda: "'[/]' not found in log." in _shown_toasts(app))
 
     _drive(app, steps, notifications=True)
@@ -1207,13 +1208,16 @@ def test_a_small_window_keeps_the_card_to_six_rows(app):
 
 def test_fetch_grows_at_the_sizes_it_was_drawn_for():
     """A tab's room is its window less eight columns and four rows. More joins the card under
-    it from 64x40, and beside it from 114x24, where the longest shortcut still fits whole."""
+    it from 64x40, and beside it from 114x24, where the longest shortcut still fits whole. From
+    158x40 the changes have a column to themselves and the log runs under all three."""
     def layout(width, height):
         return tui_fetch.fetch_layout(Size(width - 8, height - 4))
 
-    sizes = [(40, 10), (64, 18), (64, 39), (64, 40), (113, 40), (114, 23), (114, 24), (160, 45)]
+    sizes = [(40, 10), (64, 18), (64, 39), (64, 40), (113, 40), (114, 23), (114, 24), (120, 30),
+             (157, 45), (158, 39), (158, 40), (160, 45)]
     assert [layout(*size) for size in sizes] == [
-        "card", "card", "card", "stack", "stack", "card", "columns", "columns"]
+        "card", "card", "card", "stack", "stack", "card", "columns", "columns",
+        "columns", "columns", "full", "full"]
 
 
 @pytest.mark.parametrize("size, layout, tabs", [
@@ -1222,6 +1226,8 @@ def test_fetch_grows_at_the_sizes_it_was_drawn_for():
     ((114, 24), "columns", "Fetch|Log|Servers|Settings"),
     ((115, 30), "columns", "Fetch|Log|Servers|Settings"),
     ((120, 30), "columns", "Fetch|Log|Servers|Settings"),
+    ((158, 40), "full", "Fetch|Servers|Settings"),
+    ((160, 45), "full", "Fetch|Servers|Settings"),
 ])
 def test_a_bigger_window_adds_to_fetch(app, size, layout, tabs):
     """The count drawn big, the box for one resource, what's changing and the shortcuts, with
@@ -1234,6 +1240,9 @@ def test_a_bigger_window_adds_to_fetch(app, size, layout, tabs):
         app.update_count = 3
         await pilot.pause()
         more = layout != "card"
+        # The pause takes a process starved by a busy PC for an idle one, and ends before the
+        # layout has settled.
+        await _until(pilot, lambda: bool(app.query_one("#fetch_digits").region) is more)
         assert (app.fetch_layout, _tabs(app)) == (layout, tabs)
         assert _card(app)[0] == "3 updates ready"
         assert app.query_one("#fetch_digits").display is more
@@ -1256,15 +1265,20 @@ def test_a_bigger_window_adds_to_fetch(app, size, layout, tabs):
             text = widget.label if isinstance(widget, Button) else widget.render()
             assert widget.content_size.width >= text.cell_length, text
         card, column = app.query_one("#fetch_card").region, app.query_one("#fetch_more").region
-        if layout == "columns":
-            assert (column.x, column.y) == (card.right + 4, card.y + 2)
-        else:
+        changes, rows = app.query_one("#fetch_changes").region, app.query_one("#fetch_shortcuts").region
+        if layout == "stack":
             assert (column.x, column.width) == (card.x, card.width) and column.y > card.bottom
+        else:
+            assert (column.x, column.y) == (card.right + 4, card.y + 2)
+        if layout == "full":
+            assert (rows.x, rows.y) == (changes.right + 4, changes.y)
+        else:
+            assert (rows.x, rows.y) == (changes.x, changes.bottom + 1)
 
     _drive(app, steps, size=size)
 
 
-@pytest.mark.parametrize("size", [(64, 40), (114, 24)])
+@pytest.mark.parametrize("size", [(64, 40), (114, 24), (158, 40)])
 def test_the_longest_list_fits_the_smallest_window_that_shows_it(app, size):
     """Four names and a count of the rest is the most it takes, so a first run with forty
     downloads scrolls nothing and pushes no shortcut off the window."""
@@ -1294,7 +1308,8 @@ def test_resizing_moves_things_without_rebuilding_them(app):
         box.value = "123"
         app.is_updating = True
         app._show_sync_progress(("total", 3, None))
-        for width, height, layout in ((120, 30, "columns"), (64, 18, "card"), (64, 40, "stack")):
+        for width, height, layout in (
+                (120, 30, "columns"), (64, 18, "card"), (64, 40, "stack"), (160, 45, "full")):
             await pilot.resize_terminal(width, height)
             await _until(pilot, lambda: app.fetch_layout == layout)
             await pilot.pause()
@@ -1672,9 +1687,9 @@ def test_a_settings_switch_saves_once(app):
 def test_the_log_search_finds_lines_written_since(app):
     """Matches were only looked up when the search term changed."""
     async def steps(pilot):
-        log = app.query_one("#fetch_log", Log)
-        tab = app.query_one(tui.LogPanel)
-        app.query_one("#log_search", Input).value = "Needle"
+        tab = app.query_one("#log_panel", tui.LogPanel)
+        log = tab.query_one(Log)
+        tab.query_one(Input).value = "Needle"
         seen = []
 
         def step(action):
@@ -1691,6 +1706,111 @@ def test_the_log_search_finds_lines_written_since(app):
         assert seen == ["needle one", "needle two", "needle one", "needle two"]
 
     _drive(app, steps)
+
+
+@pytest.mark.parametrize("size, home, tabs", [
+    ((120, 30), "#log_panel", "Fetch|Log|Servers|Settings"),
+    ((160, 45), "#log_band", "Fetch|Servers|Settings"),
+])
+def test_the_log_is_on_screen_once(app, size, home, tabs):
+    """Up to 120x30 the log has its tab. From 158x40 it's a band across Fetch instead, under
+    everything else, and the tab is gone. Both panels take every line, so whichever one shows
+    has the whole log, and ^f goes to that one."""
+    async def steps(pilot):
+        logs = list(app.query(tui.PrintCapturingLog))
+        print("needle")
+        await _until(pilot, lambda: all("needle" in log.lines for log in logs))
+        assert len(logs) == 2 and logs[0].lines == logs[1].lines
+        assert _tabs(app) == tabs
+
+        await pilot.press("ctrl+f")
+        panel = app.query_one(home, tui.LogPanel)
+        await _until(pilot, lambda: app.focused is panel.query_one(Input))
+        await pilot.pause()
+        assert [bool(log.region) for log in logs] == [log in panel.query(Log) for log in logs]
+        footer, shown = app.query_one(Footer).region, panel.region
+        assert (shown.x, shown.right) == (4, size[0] - 4)
+        if home == "#log_band":
+            assert app.query_one(TabbedContent).active == "fetch"
+            assert shown.y == app.query_one("#fetch_top").region.bottom + 1
+            assert shown.bottom == footer.y - 1  # a tall window leaves a row free
+        else:
+            assert app.query_one(TabbedContent).active == "log"
+            assert shown.bottom == footer.y
+        toolbar, log = panel.query_one("#log_toolbar").region, panel.query_one(Log).region
+        assert (toolbar.height, log.y, log.bottom) == (1, toolbar.bottom, shown.bottom)
+        for part in panel.query("#log_toolbar > *"):
+            assert part.region.height == 1 and part.content_size.width >= 2, part
+
+        app.action_clear_log()
+        assert [log.line_count for log in logs] == [0, 0]
+
+    _drive(app, steps, size=size)
+
+
+def test_a_small_window_keeps_the_log_search(app):
+    """40x10 as drawn: the search box and its two arrows over five rows of log. Copy and Clear
+    are still in the palette."""
+    async def steps(pilot):
+        app.query_one(TabbedContent).active = "log"
+        await pilot.pause()
+        panel = app.query_one("#log_panel", tui.LogPanel)
+        shown = [part.id for part in panel.query("#log_toolbar > *") if part.display]
+        assert shown == ["log_search", "log_search_prev", "log_search_next"]
+        search, log = panel.query_one(Input).region, panel.query_one(Log)
+        assert (search.x, search.y, search.height) == (2, 3, 1)
+        assert panel.query_one("#log_search_next").region.right == 38
+        assert (log.region.y, log.region.bottom) == (4, app.query_one(Footer).region.y)
+        assert log.styles.scrollbar_size_vertical == 1
+        commands = [command.title for command in app.get_system_commands(app.screen)]
+        assert {"Copy Log", "Clear Log"} <= set(commands)
+
+    _drive(app, steps, size=(40, 10))
+
+
+def test_the_log_opens_at_its_last_lines(app):
+    """Nothing scrolls a log that's out of sight, so after an update its tab opened on the
+    first lines. The band on Fetch would do the same the first time a window grew to show it."""
+    async def steps(pilot):
+        tab, band = (app.query_one(f"{home} #fetch_log", Log) for home in ("#log_panel", "#log_band"))
+        print("\n".join(f"line {n}" for n in range(100)))
+        await _until(pilot, lambda: tab.line_count > 100 and band.line_count > 100)
+        assert not tab.region
+
+        app.query_one(TabbedContent).active = "log"
+        await _until(pilot, lambda: tab.region and tab.scroll_y)
+        await pilot.pause()
+        assert tab.scroll_y == tab.max_scroll_y > 0
+
+        await pilot.resize_terminal(160, 45)
+        await _until(pilot, lambda: band.region and band.scroll_y)
+        await pilot.pause()
+        assert band.scroll_y == band.max_scroll_y > 0
+
+    _drive(app, steps, size=(64, 18))
+
+
+def test_growing_the_window_takes_the_log_tab_to_fetch(app):
+    """Whoever is reading the Log tab when it goes lands on Fetch, where the log now is. A
+    smaller window gives the tab back, with what was typed in its search box."""
+    async def steps(pilot):
+        tabs = app.query_one(TabbedContent)
+        search = app.query_one("#log_panel #log_search", Input)
+        tabs.active = "log"
+        search.value = "needle"
+        await pilot.resize_terminal(160, 45)
+        await _until(pilot, lambda: app.fetch_layout == "full")
+        await pilot.pause()
+        assert (tabs.active, "Log" in _tabs(app)) == ("fetch", False)
+        assert app.query_one("#log_band").region and not app.query_one("#log_panel").region
+
+        await pilot.resize_terminal(120, 30)
+        await _until(pilot, lambda: app.fetch_layout == "columns")
+        await pilot.pause()
+        assert "Log" in _tabs(app) and not app.query_one("#log_band").region
+        assert app.query_one("#log_panel #log_search") is search and search.value == "needle"
+
+    _drive(app, steps, size=(120, 30))
 
 
 def _clipboard(monkeypatch, open_clipboard=lambda: None):
@@ -1710,22 +1830,26 @@ def test_copy_log_only_claims_what_it_copied(app, monkeypatch):
     def taken():
         raise RuntimeError("clipboard busy")
 
-    button = SimpleNamespace(variant="default")
-    log = SimpleNamespace(lines=["one", "two"])
-    app.query_one = lambda selector, _type=None: log if selector == "#fetch_log" else button
-    app.set_timer = lambda *args: None
+    async def steps(pilot):
+        logs, buttons = app.query(tui.PrintCapturingLog), app.query("#copy_log")
+        app.action_clear_log()
+        print("one\ntwo")
+        await _until(pilot, lambda: all(log.lines == ["one", "two", ""] for log in logs))
+        app.toasts.clear()
 
-    _clipboard(monkeypatch, open_clipboard=taken)
-    app.action_copy_log()
-    assert app.toasts == ["Failed to copy to clipboard: clipboard busy"]
-    assert button.variant == "default"
+        _clipboard(monkeypatch, open_clipboard=taken)
+        app.action_copy_log()
+        assert app.toasts == ["Failed to copy to clipboard: clipboard busy"]
+        assert {button.variant for button in buttons} == {"default"}
 
-    app.toasts.clear()
-    copied = _clipboard(monkeypatch)
-    app.action_copy_log()
-    assert copied == ["one\ntwo"]
-    assert app.toasts == ["Log contents copied to clipboard"]
-    assert button.variant == "success"
+        app.toasts.clear()
+        copied = _clipboard(monkeypatch)
+        app.action_copy_log()
+        assert copied == ["one\ntwo\n"]
+        assert app.toasts == ["Log contents copied to clipboard"]
+        assert {button.variant for button in buttons} == {"success"}
+
+    _drive(app, steps)
 
 
 def test_copied_text_reaches_the_windows_clipboard(app, monkeypatch):
