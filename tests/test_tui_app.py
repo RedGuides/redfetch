@@ -11,6 +11,7 @@ from textwrap import dedent
 from types import SimpleNamespace
 
 import pytest
+from rich.cells import cell_len
 from textual.geometry import Size
 from textual_fspicker.parts import DirectoryNavigation
 from textual.screen import ModalScreen
@@ -303,6 +304,7 @@ def test_a_finished_update_is_reported_under_a_dialog(app, monkeypatch):
         assert app.update_count == 0
         assert app.watched_flash == "success"
         assert _card(app) == ("Everything is up to date", "", "", "Update 🍦")
+        assert app.query_one("#fetch_sentence").has_class("-success")
 
     _drive(app, steps)
 
@@ -1551,6 +1553,129 @@ def test_the_glow_never_flips_the_buttons_text(app, theme):
             setattr(app, attr, before)
 
     _drive(app, steps)
+
+
+def _cells(strip):
+    """A rendered line as one (character, style) for each cell."""
+    return [(char, segment.style) for segment in strip for char in segment.text
+            for _ in range(cell_len(char))]
+
+
+def test_the_button_fills_as_the_update_goes(app, monkeypatch):
+    """The big button is the progress bar. The fill takes all five of its rows, bevel included,
+    red at the tip and more golden behind, as the bar on Servers is. White text on it was
+    unreadable, so the label is dark as far as the fill has got."""
+    finish = _sync_returns(monkeypatch, UPDATED)  # one of its two is done
+
+    async def steps(pilot):
+        button = app.query_one("#update_watched", Button)
+        app.update_count = 5
+        await pilot.pause()
+        assert (button.progress, button.size.height) == (None, 3)
+
+        app.handle_update_watched()
+        await _until(pilot, lambda: app.progress_visible)
+        await pilot.pause()
+        assert (button.progress, button.size) == (0.5, Size(56, 5))
+        assert _card(app)[2:] == ("50%", "Stop 🛑")
+        for y in range(5):
+            row = _cells(button.render_line(y))
+            ground = row[-1][1].bgcolor
+            assert [style.bgcolor != ground for _, style in row] == [True] * 28 + [False] * 28
+            # What the fill hasn't reached is the button as Textual draws it.
+            assert row[28:] == _cells(Button.render_line(button, y))[28:]
+            far, tip = (row[x][1].bgcolor.triplet for x in (0, 27))
+            assert (tip.red, far.red) == (255, 255) and tip.green < far.green
+        label = _cells(button.render_line(2))
+        assert "".join(char for char, _ in label).split() == ["Stop", "🛑🛑"]  # two cells wide
+        assert [char for char, _ in label[24:28]] == list("Stop")
+        assert all(sum(style.color.triplet) < 100 for _, style in label[24:28])
+        assert sum(label[29][1].color.triplet) > 600
+
+        finish.set()
+        await _until(pilot, lambda: not app.is_updating)
+        await pilot.pause()
+        assert (button.progress, button.size.height) == (None, 3)
+
+    _drive(app, steps)
+
+
+def test_the_sentence_takes_the_colour_of_how_the_update_went(app):
+    """The button used to turn green for six seconds after an update, and red after one that
+    failed. Green is now the button that starts MacroQuest and red the one that updates, so
+    the sentence over it takes the colour."""
+    async def steps(pilot):
+        sentence = app.query_one("#fetch_sentence", Label)
+        app.update_count = 0
+        app.watched_flash = "success"
+        await pilot.pause()
+        assert _card(app)[0] == "Everything is up to date" and sentence.has_class("-success")
+        app._clear_watched_flash()  # what the timer runs
+        assert _card(app)[0] == "Everything is up to date" and not sentence.classes
+
+        app.update_count = 5
+        app.watched_flash = "error"
+        await pilot.pause()
+        assert _card(app)[0] == "Some resources failed to update" and sentence.has_class("-error")
+
+    _drive(app, steps)
+
+
+@pytest.mark.parametrize("label, named", [("", "PEQ [TAKP]"), ("Somewhere [New]", "Somewhere [New]")])
+def test_fetch_names_the_server_being_set_up(app, monkeypatch, label, named):
+    """As drawn. The Add dialog sends no name for a server redfetch knows, so the list gives it."""
+    ready = asyncio.Event()
+
+    async def provision(slug, **kwargs):
+        await ready.wait()
+        return SimpleNamespace(notices=[])
+
+    monkeypatch.setattr(tui.provision, "provision", provision)
+
+    async def steps(pilot):
+        app.provision_server({
+            "slug": "takp", "label": label, "source": "D:/rof2.zip", "destination": "D:/EQ",
+            "patcher_url": "", "patcher_exe": ""})
+        await _until(pilot, lambda: app.provision_running)
+        await pilot.pause()
+        assert _card(app)[:2] == (
+            f"Setting up {named}", "Wait for the server setup on Servers to finish.")
+        assert app.query_one("#update_watched", Button).disabled
+        ready.set()
+        await _until(pilot, lambda: not app.provision_running)
+
+    _drive(app, steps)
+
+
+@pytest.mark.parametrize("size, patch, interface, nothing, setup", [
+    ((40, 10), "VV MQ is down for the patch 💔", "Stop it with ^r to update here.",
+     "Turn on maps, or watch a UI.", "Wait for it to finish on Servers."),
+    ((64, 18), "Very Vanilla MQ is down for the patch 💔",
+     "Update from redguides.com, or stop it with ^r.",
+     "Turn on maps in Settings, or watch a UI on RedGuides.",
+     "Wait for the server setup on Servers to finish."),
+])
+def test_a_narrow_card_says_it_in_fewer_words(app, size, patch, interface, nothing, setup):
+    """Four lines were drawn at 64 wide and are longer than the 36 cells the card has at 40.
+    Cut short, two of them lost the link they end on."""
+    async def steps(pilot):
+        async def card(**state):
+            for attr, value in state.items():
+                setattr(app, attr, value)
+            await pilot.pause()
+            sentence, detail, *_ = _card(app)
+            assert max(cell_len(sentence), cell_len(detail)) <= app.query_one("#fetch_card").size.width
+            for attr in state:
+                setattr(app, attr, False)
+            return sentence, detail
+
+        assert (await card(mq_down=True))[0] == patch
+        assert (await card(interface_running=True))[1] == interface
+        app.update_count = 0
+        assert (await card(nothing_installed=True))[1] == nothing
+        assert (await card(provision_running=True))[1] == setup
+
+    _drive(app, steps, size=size)
 
 
 # --- dialogs ------------------------------------------------------------------

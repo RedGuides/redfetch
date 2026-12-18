@@ -135,6 +135,9 @@ Screen.-tiny, Screen.-short {
     &.-error {
         color: $text-error;
     }
+    &.-success {
+        color: $text-success;
+    }
 }
 
 #fetch_detail_row {
@@ -156,6 +159,11 @@ Screen.-tiny, Screen.-short {
     height: 5;
     margin-top: 1;
     text-style: bold;
+}
+
+/* During an update the fill is the whole button, so it has no bevel */
+#update_watched.-progress {
+    border: none;
 }
 
 #fetch_options, #fetch_account, #fetch_single {

@@ -61,9 +61,11 @@ def test_provision_refuses_while_anything_else_runs(monkeypatch, flag):
 def test_provision_latches_and_dispatches(monkeypatch):
     app, log = _provision_app(monkeypatch)
 
-    tui.Redfetch.provision_server(app, {"slug": "lazarus"}, switch_after=True)
+    tui.Redfetch.provision_server(
+        app, {"slug": "lazarus", "label": "Project Lazarus"}, switch_after=True)
 
     assert app.provision_running is True and app.provision_cancellable is True
+    assert app.provision_label == "Project Lazarus"  # Fetch names it while it runs
     assert log.posted[0][2] == {"env": "EMU", "switch_after": True}
 
 

@@ -9,6 +9,8 @@ from typing import NamedTuple
 # third-party
 from rich.cells import cell_len
 from rich.console import detect_legacy_windows
+from rich.segment import Segment
+from rich.style import Style
 
 # textual framework
 from textual import on
@@ -16,6 +18,8 @@ from textual.app import ComposeResult
 from textual.containers import HorizontalGroup, ScrollableContainer, VerticalGroup
 from textual.content import Content
 from textual.geometry import Size
+from textual.reactive import reactive
+from textual.strip import Strip
 from textual.widgets import Button, Checkbox, Digits, Input, Label
 
 # local
@@ -24,7 +28,7 @@ from redfetch import shortcuts
 from redfetch import utils
 from redfetch.tui_log import LogPanel
 from redfetch.tui_shortcuts import ShortcutRows
-from redfetch.tui_widgets import with_help
+from redfetch.tui_widgets import PROGRESS_GRADIENT, with_help
 
 
 EASY_UPDATE_HELP = """
@@ -61,19 +65,31 @@ CHANGE_STATUS = {
 
 VVMQ = shortcuts.find_runnable("vvmq")
 
+# Where a line has two wordings, the second is for a card too narrow for the first.
+PATCH = ("Very Vanilla MQ is down for the patch 💔", "VV MQ is down for the patch 💔")
 PATCH_DETAIL = Content.from_markup(
     "Check [@click=app.link('https://www.redguides.com/community')]redguides.com[/] for news."
 )
-SETUP_DETAIL = Content.from_markup(
-    "Wait for the server setup on [@click=app.show_tab('servers')]Servers[/] to finish."
+SETUP_DETAIL = (
+    Content.from_markup(
+        "Wait for the server setup on [@click=app.show_tab('servers')]Servers[/] to finish."),
+    Content.from_markup("Wait for it to finish on [@click=app.show_tab('servers')]Servers[/]."),
+)
+INTERFACE_DETAIL = (
+    Content("Update from redguides.com, or stop it with ^r."),
+    Content("Stop it with ^r to update here."),
 )
 NO_FOLDER_DETAIL = Content.from_markup(
     "It's in [@click=app.show_tab('settings')]Settings[/], under Folders."
 )
 FAILED_DETAIL = Content.from_markup("The [@click=app.show_tab('log')]Log[/] tab says which.")
-NOTHING_DETAIL = Content.from_markup(
-    "Turn on maps in [@click=app.show_tab('settings')]Settings[/], or "
-    f"[@click=app.link('{utils.UI_CATEGORY_URL}')]watch a UI[/] on RedGuides."
+NOTHING_DETAIL = (
+    Content.from_markup(
+        "Turn on maps in [@click=app.show_tab('settings')]Settings[/], or "
+        f"[@click=app.link('{utils.UI_CATEGORY_URL}')]watch a UI[/] on RedGuides."),
+    Content.from_markup(
+        "Turn on [@click=app.show_tab('settings')]maps[/], or "
+        f"[@click=app.link('{utils.UI_CATEGORY_URL}')]watch a UI[/]."),
 )
 LEVEL_1 = Content("Level 1 😞 Very Vanilla MQ needs level 2")
 
@@ -87,10 +103,11 @@ class CardState(NamedTuple):
     tooltip: str
     variant: str = "default"
     disabled: bool = True
-    tone: str = ""          # the sentence's class: "", "-warning" or "-error"
+    tone: str = ""          # the sentence's class: "", "-warning", "-error" or "-success"
     press: str = "update"   # what the big button does: "update", "stop" or "start"
     percent: str = ""
     count: str = ""         # the number the sentence starts with, drawn big where there's room
+    progress: float | None = None  # how far an update is, from 0 to 1, while the button shows it
 
 
 class Change(NamedTuple):
@@ -137,6 +154,11 @@ def names_line(names: Sequence[str], width: int) -> str:
     return ""
 
 
+def first_fit[T: (str, Content)](wordings: tuple[T, ...], width: int) -> T:
+    """The first of the wordings that fits in width, or else the last."""
+    return next((wording for wording in wordings if cell_len(str(wording)) <= width), wordings[-1])
+
+
 def also_starts_line(env: str) -> str:
     """Name what starts along with MacroQuest."""
     names = [
@@ -148,6 +170,35 @@ def also_starts_line(env: str) -> str:
         return ""
     listed = names[0] if len(names) == 1 else f"{', '.join(names[:-1])} and {names[-1]}"
     return f"Also starts {listed}."
+
+
+class UpdateButton(Button):
+    """The big button. During an update it is the progress bar too, filling from the left."""
+
+    progress: reactive[float | None] = reactive(None)
+
+    def watch_progress(self, progress: float | None) -> None:
+        self.set_class(progress is not None, "-progress")
+
+    def render_line(self, y: int) -> Strip:
+        # Textual's styles colour a whole widget or none of it, so the fill is painted over the button's own lines.
+        line = super().render_line(y)
+        if not self.progress:
+            return line
+        width = self.size.width
+        tip = round(self.progress * width)
+        cells, x = [], 0
+        for text, style, _ in line:
+            for char in text:
+                cell = style
+                if x < tip:
+                    # Red at the tip, fading back to gold, as Textual's ProgressBar draws its gradient.
+                    fill = PROGRESS_GRADIENT.get_color((tip - x) / max(width - 1, 1))
+                    ink = fill + fill.get_contrast_text()
+                    cell = (style or Style()) + Style.from_color(ink.rich_color, fill.rich_color)
+                cells.append(Segment(char, cell))
+                x += cell_len(char)
+        return Strip(cells, line.cell_length)
 
 
 class ChangeList(VerticalGroup):
@@ -205,7 +256,7 @@ class FetchTab(ScrollableContainer):
                 with HorizontalGroup(id="fetch_detail_row"):
                     yield Label("", id="fetch_detail")
                     yield Label("", id="fetch_percent")
-                yield with_help(EASY_UPDATE_HELP, Button("", id="update_watched"))  # _recompute fills it in
+                yield with_help(EASY_UPDATE_HELP, UpdateButton("", id="update_watched"))  # _recompute fills it in
                 with HorizontalGroup(id="fetch_options"):
                     yield with_help(AUTO_RUN_HELP, Checkbox(
                         AUTO_RUN_LABEL,
@@ -297,18 +348,20 @@ class FetchTab(ScrollableContainer):
         stop = dict(label="Stop 🛑", tooltip="Update in progress. Click to cancel.",
                     disabled=False, press="stop")
         if not app.progress_visible:
-            return CardState("Updating…", Content(""), **stop)
+            return CardState("Updating…", Content(""), progress=0, **stop)
         total, done = app.progress_total, app.progress_done
         return CardState(
             f"Updating {min(done + 1, total)} of {total}",
             Content(app.progress_title),
             percent=f"{100 * done // total}%",
+            progress=done / total,
             **stop,
         )
 
     def _card_state(self) -> CardState:
         """Derive the card from app state."""
         app = self.app
+        room = self.query_one("#fetch_card").size.width or CARD_WIDTH
         if app.mq_down is None:
             return CardState(
                 "Checking MQ status… 📞", Content("One moment."), "Update",
@@ -316,14 +369,15 @@ class FetchTab(ScrollableContainer):
             )
         if app.mq_down:
             return CardState(
-                "Very Vanilla MQ is down for the patch 💔", PATCH_DETAIL, "Update",
+                first_fit(PATCH, room), PATCH_DETAIL, "Update",
                 "Very Vanilla MQ is down for patch day, check redguides.com for current status.",
                 tone="-warning",
             )
         if app.provision_running:
             # Not a cancel toggle: this button doesn't own the work that's running.
             return CardState(
-                "Setting up a server", SETUP_DETAIL, "Update", "Wait for the server setup to finish.",
+                f"Setting up {app.provision_label or 'a server'}", first_fit(SETUP_DETAIL, room), "Update",
+                "Wait for the server setup to finish.",
             )
         if app.is_updating:
             if app._offer_active:
@@ -335,8 +389,7 @@ class FetchTab(ScrollableContainer):
             return self._progress_state()
         if app.interface_running:
             return CardState(
-                "The RedGuides interface is running",
-                Content("Update from redguides.com, or stop it with ^r."), "Update",
+                "The RedGuides interface is running", first_fit(INTERFACE_DETAIL, room), "Update",
                 "Update from redguides.com, or stop the interface first.",
             )
         if not app.download_folder:
@@ -350,7 +403,7 @@ class FetchTab(ScrollableContainer):
         if app.watched_flash == "error":
             return CardState("Some resources failed to update", FAILED_DETAIL, tone="-error", **ready)
         if app.nothing_installed:
-            return CardState("Nothing to update yet", NOTHING_DETAIL, **ready)
+            return CardState("Nothing to update yet", first_fit(NOTHING_DETAIL, room), **ready)
         if count:
             s = "" if count == 1 else "s"
             width = self.query_one("#fetch_detail", Label).size.width or CARD_WIDTH
@@ -360,13 +413,14 @@ class FetchTab(ScrollableContainer):
             ready["tooltip"] = f"{count} resource{s} ready to fetch. {UPDATE_TOOLTIP}"
             return CardState(f"update{s} ready", Content(names), count=str(count), **ready)
         if count == 0:
+            tone = "-success" if app.watched_flash == "success" else ""
             if self._can_start():
                 return CardState(
                     "Everything is up to date", Content(""), "Start Very Vanilla MQ 🍦",
-                    shortcuts.runnable_tooltip(VVMQ), "success", False, press="start",
+                    shortcuts.runnable_tooltip(VVMQ), "success", False, tone, press="start",
                 )
             ready["variant"] = "default"
-            return CardState("Everything is up to date", Content(""), **ready)
+            return CardState("Everything is up to date", Content(""), tone=tone, **ready)
         # None: this client hasn't been counted.
         sentence = "Checking for updates…" if app.counting else "Ready to update"
         return CardState(sentence, Content(""), **ready)
@@ -398,11 +452,12 @@ class FetchTab(ScrollableContainer):
         self.query_one("#fetch_percent", Label).update(state.percent)
         self.query_one(ChangeList).show(self._changes_heading(), app.changes, app.current_count)
 
-        button = self.query_one("#update_watched", Button)
+        button = self.query_one("#update_watched", UpdateButton)
         button.label = state.label
         button.tooltip = state.tooltip
         button.variant = state.variant
         button.disabled = state.disabled
+        button.progress = state.progress
 
         # Starting needs no "when it's done", so the row says what starts instead.
         starting = state.press == "start"
@@ -419,7 +474,7 @@ class FetchTab(ScrollableContainer):
             checkbox.value = auto_run == "always"
         # Beside its label the box takes three cells, and a space either side of the label.
         room = self.query_one("#fetch_card").size.width or CARD_WIDTH
-        label = AUTO_RUN_LABEL if cell_len(AUTO_RUN_LABEL) + 5 <= room else AUTO_RUN_LABEL_NARROW
+        label = first_fit((AUTO_RUN_LABEL, AUTO_RUN_LABEL_NARROW), room - 5)
         if checkbox.label.plain != label:
             checkbox.label = label
 

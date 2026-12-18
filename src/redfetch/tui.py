@@ -128,6 +128,7 @@ class Redfetch(App):
     laa_enable_running: reactive[bool] = reactive(False)
     provision_running: reactive[bool] = reactive(False, bindings=True)
     provision_cancellable: reactive[bool] = reactive(False)
+    provision_label = ""  # the server being set up, for Fetch to name
     _provision_cancel: threading.Event
 
     # True while the post-update prompts are up
@@ -764,6 +765,7 @@ class Redfetch(App):
             return
         self._provision_cancel = threading.Event()
         self.provision_cancellable = True
+        self.provision_label = payload.get("label") or servers.server_label(payload["slug"], self.current_env)
         self.provision_running = True
         self._provision_worker(payload, env=self.current_env, switch_after=switch_after)
 
