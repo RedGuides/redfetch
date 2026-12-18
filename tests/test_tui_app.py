@@ -26,6 +26,7 @@ from redfetch import tui
 from redfetch import tui_fetch
 from redfetch import tui_modals
 from redfetch import tui_servers
+from redfetch import tui_widgets
 from redfetch.sync_types import SyncOutcome
 from redfetch.tui_settings import LAUNCH_HELP
 
@@ -1811,6 +1812,104 @@ def test_growing_the_window_takes_the_log_tab_to_fetch(app):
         assert app.query_one("#log_panel #log_search") is search and search.value == "needle"
 
     _drive(app, steps, size=(120, 30))
+
+
+def _hint(app):
+    return _text(app, "#shortcuts_scroll HintLine")
+
+
+def test_the_shortcuts_tab_lists_them_in_two_columns(app):
+    """64x18 as drawn: what to run on the left, what to open on the right, a row each, with
+    nothing to scroll. The last row over the footer is about the focused one. It's the tooltip
+    without the file's name, which doesn't fit beside it, and every one fits whole."""
+    async def steps(pilot):
+        app.query_one(TabbedContent).active = "shortcuts"
+        await pilot.pause()
+        tab, footer = app.query_one(tui.ShortcutsTab), app.query_one(Footer).region
+        run, folder, file = (
+            tab.query_one(f".shortcut_heading.-{kind}").region for kind in ("run", "folder", "file"))
+        assert (run.x, run.y, run.right) == (4, 3, 31)
+        assert (folder.x, folder.y, folder.right) == (33, 3, 60)
+        assert file.x == folder.x and file.y > folder.y
+        buttons = list(tab.query(Button))
+        assert len(buttons) == len(tui.shortcuts.RUNNABLES) + len(tui.shortcuts.OPENABLES)
+        assert all(button.region.height == 1 for button in buttons if button.display)
+        assert (tab.max_scroll_x, tab.max_scroll_y) == (0, 0)
+
+        line = tab.query_one(tui_widgets.HintLine).region
+        assert (line.x, line.y, line.bottom, line.width) == (4, footer.y - 1, footer.y, 56)
+        assert _hint(app) == ""  # the tab bar has the focus
+        for button in buttons:
+            hint = getattr(button, "hint", None) or button.tooltip
+            assert 0 < hint.cell_length <= line.width, hint
+        vvmq = tab.query_one("#run_vvmq", Button)
+        assert vvmq.hint.plain == "Add-on platform for EverQuest, plus what starts with it"
+        assert "The legendary add-on platform" in vvmq.tooltip.plain
+
+        game = tab.query_one("#run_eqgame", Button)
+        game.focus()
+        await pilot.pause()
+        assert _hint(app) == "Run EverQuest *WITHOUT* updating. (aka PATCHME)."
+        assert game.tooltip.plain == f"eqgame.exe - {_hint(app)}"
+        tab.query_one("#open_eq", Button).focus()
+        await pilot.pause()
+        assert _hint(app) == "Open EverQuest game folder"
+        dropdown = app.query_one("#client_select", Select)
+        dropdown.focus()  # it has a tooltip too, but it isn't on this tab
+        await pilot.pause()
+        assert dropdown.tooltip and _hint(app) == ""
+
+    _drive(app, steps, size=(64, 18))
+
+
+def test_a_hint_follows_what_its_shortcut_points_at(app):
+    """eqhost.txt's says which login server it names, and that changes with the client or the
+    server while the row keeps the focus."""
+    async def steps(pilot):
+        eqhost = Path(app.eq_path, "eqhost.txt")
+        eqhost.write_text("[LoginServer]\nHost=login.example:5998\n")
+        app.query_one(TabbedContent).active = "shortcuts"
+        await pilot.pause()
+        app.query_one("#shortcuts_scroll #open_eqhost", Button).focus()
+        await pilot.pause()
+        assert _hint(app) == "Currently pointed at login.example:5998."
+
+        eqhost.write_text("[LoginServer]\nHost=login.takp.example:6000\n")
+        app.switch_active_server("takp")
+        await _until(pilot, lambda: _hint(app) == "Currently pointed at login.takp.example:6000.")
+
+    _drive(app, steps, size=(64, 18))
+
+
+def test_a_small_window_stacks_the_shortcuts(app):
+    """40x10 as drawn: one column under a thin scrollbar, with a gap before it, and the heading
+    and five rows showing. There's no row to spare for the line about the focused one. A taller
+    window has it, and the last shortcut scrolls clear of it."""
+    async def steps(pilot):
+        app.query_one(TabbedContent).active = "shortcuts"
+        await pilot.pause()
+        tab, footer = app.query_one(tui.ShortcutsTab), app.query_one(Footer)
+        run, opens = (tab.query_one(f".shortcut_column.-{kind}") for kind in ("run", "open"))
+        line, last = tab.query_one(tui_widgets.HintLine), tab.query_one("#open_eqhost", Button)
+        assert (run.region.x, run.region.y, run.region.right) == (2, 3, 35)
+        assert (opens.virtual_region.x, opens.virtual_region.y) == (0, run.virtual_region.bottom + 1)
+        shown = [button.id for button in run.query(Button) if button.display]
+        assert len(shown) == 5 and run.region.bottom == footer.region.y
+        assert tab.styles.scrollbar_size_vertical == 1
+        assert tab.max_scroll_x == 0 and tab.max_scroll_y > 0
+        assert not line.display
+
+        tab.scroll_end(animate=False)
+        await pilot.pause()
+        assert last.region.bottom == footer.region.y
+
+        await pilot.resize_terminal(40, 18)
+        await _until(pilot, lambda: line.region)
+        tab.scroll_end(animate=False)
+        await pilot.pause()
+        assert last.region.bottom == line.region.y == footer.region.y - 1
+
+    _drive(app, steps, size=(40, 10))
 
 
 def _clipboard(monkeypatch, open_clipboard=lambda: None):

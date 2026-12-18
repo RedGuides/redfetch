@@ -13,6 +13,7 @@ from textual.app import ComposeResult
 from textual.color import Gradient
 from textual.containers import HorizontalGroup
 from textual.events import Click
+from textual.visual import VisualType
 from textual.widget import Widget
 from textual.widgets import Header, HelpPanel, Input, Select, Static
 
@@ -36,6 +37,15 @@ def with_help[W: Widget](help_text: str, widget: W) -> W:
     return widget
 
 
+def item_text(item: Widget | None, *attrs: str) -> "VisualType | None":
+    """What the item has under the first of attrs it sets, or else what the nearest widget around it has."""
+    for node in item.ancestors_with_self if item else ():
+        for attr in attrs:
+            if isinstance(node, Widget) and (text := getattr(node, attr, None)):
+                return text
+    return None
+
+
 class ItemHelpPanel(HelpPanel):
     """Textual's help panel, with the focused item's tooltip on top."""
 
@@ -55,11 +65,28 @@ class ItemHelpPanel(HelpPanel):
         super().update_help(focused_widget)
         if not self.app.app_focus or not self.screen.is_active:
             return
-        nodes = focused_widget.ancestors_with_self if focused_widget else []
-        tooltip = next((node.tooltip for node in nodes if isinstance(node, Widget) and node.tooltip), None)
+        tooltip = item_text(focused_widget, "tooltip")
         for box in self.query("#item_tooltip").results(Static):
             box.display = tooltip is not None
             box.update(tooltip or "")
+
+
+class HintLine(Static):
+    """One line about the focused item of the tab it's in: its `hint`, or else its tooltip."""
+
+    def on_mount(self) -> None:
+        self.watch(self.screen, "focused", self.describe)
+        # These change a hint while its item keeps the focus.
+        for attr in ("current_env", "active_server"):
+            self.watch(self.app, attr, self._describe_again, init=False)
+
+    def _describe_again(self) -> None:
+        # Once the tab has caught up, and of whatever has the focus by then.
+        self.call_after_refresh(lambda: self.describe(self.screen.focused))
+
+    def describe(self, focused: Widget | None) -> None:
+        inside = focused is not None and self.parent in focused.ancestors
+        self.update((inside and item_text(focused, "hint", "tooltip")) or "")
 
 
 def clean_source_filters() -> Filters:

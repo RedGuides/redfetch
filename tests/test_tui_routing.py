@@ -342,7 +342,7 @@ def test_add_dialog_rejects_a_hostile_exe_name(monkeypatch, tmp_path):
 # --- Shortcuts tab: the per-server patcher entry -----------------------------
 
 def _shortcuts_recompute(monkeypatch, runnables):
-    """Drive ShortcutsTab._recompute over a controlled registry; real gates."""
+    """Drive ShortcutRows._recompute over a controlled registry; real gates."""
     buttons = {}
     tab = SimpleNamespace(
         app=FakeApp(),
@@ -350,7 +350,7 @@ def _shortcuts_recompute(monkeypatch, runnables):
     )
     monkeypatch.setattr(tui.shortcuts, "RUNNABLES", tuple(runnables))
     monkeypatch.setattr(tui.shortcuts, "OPENABLES", ())
-    tui_shortcuts.ShortcutsTab._recompute(tab)
+    tui_shortcuts.ShortcutRows._recompute(tab)
     return buttons
 
 
@@ -392,6 +392,7 @@ def test_shortcuts_tab_enables_the_installed_patcher_and_keeps_its_tooltip_liter
     button = buttons["#run_patcher"]
     assert button.display is True and button.disabled is False
     assert button.tooltip.plain == "PEQ [TAKP] Patcher.exe - Run the emu server's own patcher."
+    assert button.hint.plain == "Run the emu server's own patcher."  # the row already names it
 
 
 def test_shortcuts_tab_keeps_static_entries_visible_when_missing(monkeypatch, tmp_path):
@@ -409,7 +410,7 @@ def test_shortcuts_tab_reconditions_on_a_server_switch():
         watch=lambda obj, attr, callback, init=True: watched.append(attr),
         _recompute=lambda: None,
     )
-    tui_shortcuts.ShortcutsTab.on_mount(tab)
+    tui_shortcuts.ShortcutRows.on_mount(tab)
     assert "active_server" in watched
     assert "patcher_install_running" in watched  # the new exe arrives without a path change
 

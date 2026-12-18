@@ -318,6 +318,15 @@ Screen.-tiny {
     }
 }
 
+/* Too narrow for two columns, one goes under the other */
+ShortcutRows.-stacked {
+    layout: vertical;
+    margin-right: 2;
+    .shortcut_column.-run {
+        margin: 0 0 1 0;
+    }
+}
+
 .shortcut_column Button {
     width: 100%;
     min-width: 0;
@@ -437,64 +446,30 @@ ServerSelect > SelectOverlay {
     border-subtitle-color: $text-muted;
 }
 
-/* Shortcuts Grid */
+/* Shortcuts tab: the same rows as Fetch, over a line about the focused one */
 
-#shortcuts_scroll {
-    align: center middle;
-}
-
-#executables_grid, #folders_grid, #files_grid {
-    grid-size: 3;
-    grid-rows: auto;
-    grid-gutter: 1 2;  /* row-gap col-gap: wider column gap so it looks equal to the row gap (cells are ~2x taller than wide) */
-    max-width: 120;
-    min-width: 60;
-    border-title-color: $text-accent;
-    border-title-style: bold;
-}
-#executables_grid {
-    border: round $error-darken-3;
-    margin-bottom: 1;
-}
-#folders_grid {
-    border: round $warning-darken-3;
-    margin-bottom: 1;
-}
-#files_grid {
-    border: round $primary-background-lighten-1;
-}
-#shortcuts_scroll Button {
-    width: 1fr;      /* fill the column so the inter-button gap is always just the gutter */
-    min-width: 20;
-    height: 3;
+#shortcut_rows {
+    max-width: 56;
 }
 
-#shortcuts_scroll Button.executable {
-    background: $error-darken-2;
-    border-top: tall $error-lighten-1 35%;
-    border-bottom: tall $error-darken-1 35%;
-    color: $text;
+Screen.-narrow, Screen.-medium {
+    #shortcuts_scroll {
+        scrollbar-size-vertical: 1;
+    }
 }
-#shortcuts_scroll Button.executable:hover {
-    background: $error-darken-3 70%;
-    border-top: tall $error 35%;
+
+HintLine {
+    dock: bottom;
+    width: 100%;
+    height: 1;
+    color: $text-muted;
+    text-wrap: nowrap;
+    text-overflow: ellipsis;
 }
-#shortcuts_scroll Button.folder {
-    background: $warning-darken-3;
-    border-top: tall $warning 55%;
-    border-bottom: tall $warning-darken-3 35%;
-    color: $text;
-}
-#shortcuts_scroll Button.folder:hover {
-    background: $warning-darken-3 55%;
-    border-top: tall $warning 35%;
-}
-#shortcuts_scroll Button.file {
-    background: $primary-background-lighten-1;
-    color: $text;
-}
-#shortcuts_scroll Button.file:hover {
-    background: $primary-background-darken-1;
+
+/* A window under 18 rows keeps the row for content */
+Screen.-tiny HintLine {
+    display: none;
 }
 
 /* Servers Tab */

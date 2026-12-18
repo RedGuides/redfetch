@@ -123,6 +123,7 @@ class Runnable:
     args: tuple[str, ...] = ()
     aliases: tuple[str, ...] = ()
     tooltip: str = ""
+    hint: str = ""                              # the tooltip said shorter, where it runs past one line
     prepare: Callable[[], None] | None = None   # optional pre-launch hook
     startup: Callable[[], StartupResult] | None = None
     # Per-server entries can't name their exe up front
@@ -136,6 +137,7 @@ RUNNABLES: tuple[Runnable, ...] = (
         "vvmq", "Very Vanilla MQ 🍦", "MacroQuest.exe", utils.get_vvmq_path,
         aliases=("vv", "mq", "macroquest"),
         tooltip="The legendary add-on platform for EverQuest, plus any post-update selections.",
+        hint="Add-on platform for EverQuest, plus what starts with it",
         startup=lambda: start_vvmq(),
     ),
     Runnable(
@@ -260,6 +262,11 @@ def runnable_tooltip(r: Runnable) -> str:
     """Lead each tooltip with the exe name."""
     # ASCII dash: this same string goes to the `redfetch run` table on legacy consoles.
     return " - ".join(p for p in (runnable_executable(r), r.tooltip) if p)
+
+
+def runnable_hint(r: Runnable) -> str:
+    """One line about it for the TUI, where the row already names it."""
+    return r.hint or r.tooltip
 
 
 def openable_tooltip(o: Openable) -> str:
