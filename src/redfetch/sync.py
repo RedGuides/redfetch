@@ -38,6 +38,9 @@ from redfetch.sync_types import (
 _sync_lock: asyncio.Lock | None = None
 _file_lock: FileLock | None = None
 
+# For a run that had nothing to install and nothing installed.
+NOTHING_TO_UPDATE = "Nothing to update yet. Turn on maps in Settings, or watch a UI on RedGuides."
+
 
 def _process_lock() -> FileLock:
     """Cross-process sync guard; the OS releases a hard FileLock if the holder dies."""
@@ -277,6 +280,8 @@ async def sync(
         _print_failure_detail(execution_plan, resource_ids)
     elif any(item.outcome == "downloaded" for item in execution_result.items.values()):
         print("All resources downloaded successfully.")
+    elif execution_plan.nothing_installed():
+        print(NOTHING_TO_UPDATE)
     else:
         print("All resources are up-to-date; no downloads were necessary.")
 

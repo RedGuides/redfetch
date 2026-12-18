@@ -137,7 +137,7 @@ class SettingsTab(ScrollableContainer):
     def _maps_cells(self) -> ComposeResult:
         yield Label("Maps:", classes="left_middle")
         yield Select(
-            [("Brewall's Maps", "brewall"), ("Good's Maps", "good"), ("All", "all")],
+            config.MAPS_CHOICES,
             id="eq_maps",
             prompt="Select maps",
             allow_blank=True,

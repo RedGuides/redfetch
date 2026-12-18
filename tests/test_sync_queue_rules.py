@@ -5,7 +5,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 
-from conftest import _eq_folder, _install_macroquest, _install_settings
+from conftest import _eq_folder, _install_macroquest, _install_settings, _plan_with
 from redfetch import sync
 from redfetch.sync_discovery import discover_desired_set
 from redfetch.sync_planner import build_execution_plan
@@ -17,6 +17,7 @@ from redfetch.sync_types import (
     ExecutionResultItem,
     LocalInstallState,
     LocalSnapshot,
+    PreparedSync,
     RemoteArtifact,
     RemoteResourceState,
     RemoteSnapshot,
@@ -473,7 +474,7 @@ def test_a_full_run_folds_what_level_1_cant_have(capsys):
     out = _summary(capsys)
 
     assert "2 resources need level 2, including Very Vanilla MQ." in out
-    assert "Skipped until MacroQuest is installed: >>> 1 <<<" in out
+    assert "Skipped until MacroQuest.exe is in your MQ folder: >>> 1 <<<" in out
     for title in ("Level 2 Lua", "Public Lua"):
         assert title not in out
 
@@ -504,3 +505,39 @@ def test_a_lapsed_level_2_is_told_very_vanilla_wont_update(capsys, local, expect
 ])
 def test_the_level_2_line_reads_right_at_any_count(ids, lapsed, expected):
     assert sync._level_2_line(ids, _installed(VVMQ) if lapsed else LocalSnapshot()) == expected
+
+
+# --- nothing installed -----------------------------------------------------------
+
+BLOCKED, SKIPPED = ("block", "needs_level_2"), ("skip", "already_current")
+
+
+@pytest.mark.parametrize("decisions, nothing", [
+    ((BLOCKED, ("untrack", "not_desired")), True),
+    ((BLOCKED, ("download", "outdated")), False),
+])
+def test_a_plan_without_a_download_or_a_skip_has_nothing_installed(decisions, nothing):
+    assert _plan_with(*decisions).nothing_installed() is nothing
+
+
+@pytest.mark.parametrize("decisions, last_line", [
+    ((BLOCKED,), sync.NOTHING_TO_UPDATE),
+    ((BLOCKED, SKIPPED), "All resources are up-to-date; no downloads were necessary."),
+])
+def test_a_run_with_nothing_installed_says_what_to_do(capsys, decisions, last_line):
+    """A level 1 member with no maps and nothing watched was told everything is up to date,
+    when nothing of theirs was ever installed."""
+    prepared = PreparedSync(
+        DesiredSet(mode="full"), RemoteSnapshot(), LocalSnapshot(), _plan_with(*decisions), SyncInfo(),
+    )
+    with patch(
+        "redfetch.sync.prepare_sync", new=AsyncMock(return_value=prepared),
+    ), patch(
+        "redfetch.sync.sync_executor.execute_plan", new=AsyncMock(return_value=ExecutionResult()),
+    ), patch(
+        "redfetch.sync.store.record_installed_state", new=AsyncMock(),
+    ):
+        outcome = asyncio.run(sync.sync("db", headers={}))
+
+    assert outcome.success
+    assert capsys.readouterr().out.splitlines()[-1] == last_line

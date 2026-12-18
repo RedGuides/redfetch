@@ -5,6 +5,21 @@ Most notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.8.0] - 2026-12-17
+
+### Added
+- UI skins you watch now install into your EverQuest folder's `uifiles`. Opt out in settings. If a skin ships with a Lua script, it'll be placed where you expect: your MQ's `lua` folder.
+- Better EverQuest folder detection.
+- Friendlier to Level 1 members, offering maps and UIs.
+- TUI: Every tab and setting now includes help text. CTRL+P -> Keys
+
+### Changed
+- Resources that depend on MQ are skipped when MacroQuest.exe isn't found.
+
+### Fixed
+- Very Vanilla reinstalls when MacroQuest.exe has gone missing.
+- One failed navmesh download no longer stops the rest.
+
 ## [1.7.2] - 2026-11-12
 
 ### Changed

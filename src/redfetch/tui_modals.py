@@ -14,13 +14,15 @@ from textual.app import ComposeResult
 from textual.containers import Center, Grid, VerticalGroup
 from textual.content import Content
 from textual.screen import ModalScreen, ScreenResultType
-from textual.widgets import Button, Input, Label, OptionList
+from textual.widgets import Button, Input, Label, Link, OptionList
 from textual.widgets.option_list import Option
 
 # local
+from redfetch import config
 from redfetch import detecteq
 from redfetch import post_update
 from redfetch import processes
+from redfetch import utils
 
 
 class _TuiPostUpdate:
@@ -100,6 +102,25 @@ class RunVVMQScreen(DialogScreen[post_update.ColdStartChoice]):
             widgets.append(Center(
                 Button("Never", variant="default", id="nevermq", action="screen.dismiss('never')")))
         yield Grid(*widgets, id="dialog", classes="two_row" if restart else "")
+
+
+class MapsScreen(DialogScreen[str | None]):
+    """Offer the map packs."""
+
+    BINDINGS = [("escape", "dismiss", "No thanks")]
+
+    def compose(self) -> ComposeResult:
+        yield Grid(
+            Label("Add maps to your EverQuest folder?", id="question"),
+            *(
+                Button(label, variant="primary", id=f"maps_{value}", action=f"screen.dismiss('{value}')")
+                for label, value in config.MAPS_CHOICES
+            ),
+            Button("No thanks", variant="default", id="maps_none", action="screen.dismiss"),
+            Center(Link("Watch a UI and it installs too.", url=utils.UI_CATEGORY_URL)),
+            id="dialog",
+            classes="maps",
+        )
 
 
 class SourceTypeScreen(DialogScreen[str | None]):

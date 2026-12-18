@@ -63,6 +63,9 @@ MAPS_MAP = {
     "good": "303",
 }
 
+# (label, value) of the Maps setting
+MAPS_CHOICES = [("Brewall's Maps", "brewall"), ("Good's Maps", "good"), ("Both", "all")]
+
 # to make settings.local.toml easier to read, names are added in comments
 RESOURCE_NAMES = {
     "1974": "Very Vanilla MQ Live",

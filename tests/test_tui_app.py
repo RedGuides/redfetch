@@ -13,8 +13,8 @@ import pytest
 from textual.containers import ScrollableContainer
 from textual.screen import ModalScreen
 from textual.widgets import (
-    Button, Checkbox, HelpPanel, Input, KeyPanel, Label, Log, Markdown, OptionList, ProgressBar,
-    Select, Static, Switch, TabbedContent, TabPane,
+    Button, Checkbox, HelpPanel, Input, KeyPanel, Label, Link, Log, Markdown, OptionList,
+    ProgressBar, Select, Static, Switch, TabbedContent, TabPane,
 )
 
 from redfetch import config
@@ -27,11 +27,15 @@ from redfetch import tui_servers
 from redfetch.sync_types import SyncOutcome
 from redfetch.tui_settings import LAUNCH_HELP
 
-from conftest import LIVE_HOST, TEST_HOST, _client_folder, _eq_folder, _install_settings
+from conftest import (
+    LIVE_HOST, TEST_HOST, _client_folder, _eq_folder, _install_settings, _plan_with,
+)
 from test_laa import _eq
 
 SIZE = (130, 55)
 REAL_STARTUP_STATUS = tui.Redfetch.load_startup_status
+BLOCKED, SKIPPED, DOWNLOAD = ("block", "needs_level_2"), ("skip", "already_current"), ("download", "not_installed")
+UPDATED = SyncOutcome(success=True, execution_plan=_plan_with(DOWNLOAD))  # a run that installed something
 
 
 @pytest.fixture
@@ -243,7 +247,7 @@ def _sync_returns(monkeypatch, outcome):
 def test_a_finished_update_is_reported_under_a_dialog(app, monkeypatch):
     """The result used to be dropped: no toast, and the button kept advertising updates
     that were already in."""
-    finish = _sync_returns(monkeypatch, SyncOutcome(success=True))
+    finish = _sync_returns(monkeypatch, UPDATED)
 
     async def steps(pilot):
         # What the app loaded at launch; without it the big button starts disabled.
@@ -270,7 +274,7 @@ def test_a_finished_update_is_reported_under_a_dialog(app, monkeypatch):
 
 
 def test_a_finished_single_update_is_reported_under_a_dialog(app, monkeypatch):
-    finish = _sync_returns(monkeypatch, SyncOutcome(success=True))
+    finish = _sync_returns(monkeypatch, UPDATED)
 
     async def steps(pilot):
         box = app.query_one("#resource_id_input", Input)
@@ -360,7 +364,7 @@ def test_the_interface_takes_over_the_update_buttons(app):
 
 def test_patch_day_stops_the_button_but_not_the_palette(app, monkeypatch):
     """The button protects people who don't know better. The palette warns, as the CLI does."""
-    _sync_returns(monkeypatch, SyncOutcome(success=True)).set()
+    _sync_returns(monkeypatch, UPDATED).set()
 
     async def steps(pilot):
         app.mq_down = True
@@ -380,7 +384,7 @@ def test_patch_day_stops_the_button_but_not_the_palette(app, monkeypatch):
 ])
 def test_the_offer_holds_the_update_until_its_answered(app, monkeypatch, prompt, button, answer):
     """Switching clients mid-prompt would start the wrong client's MacroQuest."""
-    _sync_returns(monkeypatch, SyncOutcome(success=True)).set()
+    _sync_returns(monkeypatch, UPDATED).set()
     pending = post_update.PendingOffer(post_update.Decision.COLD_START, set(), "D:/MQ")
 
     async def prepare(outcome):
@@ -459,6 +463,200 @@ def test_no_toast_names_a_worker(app, monkeypatch):
         await _until(pilot, lambda: app.mq_down is False)
         assert len(app.toasts) == 3  # one per client
         assert not [toast for toast in app.toasts if "worker" in toast.lower()]
+
+    _drive(app, steps)
+
+
+# --- level 1 ------------------------------------------------------------------
+
+UI_PAGE = "https://www.redguides.com/community/resources/categories/user-interfaces.29/"
+
+
+def _maps_on():
+    specials = config.settings.from_env("EMU").SPECIAL_RESOURCES
+    return [name for name, resource_id in config.MAPS_MAP.items() if specials[resource_id].get("opt_in")]
+
+
+def _startup_finds(monkeypatch, *, level_2, gate=None):
+    """Run the real startup check, as an account of this level with one download waiting
+    per map pack that's on. Returns the checks made. With a gate, each check waits for it."""
+    checks = []
+
+    async def name():
+        return "Bob"
+
+    async def prepare(db_path, headers):
+        checks.append(db_path)
+        if gate:
+            await gate.wait()
+        return SimpleNamespace(
+            sync_info=SimpleNamespace(is_level_2=level_2),
+            execution_plan=_plan_with(*(DOWNLOAD for _ in _maps_on())),
+        )
+
+    monkeypatch.setattr(tui.Redfetch, "load_startup_status", REAL_STARTUP_STATUS)
+    monkeypatch.setattr(tui.auth, "get_username", name)
+    monkeypatch.setattr(tui.sync, "prepare_sync", prepare)
+    return checks
+
+
+async def _maps_offer(app, pilot):
+    await _until(pilot, lambda: isinstance(app.screen, tui_modals.MapsScreen))
+    await pilot.pause()  # laid out, so a click lands
+
+
+async def _no_dialog_after_startup(app, pilot):
+    await _until(pilot, lambda: app.username)
+    await pilot.pause()
+    assert not isinstance(app.screen, ModalScreen)
+
+
+def test_level_1_is_told_what_it_gets(app):
+    """The Account tab said "some resources won't be downloaded" without naming the one
+    that matters."""
+    async def steps(pilot):
+        app.is_level_2 = False
+        app.username = "Bob"
+        await pilot.pause()
+        fetch = str(app.query_one("#welcome_label", Label).render())
+        account = str(app.query_one("#account_label", Label).render())
+        assert fetch == "Hey Bob, you're level 1 😞"
+        assert account == "Hey Bob, you're level 1. Very Vanilla MQ needs level 2."
+
+    _drive(app, steps)
+
+
+def test_level_1_is_offered_maps(app, monkeypatch):
+    """Maps are something a level 1 member can install on day one, and they're off by
+    default. Picking some recounts, so the big button shows there's now something to fetch."""
+    checks = _startup_finds(monkeypatch, level_2=False)
+
+    async def steps(pilot):
+        await _maps_offer(app, pilot)
+        assert (len(checks), app.update_count) == (1, 0)
+        await pilot.click("#maps_all")
+        await _until(pilot, lambda: app.update_count == 2)
+        assert app.query_one("#eq_maps", Select).value == "all"  # the Settings tab follows
+        await pilot.pause()
+        assert not isinstance(app.screen, ModalScreen)  # the recount doesn't ask again
+
+    _drive(app, steps)
+
+
+def test_closing_the_maps_offer_is_a_no_thanks(app, monkeypatch):
+    """It's a one-time question, so Escape is an answer."""
+    checks = _startup_finds(monkeypatch, level_2=False)
+
+    async def steps(pilot):
+        await _maps_offer(app, pilot)
+        await pilot.press("escape")
+        await _until(pilot, lambda: not isinstance(app.screen, ModalScreen))
+        assert len(checks) == 1  # nothing changed, so nothing to recount
+
+        app.load_startup_status()  # as the next start would
+        await _until(pilot, lambda: len(checks) == 2)
+        await pilot.pause()
+        assert not isinstance(app.screen, ModalScreen)
+
+    _drive(app, steps)
+
+
+def test_level_2_isnt_offered_maps(app, monkeypatch):
+    _startup_finds(monkeypatch, level_2=True)
+
+    async def steps(pilot):
+        await _no_dialog_after_startup(app, pilot)
+
+    _drive(app, steps)
+
+
+def test_the_folder_question_comes_before_maps(app, monkeypatch, unsure_folders):
+    """A new level 1 member sees: folder, then maps, then an update that installs something.
+    The level arrives while the folder question is still up, and maps need a folder."""
+    _startup_finds(monkeypatch, level_2=False)
+
+    async def steps(pilot):
+        await _folder_list(app, pilot)
+        await _until(pilot, lambda: app.username)
+        await pilot.pause()
+        assert isinstance(app.screen, tui_modals.EQFolderScreen)
+        await pilot.press("enter")
+        await _maps_offer(app, pilot)
+        assert app.eq_path == unsure_folders[0]
+
+    _drive(app, steps)
+
+
+def test_the_maps_offer_waits_for_an_update(app, monkeypatch):
+    """The big button is the first thing on screen, and it works before the startup check
+    lands. A dialog over a running update would be answered too late for that update, so
+    the offer is made when the update is done. If it waited for the next start instead,
+    someone who always opens redfetch and presses Update would never be asked."""
+    finish = _sync_returns(monkeypatch, UPDATED)
+    gate = asyncio.Event()
+    _startup_finds(monkeypatch, level_2=False, gate=gate)
+
+    async def steps(pilot):
+        app.handle_update_watched()
+        gate.set()
+        await _no_dialog_after_startup(app, pilot)
+        finish.set()
+        await _maps_offer(app, pilot)
+
+    _drive(app, steps)
+
+
+def test_the_maps_offer_fits_a_small_window(app):
+    """Each button keeps its three rows, with the link to the UI page below them."""
+    async def steps(pilot):
+        app.push_screen(tui_modals.MapsScreen())
+        await pilot.pause()
+        dialog = app.screen.query_one("#dialog")
+        link = app.screen.query_one(Link)
+        assert link.url == UI_PAGE
+        assert [button.region.height for button in app.screen.query(Button)] == [3, 3, 3, 3]
+        assert link.region.height == 1 and dialog.region.contains_region(link.region)
+        assert app.screen.region.contains_region(dialog.region)
+
+    _drive(app, steps, size=(62, 24))
+
+
+def test_reaching_level_2_recounts_the_updates(app, monkeypatch):
+    """What Ding just unlocked wasn't on the big button until the next start."""
+    async def level_2(headers):
+        return SimpleNamespace(is_level_2=True)
+
+    counted_as = []
+    monkeypatch.setattr(tui.api, "get_sync_info", level_2)
+    monkeypatch.setattr(tui.Redfetch, "load_startup_status", lambda self: counted_as.append(self.is_level_2))
+
+    async def steps(pilot):
+        app.username = "Bob"
+        app.query_one("#btn_ding", Button).press()
+        await _until(pilot, lambda: len(counted_as) == 2)
+        assert counted_as == [None, True]
+
+    _drive(app, steps)
+
+
+@pytest.mark.parametrize("decisions, line", [
+    ((BLOCKED,), tui.sync.NOTHING_TO_UPDATE),
+    ((BLOCKED, SKIPPED), "Watched resources are up to date."),
+])
+def test_startup_says_when_nothing_is_installed(decisions, line):
+    """Someone with no maps and nothing watched was told their watched resources are up to
+    date. A skip means something of theirs is installed, so that line still fits."""
+    assert tui._startup_update_summary(_plan_with(*decisions)) == (0, line)
+
+
+def test_an_update_of_nothing_says_what_to_do(app, monkeypatch):
+    outcome = SyncOutcome(success=True, execution_plan=_plan_with(BLOCKED))
+    _sync_returns(monkeypatch, outcome).set()
+
+    async def steps(pilot):
+        app.handle_update_watched()
+        await _until(pilot, lambda: not app.is_updating)
+        assert tui.sync.NOTHING_TO_UPDATE in app.toasts
 
     _drive(app, steps)
 
@@ -817,7 +1015,8 @@ def test_the_header_names_the_client_and_server(app):
 @pytest.mark.parametrize("size", [(80, 24), (80, 50)], ids=["short", "tall"])
 def test_the_update_count_fits_a_narrow_window(app, size):
     """At 80 columns "(3)" used to be cut off, and the Server dropdown must stay on screen.
-    A tall window's button is bigger."""
+    A tall window's button is bigger. The level 1 greeting is longer than the column, and
+    was cut off too."""
     async def steps(pilot):
         app.username = "A_Really_Quite_Long_Username"
         app.is_level_2 = False
@@ -829,6 +1028,8 @@ def test_the_update_count_fits_a_narrow_window(app, size):
             assert button.content_size.width >= button.render().cell_length + 2  # and its line-pad
             assert button.region.right <= button.parent.region.right
             assert app.query_one("#server_select_fetch").region.right <= grid.region.right
+        greeting = app.query_one("#welcome_label")
+        assert greeting.parent.region.contains_region(greeting.region)  # wrapped, not cut off
 
     _drive(app, steps, size=size)
 
@@ -969,6 +1170,10 @@ def test_each_dialog_button_gives_its_answer(app):
         (tui_modals.SourceTypeScreen, "#source_cancel", None),
         (tui_modals.UninstallScreen, "#yes_uninstall", True),
         (tui_modals.UninstallScreen, "#no_uninstall", False),
+        (tui_modals.MapsScreen, "#maps_brewall", "brewall"),
+        (tui_modals.MapsScreen, "#maps_good", "good"),
+        (tui_modals.MapsScreen, "#maps_all", "all"),
+        (tui_modals.MapsScreen, "#maps_none", None),
         (lambda: tui_servers.RenameServerScreen("takp"), "#rename_cancel", None),
         (tui_servers.AddServerScreen, "#add_cancel", None),
         (_delete_dialog, "#delete_confirm", True),

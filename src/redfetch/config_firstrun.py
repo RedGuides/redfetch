@@ -353,7 +353,7 @@ def _greet_wizards() -> None:
         raise SystemExit(1)
 
 
-def pick_folder(question: str, options: list[str], none_label: str) -> int | None:
+def pick_option(question: str, options: list[str], none_label: str) -> int | None:
     """Ask with a numbered list; None when the user picks none_label, the last one."""
     console.print(f"\n{question}")
     for number, option in enumerate((*options, none_label), start=1):
@@ -411,7 +411,7 @@ def _ask_eq_folders(tables: dict, unsettled: dict[str, list[detecteq.Candidate]]
             for candidate in candidates:
                 unknown.setdefault(candidate, []).append(env)
             continue
-        choice = pick_folder(f"[yellow]Which is your {ENVS[env]} EverQuest folder?[/yellow]",
+        choice = pick_option(f"[yellow]Which is your {ENVS[env]} EverQuest folder?[/yellow]",
                              [describe_folder(candidate) for candidate in candidates], "Skip")
         if choice is None:
             decline(env, candidates)
@@ -423,7 +423,7 @@ def _ask_eq_folders(tables: dict, unsettled: dict[str, list[detecteq.Candidate]]
         envs = [env for env in envs if env not in answered]
         if not envs:
             continue
-        choice = pick_folder(
+        choice = pick_option(
             "[yellow]Which client is this folder for?[/yellow]\n"
             f"[cyan]{escape(describe_folder(candidate))}[/cyan]",
             [ENVS[env] for env in envs], "Skip",

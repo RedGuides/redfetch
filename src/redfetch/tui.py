@@ -41,7 +41,9 @@ from redfetch.sync_types import ExecutionPlan, SyncEvent, SyncOutcome
 from redfetch.runtime_errors import display_fatal_error
 from redfetch.tui_account import AccountTab
 from redfetch.tui_fetch import FetchTab
-from redfetch.tui_modals import EQFolderScreen, FolderPicker, UninstallScreen, _TuiPostUpdate
+from redfetch.tui_modals import (
+    EQFolderScreen, FolderPicker, MapsScreen, UninstallScreen, _TuiPostUpdate,
+)
 from redfetch.tui_servers import BUSY_MESSAGE, ProvisionProgress, ServersTab
 from redfetch.tui_settings import SettingsTab, get_staff_pick_ids_for_env
 from redfetch.tui_shortcuts import ShortcutsTab
@@ -56,7 +58,8 @@ def _startup_update_summary(execution_plan: ExecutionPlan) -> tuple[int, str]:
     """Badge count and startup line, counting every download so both match what Update fetches."""
     count = execution_plan.action_counts().get("download", 0)
     if not count:
-        return 0, "Watched resources are up to date."
+        nothing = execution_plan.nothing_installed()
+        return 0, sync.NOTHING_TO_UPDATE if nothing else "Watched resources are up to date."
     # "download" on a first run (nothing held yet); "update" once anything already installed is outdated
     verb = "update" if any(
         action.action == "download" and action.reason == "outdated"
@@ -359,6 +362,7 @@ class Redfetch(App):
                             severity="warning",
                         )
                     self._notify_next_sync()
+                    self._offer_maps()
                 except ValidationError as e:
                     self.notify(f"Invalid EverQuest Path: {e}", severity="error", markup=False)
             else:
@@ -413,6 +417,19 @@ class Redfetch(App):
             detecteq.decline(env, candidates)
         elif answer:
             self.handle_input_update("eq_path_input", answer)
+
+    def _offer_maps(self) -> None:
+        """Offer maps to a level 1 member, once per client."""
+        if self.is_level_2 is not False or self.is_updating or not utils.maps_offer_wanted():
+            return
+        self.push_screen(MapsScreen(), self._maps_offer_answered)
+
+    def _maps_offer_answered(self, choice: str | None) -> None:
+        utils.dismiss_maps_offer()
+        if choice:
+            self.update_eq_maps_settings(choice)
+            self.load_env_state()  # the Settings tab follows
+            self.load_startup_status()  # and the big button counts them
 
     @work(exclusive=True, group="detect_eq_group")
     async def action_detect_eq_folder(self) -> None:
@@ -538,16 +555,13 @@ class Redfetch(App):
     #
 
     def update_eq_maps_settings(self, selected_value) -> None:
-        brewall_opt_in = selected_value in ("brewall", "all")
-        good_opt_in = selected_value in ("good", "all")
+        utils.set_eq_maps(selected_value)
 
-        config.update_setting(['SPECIAL_RESOURCES', config.MAPS_MAP["brewall"], 'opt_in'], brewall_opt_in, env=self.current_env)
-        config.update_setting(['SPECIAL_RESOURCES', config.MAPS_MAP["good"], 'opt_in'], good_opt_in, env=self.current_env)
-
-        if selected_value == Select.NULL:
-            self.notify("EQ Maps settings cleared")
+        labels = {value: label for label, value in config.MAPS_CHOICES}
+        if selected_value in labels:
+            self.notify(f"Maps: {labels[selected_value]}")
         else:
-            self.notify(f"EQ Maps settings updated: Brewall's Maps: {brewall_opt_in}, Good's Maps: {good_opt_in}")
+            self.notify("EQ Maps settings cleared")
 
     def get_current_eq_maps_value(self) -> str:
         if not self.eq_path:
@@ -900,6 +914,8 @@ class Redfetch(App):
             self.progress_visible = False
             self._offer_active = False
             self.is_updating = False
+        if outcome:
+            self._offer_maps()
 
     def cancel_update(self) -> None:
         if self.workers.cancel_group(self, "update_group"):
@@ -948,7 +964,8 @@ class Redfetch(App):
     def _report_outcome(self, outcome: SyncOutcome) -> str | None:
         """Toast how an update went, and return the variant for its button."""
         if outcome:
-            self.notify("All resources updated successfully.")
+            nothing = outcome.execution_plan.nothing_installed()
+            self.notify(sync.NOTHING_TO_UPDATE if nothing else "All resources updated successfully.")
             return "success"
         if outcome.status == "busy":
             self.notify("Another update is already in progress; try again shortly.", severity="warning")
@@ -1050,7 +1067,7 @@ class Redfetch(App):
 
     @work
     async def load_startup_status(self):
-        """Set the account level, the update badge, and print an update summary at startup."""
+        """Set the account level and the update badge, print an update summary, then offer maps."""
         try:
             username = await auth.get_username()
         except RuntimeError:
@@ -1081,6 +1098,7 @@ class Redfetch(App):
 
         self.update_count, summary = _startup_update_summary(prepared.execution_plan)
         print(summary)
+        self._offer_maps()
 
     def action_ding_check(self) -> None:
         """Check if user has upgraded to level 2 and update UI accordingly."""
@@ -1115,6 +1133,7 @@ class Redfetch(App):
             # User is now level 2! AccountTab + FetchTab react to this.
             self.is_level_2 = True
             self.notify("🎉 DING! Welcome to level 2!", severity="information")
+            self.load_startup_status()  # the big button counts what just unlocked
         else:
             # Still level 1, send them to the signup page
             self.notify("You're still level 1. Opening upgrade page...", severity="warning")

@@ -8,6 +8,7 @@ from rich.text import Text
 
 from redfetch import config
 from redfetch import detecteq
+from redfetch.sync_types import ExecutionPlan, PlannedAction
 
 
 def flat_output(result):
@@ -145,3 +146,15 @@ def _install_macroquest(tmp_path, env="LIVE"):
     folder.mkdir(parents=True)
     (folder / "MacroQuest.exe").write_bytes(b"MZ")
     return folder
+
+
+def _plan_with(*decisions):
+    """A plan with one root resource per (action, reason) given."""
+    actions = [
+        PlannedAction(
+            target_key=f"/{number}/", resource_id=str(number), root_resource_id=str(number),
+            target_kind="root", action=action, reason=reason,
+        )
+        for number, (action, reason) in enumerate(decisions, start=1)
+    ]
+    return ExecutionPlan(actions={action.target_key: action for action in actions})

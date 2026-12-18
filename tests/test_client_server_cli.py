@@ -1,12 +1,13 @@
 """Tests for switching client environments and emu servers."""
+import asyncio
 from types import SimpleNamespace
 
 import pytest
 import typer
 from typer.testing import CliRunner
-from conftest import TEST_HOST, _client_folder, _install_settings, flat_output
+from conftest import TEST_HOST, _client_folder, _eq_folder, _install_settings, flat_output
 
-from redfetch import config, detecteq, main, servers
+from redfetch import config, detecteq, main, servers, utils
 from redfetch.main import Env
 
 runner = CliRunner()
@@ -296,6 +297,97 @@ def test_update_doesnt_ask_without_a_person(unsure_folder, monkeypatch):
     monkeypatch.setattr(main.sys, "stdin", SimpleNamespace(isatty=lambda: False))
     monkeypatch.setattr(main.Prompt, "ask", lambda *a, **k: pytest.fail("asked"))
     main._ask_eq_folder()
+
+
+# `redfetch update` offering maps to level 1
+
+@pytest.fixture
+def level_checks(tmp_path, monkeypatch):
+    """A level 1 member on Live at a real terminal, with an EverQuest folder and no maps.
+    Returns the account lookups made."""
+    _install_settings(tmp_path, monkeypatch, f"[LIVE]\nEQPATH = '{_eq_folder(tmp_path)}'\n", env="LIVE")
+    monkeypatch.setattr(main.sys, "stdin", SimpleNamespace(isatty=lambda: True))
+    checks = []
+
+    async def level_1(headers):
+        checks.append(headers)
+        return SimpleNamespace(is_level_2=False)
+
+    monkeypatch.setattr(main.api, "get_sync_info", level_1)
+    return checks
+
+
+def _live_maps():
+    specials = config.settings.from_env("LIVE").SPECIAL_RESOURCES
+    return {name for name, resource_id in config.MAPS_MAP.items() if specials[resource_id].get("opt_in")}
+
+
+@pytest.mark.parametrize("answer, maps", [
+    ("1", {"brewall"}), ("2", {"good"}), ("3", {"brewall", "good"}), ("4", set()),
+])
+def test_update_offers_level_1_maps_once(level_checks, monkeypatch, capsys, answer, maps):
+    monkeypatch.setattr(main.Prompt, "ask", lambda *a, **k: answer)
+    asyncio.run(main._offer_maps({}))
+    assert _live_maps() == maps
+    assert f"Watch a UI and it installs too: {utils.UI_CATEGORY_URL}" in capsys.readouterr().out.replace("\n", "")
+
+    # The account is only looked up while there's still a question to ask.
+    monkeypatch.setattr(main.Prompt, "ask", lambda *a, **k: pytest.fail("asked again"))
+    asyncio.run(main._offer_maps({}))
+    assert len(level_checks) == 1
+
+
+def test_ctrl_c_at_the_maps_offer_isnt_an_answer(level_checks, monkeypatch):
+    """As with the folder question. A real Ctrl+C here also stops the update, since the
+    prompt runs inside the event loop, so nobody has said no to maps. The same goes for a
+    script whose input is NUL: on Windows that passes for a terminal, then can't be read."""
+    def interrupted(*args, **kwargs):
+        raise KeyboardInterrupt
+    monkeypatch.setattr(main.Prompt, "ask", interrupted)
+    asyncio.run(main._offer_maps({}))
+    assert utils.maps_offer_wanted()
+
+
+def test_level_2_isnt_offered_maps(level_checks, monkeypatch):
+    async def level_2(headers):
+        return SimpleNamespace(is_level_2=True)
+    monkeypatch.setattr(main.api, "get_sync_info", level_2)
+    monkeypatch.setattr(main.Prompt, "ask", lambda *a, **k: pytest.fail("asked"))
+    asyncio.run(main._offer_maps({}))
+    assert utils.maps_offer_wanted()  # still unasked, should they lapse
+
+
+@pytest.mark.parametrize("why_not", ["nobody there", "folder gone", "maps on"])
+def test_maps_arent_offered_when_they_dont_fit(level_checks, monkeypatch, tmp_path, why_not):
+    if why_not == "nobody there":
+        monkeypatch.setattr(main.sys, "stdin", SimpleNamespace(isatty=lambda: False))
+    elif why_not == "folder gone":  # still saved, as when its drive is unplugged
+        config.update_setting(["EQPATH"], str(tmp_path / "unplugged"), env="LIVE")
+    else:
+        config.update_setting(["SPECIAL_RESOURCES", config.MAPS_MAP["brewall"], "opt_in"], True, env="LIVE")
+    monkeypatch.setattr(main.Prompt, "ask", lambda *a, **k: pytest.fail("asked"))
+    asyncio.run(main._offer_maps({}))
+    assert level_checks == []
+
+
+def test_update_offers_maps_first_and_drops_the_level_warning(level_checks, monkeypatch, capsys):
+    """The warning said "some resources will not be downloadable" on every run. The plan
+    summary's one line now says how many, and why."""
+    order = []
+
+    async def headers():
+        return {}
+
+    async def update(db_path, headers):
+        order.append("update")
+
+    monkeypatch.setattr(main, "sweep_stale_update_debris", lambda: None)
+    monkeypatch.setattr(main.auth, "get_api_headers", headers)
+    monkeypatch.setattr(main, "handle_download_watched_async", update)
+    monkeypatch.setattr(main.Prompt, "ask", lambda *a, **k: order.append("maps") or "4")
+    asyncio.run(main.update_command_async(db_name="db", db_path="path", force=False))
+    assert order == ["maps", "update"]
+    assert "level 2" not in capsys.readouterr().out
 
 
 def test_blank_folder_at_prompt_rejected(cli_env, monkeypatch):

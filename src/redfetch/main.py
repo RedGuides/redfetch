@@ -210,7 +210,7 @@ async def handle_download_watched_async(db_path: str, headers: dict) -> bool:
 
 def _ask_eq_folder() -> None:
     """Ask once about EverQuest folders that startup found but wasn't sure of."""
-    from redfetch.config_firstrun import describe_folder, pick_folder
+    from redfetch.config_firstrun import describe_folder, pick_option
 
     if not sys.stdin.isatty():
         return
@@ -219,7 +219,7 @@ def _ask_eq_folder() -> None:
     if not candidates:
         return
     try:
-        choice = pick_folder(
+        choice = pick_option(
             f"[yellow]Is one of these your {config.ENVS[env]} EverQuest folder?[/yellow]",
             [describe_folder(candidate) for candidate in candidates], "None of these",
         )
@@ -231,13 +231,29 @@ def _ask_eq_folder() -> None:
         config.update_setting(["EQPATH"], candidates[choice].path, env=env)
 
 
+async def _offer_maps(headers: dict) -> None:
+    """Offer maps to a level 1 member, once per client."""
+    from redfetch.config_firstrun import pick_option
+
+    if not sys.stdin.isatty() or not utils.maps_offer_wanted():
+        return
+    if (await api.get_sync_info(headers)).is_level_2:
+        return
+    labels, values = zip(*config.MAPS_CHOICES)
+    try:
+        choice = pick_option("[yellow]Add maps to your EverQuest folder?[/yellow]", list(labels), "No thanks")
+    except (KeyboardInterrupt, EOFError):
+        return  # not an answer, so it's asked again next time
+    utils.dismiss_maps_offer()
+    if choice is not None:
+        utils.set_eq_maps(values[choice])
+    console.print(f"Watch a UI and it installs too: {utils.UI_CATEGORY_URL}")
+
+
 async def update_command_async(db_name: str, db_path: str, force: bool) -> None:
     await asyncio.to_thread(sweep_stale_update_debris)
     headers = await auth.get_api_headers()
-    if not (await api.get_sync_info(headers)).is_level_2:
-        console.print(
-            "[bold yellow]Warning:[/bold yellow] You're not level 2 on RedGuides, so some resources will not be downloadable."
-        )
+    await _offer_maps(headers)
     if force:
         with store.get_db_connection(db_name) as conn:
             cursor = conn.cursor()
@@ -866,9 +882,9 @@ def _sigint_cancellation(too_late: threading.Event):
             raise KeyboardInterrupt
         stop.set()
         if too_late.is_set():
-            console.print("[yellow]Too late to cancel — finishing setup.[/yellow]")
+            console.print("[yellow]Too late to cancel, finishing setup.[/yellow]")
         else:
-            console.print("[yellow]Cancelling…[/yellow]")
+            console.print("[yellow]Cancelling![/yellow]")
 
     # Ctrl+C has to reach the copy loop, cancelling the await isn't enough
     signal.signal(signal.SIGINT, on_interrupt)

@@ -99,6 +99,12 @@ Screen.-tall {
     max-width: 40;
 }
 
+/* A long greeting wraps instead of widening the column */
+#welcome_label {
+    max-width: 100%;
+    text-align: center;
+}
+
 #client_select, #server_select, #client_select_fetch, #server_select_fetch {
     width: 25;
     min-width: 15;
@@ -453,11 +459,11 @@ DialogScreen {
 
 /* modalscreen popups */
 
-RunVVMQScreen Button, SourceTypeScreen Button, UninstallScreen Button {
+RunVVMQScreen Button, MapsScreen Button, SourceTypeScreen Button, UninstallScreen Button {
     width: 100%;
 }
 
-CloseEQScreen Center, SourceTypeScreen Center {
+CloseEQScreen Center, MapsScreen Center, SourceTypeScreen Center {
     column-span: 2;
     width: 1fr;
 }
@@ -482,6 +488,12 @@ CloseEQScreen Center, SourceTypeScreen Center {
 
 #dialog.two_row {
     height: 9;
+}
+
+/* Two rows of buttons, then a link */
+#dialog.maps {
+    height: 14;
+    grid-rows: 1fr 3 3 1;
 }
 
 #nomq:hover, #no_uninstall:hover {

@@ -67,7 +67,7 @@ PLAN_REASON_META: dict[PlanReason, ReasonInfo] = {
     "fetch_error":             ReasonInfo("Failed to retrieve this resource from the server."),
     "unknown_category":        ReasonInfo("This resource's category is not mapped to an install location, but you can specify one manually in settings.local.toml"),
     "no_eq_folder":            ReasonInfo("Set your EverQuest folder to install UIs.", quiet=True, summary_label="UIs waiting on an EverQuest folder"),
-    "no_macroquest":           ReasonInfo("This goes in your MacroQuest folder, but MacroQuest isn't installed there.", quiet=True, summary_label="Skipped until MacroQuest is installed"),
+    "no_macroquest":           ReasonInfo("This goes in your MacroQuest folder, but MacroQuest isn't installed there.", quiet=True, summary_label="Skipped until MacroQuest.exe is in your MQ folder"),
     "parent_blocked":          ReasonInfo("Skipped because its parent resource is blocked.", quiet=True),
     "parent_failed":           ReasonInfo("Skipped because its parent resource failed to download."),
     "dependency_cycle":        ReasonInfo("Skipped due to a circular dependency."),
@@ -325,6 +325,11 @@ class ExecutionPlan(SyncModel):
     def action_counts(self) -> Counter[str]:
         # absent kinds read as 0 via Counter
         return Counter(action.action for action in self.actions.values())
+
+    def nothing_installed(self) -> bool:
+        """True when nothing is installed and nothing will be."""
+        counts = self.action_counts()
+        return not (counts["download"] or counts["skip"])
 
 
 class ExecutionResultItem(SyncModel):

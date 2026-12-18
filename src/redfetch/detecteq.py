@@ -135,7 +135,7 @@ def other_client(folder: str, env: str) -> str | None:
 #
 
 def read_autologin_eq_path(mq_config_dir: str | None, server_type: str) -> str | None:
-    """from autologin's login.db."""
+    """The EverQuest folder AutoLogin has for a client, from its login.db."""
     if not mq_config_dir:
         return None
     db_path = os.path.join(mq_config_dir, "login.db")
@@ -281,7 +281,7 @@ def _last_played(candidates: list[Candidate]) -> list[Candidate]:
 
 def find_candidates(env: str, mq_folder: str | None, taken: Iterable[str] = (),
                     declined: Iterable[str] = ()) -> list[Candidate]:
-    """Sure matches from the best source that has any (more than one is a tie), else the unsure ones."""
+    """The last-played sure match from the first source that has one, else every unsure folder."""
     seen = {Path(folder).resolve() for folder in declined}
     unsure = []
     for source, folders in _sources(env, mq_folder):
@@ -294,7 +294,7 @@ def find_candidates(env: str, mq_folder: str | None, taken: Iterable[str] = (),
 
 
 def find_all(env: str, mq_folder: str | None, taken: Iterable[str], current: str) -> list[Candidate]:
-    """What every source has besides the current folder, a running EverQuest first."""
+    """Every folder found except the current one, a running EverQuest first."""
     seen = {Path(current).resolve()} if current else set()
     found = _screened(env, RUNNING, _running_folders(), taken, seen)
     for source, folders in _sources(env, mq_folder):
@@ -325,7 +325,7 @@ def _taken_folders(env: str, tables: Mapping[str, Mapping]) -> list[str]:
 
 
 def search_for(env: str, tables: Mapping[str, Mapping], mq_folder: str | None) -> list[Candidate]:
-    """find_candidates for a client without a folder, given every client's settings; else []."""
+    """Folders to offer a client that has no EverQuest folder; [] when it has one or a server is active."""
     table = tables[env]
     if is_valid_eq_dir(table.get("EQPATH")):
         return []
@@ -341,12 +341,12 @@ def _loaded_tables() -> dict[str, Mapping]:
 
 
 def search(env: str) -> list[Candidate]:
-    """search_for, on the loaded settings."""
+    """Folders to offer a client that has no EverQuest folder, going by the loaded settings."""
     return search_for(env, _loaded_tables(), utils.get_vvmq_path(env))
 
 
 def detect(env: str) -> list[Candidate]:
-    """find_all, on the loaded settings: every folder that could replace the one in use."""
+    """Every folder that could replace the one in use, going by the loaded settings."""
     tables = _loaded_tables()
     return find_all(
         env, utils.get_vvmq_path(env), _taken_folders(env, tables), tables[env].get("EQPATH") or ""

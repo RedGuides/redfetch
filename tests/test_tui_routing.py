@@ -880,6 +880,7 @@ def _folder_input_app(monkeypatch, updates, notices):
         current_env="EMU", eq_path="",
         notify=lambda msg, **kw: notices.append(str(msg)),
         _notify_next_sync=lambda: None,
+        _offer_maps=lambda: None,
     )
 
 

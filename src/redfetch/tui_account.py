@@ -71,7 +71,7 @@ class AccountTab(ScrollableContainer):
         if app.is_level_2 is True:
             text = "[italic][bold]$name, thank you for being level 2[/bold][/italic] 💛"
         elif app.is_level_2 is False:
-            text = "Hey $name, you're level 1 😞 some resources won't be downloaded."
+            text = "Hey $name, you're level 1. Very Vanilla MQ needs level 2."
         else:
             text = "Hey $name, we couldn't verify your account level."
         self.query_one("#account_label", Label).update(Content.from_markup(text, name=app.username))

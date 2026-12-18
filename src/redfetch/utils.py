@@ -121,6 +121,30 @@ def get_eq_maps_status() -> str | None:
         return None
 
 
+def set_eq_maps(choice: str | None) -> None:
+    """Turn the map packs on or off."""
+    for name, resource_id in config.MAPS_MAP.items():
+        config.update_setting(["SPECIAL_RESOURCES", resource_id, "opt_in"], choice in (name, "all"))
+
+
+UI_CATEGORY_URL = "https://www.redguides.com/community/resources/categories/user-interfaces.29/"
+
+
+def maps_offer_wanted() -> bool:
+    """True while maps could go somewhere."""
+    settings = config.active_settings()
+    return (
+        validate_file_in_path(settings.get("EQPATH"), "eqgame.exe")
+        and not get_eq_maps_status()
+        and not settings.get("MAPS_OFFERED")
+    )
+
+
+def dismiss_maps_offer() -> None:
+    """Never offer maps for this client again."""
+    config.update_setting(["MAPS_OFFERED"], True)
+
+
 def parse_resource_id(input_string: str) -> str:
     # Check if it's already a number
     if input_string.isdigit():
