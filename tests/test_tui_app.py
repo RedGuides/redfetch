@@ -58,6 +58,7 @@ def app(tmp_path, monkeypatch):
     )
     monkeypatch.setattr(config, "write_env_to_file", lambda env: None)
     monkeypatch.setattr(tui.utils, "dx9_notice_wanted", lambda: False)
+    monkeypatch.setattr(tui.utils, "in_old_console", lambda: False)
     monkeypatch.setattr(tui.Redfetch, "load_startup_status", lambda self: None)
     monkeypatch.setattr(tui.store, "initialize_db", lambda db_name: None)
 
@@ -1101,6 +1102,61 @@ def test_moving_through_the_server_list_only_updates_the_row_buttons(app, monkey
     _drive(app, steps)
 
 
+# --- the old console ----------------------------------------------------------
+
+LOOKS_BETTER = "redfetch looks better in Windows Terminal"
+GUIDE = "https://www.redguides.com/community/threads/redfetch.92998/post-634938"
+
+
+@pytest.fixture
+def old_console(monkeypatch):
+    """The downloaded redfetch.exe in the old console: the band shows there, and only there."""
+    monkeypatch.setattr(tui.utils, "in_old_console", lambda: True)
+    monkeypatch.setattr(config, "own_pyapp_exe", lambda: r"C:\Apps\redfetch.exe")
+
+
+@pytest.mark.parametrize("size, rows", [((120, 30), 1), ((64, 18), 2), ((40, 10), 3)])
+def test_the_old_console_gets_a_band_above_the_footer(app, old_console, size, rows):
+    """A sentence, a link to the RedGuides post on getting Windows Terminal and making it the
+    default, and Dismiss at the right end. They share a row from 108 wide; under that the
+    sentence has its own, and two of them at 40.
+
+    It was a question at first. A double-click on its answer went on to answer the maps
+    offer that took its place, and maps are only offered once. A band can't be in the way
+    of anything, and under the tabs it leaves the launch focus where it was.
+
+    redfetch also reopened itself in Windows Terminal for a while, when it found one
+    installed. The owner preferred not to change anyone's terminal, so the post covers
+    both steps whether it's installed or not."""
+    async def steps(pilot):
+        notice, footer = app.query_one("#terminal_notice"), app.query_one(Footer)
+        sentence = notice.query_one(Label)
+        link, dismiss = notice.query_one(Link), notice.query_one("#terminal_dismiss", Button)
+        assert (notice.region.height, notice.region.bottom) == (rows, footer.region.y)
+        assert str(sentence.render()) == LOOKS_BETTER
+        assert sentence.region.width * sentence.region.height >= cell_len(LOOKS_BETTER)  # not cut off
+        assert (link.text, link.url) == ("Show me how", GUIDE)
+        assert link.region.y == dismiss.region.y == notice.region.bottom - 1
+        assert sentence.region.right <= link.region.x or sentence.region.bottom <= link.region.y
+        assert link.region.right < dismiss.region.x
+        assert dismiss.region.right == app.query_one(TabbedContent).content_region.right
+        assert isinstance(app.focused, Tabs)
+
+    _drive(app, steps, size=size)
+
+
+def test_dismissing_the_band_is_for_good(app, old_console):
+    async def steps(pilot):
+        notice, tabs = app.query_one("#terminal_notice"), app.query_one(TabbedContent)
+        room = tabs.region.height
+        notice.query_one("#terminal_dismiss", Button).press()
+        await _until(pilot, lambda: not notice.region)
+        assert tabs.region.height == room + 1  # the tabs have the row back
+        assert not tui.utils.terminal_offer_wanted()  # what the next start asks
+
+    _drive(app, steps)
+
+
 # --- looks --------------------------------------------------------------------
 
 
@@ -1310,26 +1366,113 @@ def test_the_longest_list_fits_the_smallest_window_that_shows_it(app, size):
     _drive(app, steps, size=size)
 
 
-def test_resizing_moves_things_without_rebuilding_them(app):
+def test_resizing_moves_things_without_rebuilding_them(app, monkeypatch):
     """Crossing a size hides and shows what's already there, so what was typed and an update
-    under way survive it. Whoever was on the Shortcuts tab is taken to them on Fetch."""
+    under way survive it. Whoever was on the Shortcuts tab is taken to them on Fetch.
+
+    The update is a real one, held part way while the window goes through each of the five
+    sizes it was drawn at. At every one the card, the button's fill, the list, both logs and
+    the lock on Settings tell the same story, and what the sync reports in the smallest window
+    is there in the next. Then it finishes as it would have."""
+    hold = asyncio.Event()
+
+    async def run(self, resource_ids=None):
+        for event in (("total", 3, None), ("start", "1", NAMES[0]), ("done", "1", "downloaded"),
+                      ("start", "2", NAMES[1])):
+            self._show_sync_progress(event)
+        print("needle")
+        await hold.wait()
+        return UPDATED
+
+    monkeypatch.setattr(tui.Redfetch, "run_synchronization", run)
+
+    def filled(button):
+        """How many cells the fill has reached, which is the same on each of the button's rows."""
+        reached = set()
+        for y in range(button.size.height):
+            row = _cells(button.render_line(y))
+            reached.add(sum(style.bgcolor != row[-1][1].bgcolor for _, style in row))
+        assert len(reached) == 1, reached
+        return reached.pop()
+
     async def steps(pilot):
         tabs = app.query_one(TabbedContent)
         box, button = app.query_one("#resource_id_input", Input), app.query_one("#update_watched")
+        logs = list(app.query(tui.PrintCapturingLog))
+        app.changes = _waiting()
+        app.update_count = 3
         tabs.active = "shortcuts"
         box.value = "123"
-        app.is_updating = True
-        app._show_sync_progress(("total", 3, None))
-        for width, height, layout in (
-                (120, 30, "columns"), (64, 18, "card"), (64, 40, "stack"), (160, 45, "full")):
+        app.handle_update_watched()
+        await _until(pilot, lambda: app.progress_visible)
+
+        async def resize(width, height, layout, done, under_way, statuses):
             await pilot.resize_terminal(width, height)
-            await _until(pilot, lambda: app.fetch_layout == layout)
+            await _until(pilot, lambda: app.size == (width, height) and app.fetch_layout == layout)
             await pilot.pause()
             assert tabs.active == "fetch"
             assert ("Shortcuts" in _tabs(app)) is (layout == "card")
             assert app.query_one("#resource_id_input") is box and box.value == "123"
             assert app.query_one("#update_watched") is button
-            assert _card(app)[0] == "Updating 1 of 3"
+
+            assert any(worker.group == "update_group" and worker.is_running for worker in app.workers)
+            assert _card(app) == (
+                f"Updating {done + 1} of 3", under_way, f"{100 * done // 3}%", "Stop 🛑")
+            assert button.size.height == (3 if height == 10 else 5)
+            assert filled(button) == round(button.size.width * done / 3)
+            assert _listed(app) == ["UPDATING", *(
+                f"{name}: {status}" for name, status in zip(NAMES, statuses))]
+            assert bool(app.query_one("#fetch_changes").region) is (layout != "card")
+            assert all("needle" in log.lines for log in logs)
+            assert bool(app.query_one("#log_band").region) is (layout == "full")
+            assert app.query_one("#settings_locked").display
+            assert _text(app, "#settings_locked") == "Locked while an update runs."
+
+        second = (1, NAMES[1], ("done", "downloading", "waiting"))
+        await resize(120, 30, "columns", *second)
+        await resize(40, 10, "card", *second)
+        for event in (("done", "2", "downloaded"), ("start", "3", NAMES[2])):
+            app._show_sync_progress(event)
+        third = (2, NAMES[2], ("done", "done", "downloading"))
+        await resize(64, 40, "stack", *third)
+        await resize(160, 45, "full", *third)
+        await resize(64, 18, "card", *third)
+
+        hold.set()
+        await _until(pilot, lambda: not app.is_updating)
+        await pilot.pause()
+        assert _card(app)[0] == "Everything is up to date" and button.progress is None
+        assert _listed(app) == ["UPDATED", *(f"{name}: updated just now" for name in NAMES[:2])]
+        assert not app.query_one("#settings_locked").display and box.value == "123"
+
+    _drive(app, steps, size=(64, 18))
+
+
+def test_resizing_keeps_a_server_setup_in_view(app):
+    """A setup's step, its bar and Cancel are the same widgets at every size, beside the list
+    or under it, so a window dragged across a size mid-setup still says how far it is."""
+    async def steps(pilot):
+        tab = await _servers(pilot, app, 60)
+        app.provision_label, app.provision_slug = "Ascendant", "ascendant"
+        app.provision_cancellable = app.provision_running = True
+        tab.show_provision_progress("Installing the Ascendant patcher", 0.8)
+        bar, cancel = tab.query_one("#provision_progress"), tab.query_one("#provision_cancel", Button)
+        for width, height in ((120, 30), (40, 10), (64, 40), (160, 45), (64, 18)):
+            await pilot.resize_terminal(width, height)
+            await _until(pilot, lambda: app.size == (width, height) and tab.size.width == width - (
+                4 if width == 40 else 8))
+            await pilot.pause()
+            assert app.query_one(TabbedContent).active == "servers"
+            assert tab.query_one("#provision_progress") is bar and bar.progress == 0.8
+            assert tab.query_one("#provision_cancel") is cancel and not cancel.disabled
+            assert _text(app, "#provision_status") == "Installing the Ascendant patcher"
+            assert _text(app, "#active_heading") == "SETTING UP ASCENDANT"
+            assert tab.query_one("#server_list", OptionList).highlighted_option.id == "ascendant"
+            assert not tab.query_one("#active_rows").region
+            assert tab.max_scroll_x == 0
+            if height > 10:  # the smallest window scrolls down to it
+                for part in (bar, cancel, tab.query_one("#provision_status")):
+                    assert app.screen.region.contains_region(part.region), part
 
     _drive(app, steps, size=(64, 18))
 

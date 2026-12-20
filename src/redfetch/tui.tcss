@@ -49,11 +49,30 @@ TabPane {
 
 /* A window under 64 wide gives up margin, and the server dropdown, for content */
 Screen.-narrow {
-    TabbedContent {
+    TabbedContent, #terminal_notice {
         padding: 0 2;
     }
     #server_select {
         display: none;
+    }
+}
+
+/* The win10 terminal banner under the tabs, one row from 108 wide */
+#terminal_notice {
+    padding: 0 4;
+}
+
+#terminal_notice Label {
+    width: 100%;
+}
+
+Screen.-wide, Screen.-huge {
+    #terminal_notice {
+        layout: horizontal;
+    }
+    #terminal_notice Label {
+        width: auto;
+        margin-right: 2;
     }
 }
 
@@ -332,7 +351,8 @@ ShortcutRows.-stacked {
 }
 
 /* A button that reads as plain text until it's pointed at or has the focus */
-.shortcut_column Button, #server_actions Button, #server_links.-links Button, #dx9_dismiss {
+.shortcut_column Button, #server_actions Button, #server_links.-links Button, #dx9_dismiss,
+#terminal_dismiss {
     min-width: 0;
     text-style: none;
     background: transparent;
@@ -676,6 +696,9 @@ Screen.-tiny HintLine {
 #dx9_notice {
     margin-bottom: 1;
     padding: 0 1;
+}
+
+#dx9_notice, #terminal_notice {
     color: $text-warning;
     background: $warning-muted;
 }
@@ -690,7 +713,7 @@ Screen.-narrow {
     }
 }
 
-#dx9_link {
+#dx9_link, #terminal_link {
     color: $text-warning;
     &:hover {
         color: $foreground;
@@ -702,7 +725,7 @@ Screen.-narrow {
     }
 }
 
-#dx9_dismiss {
+#dx9_dismiss, #terminal_dismiss {
     dock: right;
     color: $text-warning;
 }

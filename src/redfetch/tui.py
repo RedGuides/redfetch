@@ -11,11 +11,12 @@ import httpx
 from dynaconf import ValidationError
 
 # textual framework
-from textual import events, work
+from textual import events, on, work
 from textual.app import App, ComposeResult, SystemCommand
 from textual.binding import Binding
+from textual.containers import HorizontalGroup, VerticalGroup
 from textual.widgets import (
-    Footer, Button, ContentSwitcher, Input, Label, Select, TabbedContent, TabPane,
+    Footer, Button, ContentSwitcher, Input, Label, Link, Select, TabbedContent, TabPane,
 )
 from textual.reactive import reactive
 from textual.worker import WorkerState, WorkerFailed, get_current_worker
@@ -43,7 +44,7 @@ from redfetch.runtime_errors import display_fatal_error
 from redfetch.tui_fetch import Change, FetchTab, fetch_layout
 from redfetch.tui_log import LogPanel, PrintCapturingLog
 from redfetch.tui_modals import EQFolderScreen, MapsScreen, UninstallScreen, _TuiPostUpdate
-from redfetch.tui_servers import BUSY_MESSAGE, ProvisionProgress, ServersTab
+from redfetch.tui_servers import BUSY_MESSAGE, ProvisionProgress, ServersTab, TextButton
 from redfetch.tui_settings import SettingsTab, get_staff_pick_ids_for_env
 from redfetch.tui_shortcuts import ShortcutsTab
 from redfetch.tui_widgets import BARE_SETUP_ID, ClientHeader, ItemHelpPanel
@@ -86,6 +87,24 @@ class AppTabs(TabbedContent):
 
     def on_resize(self) -> None:
         self.app.fetch_layout = fetch_layout(self.get_child_by_type(ContentSwitcher).size)
+
+
+class TerminalNotice(VerticalGroup):
+    """A banner for Win 10 users suggesting Windows Terminal."""
+
+    def compose(self) -> ComposeResult:
+        yield Label("redfetch looks better in Windows Terminal")
+        with HorizontalGroup():
+            yield Link("Show me how", url=utils.WINDOWS_TERMINAL_GUIDE_URL, id="terminal_link")
+            yield TextButton("Dismiss", id="terminal_dismiss", tooltip="Hide this for good.")
+
+    def on_mount(self) -> None:
+        self.display = utils.terminal_offer_wanted()
+
+    @on(Button.Pressed, "#terminal_dismiss")
+    def handle_dismiss_pressed(self) -> None:
+        utils.dismiss_terminal_offer()
+        self.display = False
 
 
 class Redfetch(App):
@@ -177,6 +196,7 @@ class Redfetch(App):
 
             with TabPane("Settings", id="settings"):
                 yield SettingsTab(id="settings_scroll")
+        yield TerminalNotice(id="terminal_notice")  # under the tabs, so the launch focus stays on them
         yield ClientHeader()
         yield Footer()
 

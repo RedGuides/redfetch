@@ -203,6 +203,44 @@ def dismiss_dx9_notice() -> None:
     config.update_setting(["DX9_NOTICE_DISMISSED"], True)
 
 
+WINDOWS_TERMINAL_GUIDE_URL = "https://www.redguides.com/community/threads/redfetch.92998/post-634938"
+
+
+def in_old_console() -> bool:
+    """True in the win 10 cmd prompt before Windows Terminal."""
+    # Windows Terminal marks what it starts,
+    if sys.platform != "win32" or os.environ.get("WT_SESSION"):
+        return False
+    import ctypes
+    from ctypes import wintypes
+
+    kernel32 = ctypes.WinDLL("kernel32")
+    user32 = ctypes.WinDLL("user32")
+    kernel32.GetConsoleWindow.restype = wintypes.HWND
+    user32.GetClassNameW.argtypes = [wintypes.HWND, wintypes.LPWSTR, ctypes.c_int]
+    user32.IsWindowVisible.argtypes = [wintypes.HWND]
+
+    window = kernel32.GetConsoleWindow()
+    name = ctypes.create_unicode_buffer(64)
+    user32.GetClassNameW(window, name, len(name))
+    # A terminal's own console is another class, or this one kept hidden.
+    return name.value == "ConsoleWindowClass" and bool(user32.IsWindowVisible(window))
+
+
+def terminal_offer_wanted() -> bool:
+    """True when redfetch.exe is in the old console and the offer hasn't been dismissed."""
+    return (
+        not config.active_settings().get("TERMINAL_OFFERED")
+        and config.own_pyapp_exe() is not None
+        and in_old_console()
+    )
+
+
+def dismiss_terminal_offer() -> None:
+    """Never offer Windows Terminal again, on any client."""
+    config.update_setting(["TERMINAL_OFFERED"], True, env="DEFAULT")
+
+
 def ensure_cooked_console() -> None:
     """Restore normal console input if the terminal's in raw mode."""
     if sys.platform != "win32":
