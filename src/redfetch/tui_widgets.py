@@ -234,26 +234,6 @@ class ServerSelect(Select[str]):
         self.set_options(options)
 
 
-def build_client_rows() -> list[tuple[str, str]]:
-    """Client dropdown rows, one per client env."""
-    return [(label, env) for env, label in config.ENVS.items()]
-
-
-def make_client_select(value: str, widget_id: str) -> Select[str]:
-    """The client dropdown: Live / Test / RoF2. Its options never change."""
-    return Select[str](
-        build_client_rows(),
-        id=widget_id,
-        value=value,
-        prompt="Select client",
-        allow_blank=False,
-        compact=True,
-        tooltip=(
-            "The game client you play. 'Live' is the normal retail client from everquest dot com."
-        ),
-    )
-
-
 def configured_servers(env: str) -> list[tuple[str, str]]:
     """(slug, label) for each of the env's servers that's fully set up."""
     return [
@@ -285,13 +265,6 @@ def server_select_state(app) -> tuple[list[tuple[str | Text, str]], str]:
     return rows, value
 
 
-def sync_client_select(owner: Widget, select_id: str) -> None:
-    """Point a client dropdown at the current client without emitting ``Changed``."""
-    select = owner.query_one(f"#{select_id}", Select)
-    with owner.prevent(Select.Changed):
-        select.value = owner.app.current_env
-
-
 def sync_server_select(owner: Widget, select_id: str) -> None:
     """Refresh a server dropdown without emitting ``Changed``."""
     app = owner.app
@@ -307,22 +280,27 @@ def sync_server_select(owner: Widget, select_id: str) -> None:
         select.value = value
 
 
-class HeaderSelects(HorizontalGroup):
-    """The header's dropdowns. A click that left them would toggle the header's height."""
+class HeaderControls(HorizontalGroup):
+    """The header's client buttons and server dropdown. A click that left them would toggle the header's height."""
 
     def on_click(self, event: Click) -> None:
         event.stop()
 
 
 class ClientHeader(Header):
-    """Textual's header, with the client and server dropdowns at its right end."""
+    """Textual's header, with a button for each client and the server dropdown in its middle."""
 
     def compose(self) -> ComposeResult:
         yield from super().compose()
-        with HeaderSelects(id="header_selects"):
+        with HeaderControls(id="header_controls"):
+            with HorizontalGroup(id="client_switch") as switch:
+                switch.tooltip = (
+                    "The game client you play. 'Live' is the normal retail client from everquest dot com."
+                )
+                for env, label in config.ENVS.items():
+                    yield Button(label, name=env, compact=True)
             server_rows, server_value = server_select_state(self.app)
             yield ServerSelect(server_rows, server_value, "server_select")
-            yield make_client_select(self.app.current_env, "client_select")
 
     def on_mount(self) -> None:
         for attr in ("current_env", "active_server", "is_updating", "interface_running",
@@ -331,13 +309,14 @@ class ClientHeader(Header):
         self._recompute()
 
     def _recompute(self) -> None:
-        self.query(Select).set(disabled=self.app.settings_busy)
-        sync_client_select(self, "client_select")
+        self.query("Button, Select").set(disabled=self.app.settings_busy)
+        for button in self.query(Button):
+            button.set_class(button.name == self.app.current_env, "-on")
         sync_server_select(self, "server_select")
 
-    @on(Select.Changed, "#client_select")
-    def handle_client_changed(self, event: Select.Changed) -> None:
-        self.app.handle_client_selected(event.value)
+    @on(Button.Pressed, "#client_switch Button")
+    def handle_client_pressed(self, event: Button.Pressed) -> None:
+        self.app.handle_client_selected(event.button.name)
 
     @on(Select.Changed, "#server_select")
     def handle_server_changed(self, event: Select.Changed) -> None:

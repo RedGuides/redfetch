@@ -75,12 +75,6 @@ def _fake_tab(app, select):
 
 # --- row builders ------------------------------------------------------------
 
-def test_client_rows_come_from_envs():
-    assert tui_widgets.build_client_rows() == [
-        (label, env) for env, label in config.ENVS.items()
-    ]
-
-
 def test_server_rows_lead_with_the_bare_setup(monkeypatch):
     monkeypatch.setattr(
         tui_widgets, "configured_servers", lambda env: [("lazarus", "Project Lazarus")]

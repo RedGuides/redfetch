@@ -43,8 +43,8 @@ UPDATE_TOOLTIP = (
 AUTO_RUN_LABEL = "Start Very Vanilla MQ when it's done"
 AUTO_RUN_LABEL_NARROW = "Start VV MQ when it's done"
 CARD_WIDTH = 56
-# The room the shortcuts need to join the card: beside it, or under it.
-COLUMN_WIDTH, COLUMN_HEIGHT, STACK_HEIGHT = 50, 20, 36
+# The room the shortcuts need to join the card: beside it in one column, or under it in two.
+COLUMN_WIDTH, COLUMN_HEIGHT, STACK_HEIGHT = 30, 21, 36
 # The room the log needs for a band under the card and shortcuts.
 FULL_WIDTH, FULL_HEIGHT = 150, 36
 
@@ -314,7 +314,8 @@ class FetchTab(ScrollableContainer):
         if count:
             s = "" if count == 1 else "s"
             ready["tooltip"] = f"{count} resource{s} ready to fetch. {UPDATE_TOOLTIP}"
-            return CardState(f"update{s} ready", Content(""), count=str(count), **ready)
+            client = config.ENVS[app.current_env]
+            return CardState(f"update{s} ready for {client}", Content(""), count=str(count), **ready)
         if count == 0:
             tone = "-success" if app.watched_flash == "success" else ""
             if self._can_start():

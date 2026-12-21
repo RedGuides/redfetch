@@ -26,9 +26,10 @@ WATCHED = ("is_updating", "download_folder", "eq_path", "current_env",
 TWO_COLUMNS = 46
 
 
-def marked(label: str, available: bool) -> Content:
-    """A shortcut's label, with a › in front when there's something to run or open, e.g. "› MySEQ"."""
-    return Content(f"{'›' if available else ' '} {label}")
+def icon_first(label: str) -> Content:
+    """A shortcut's label with its icon moved to the front, e.g. "🐲 EQGame 🩹" for "EQGame 🐲🩹"."""
+    name, _, icons = label.rpartition(" ")
+    return Content(f"{icons[0]} {name} {icons[1:]}".rstrip())
 
 
 def refresh_shortcuts(owner: Widget) -> None:
@@ -41,16 +42,14 @@ def refresh_shortcuts(owner: Widget) -> None:
         # Entries this client or server has no use for hide instead of erroring.
         button.display = shortcuts.runnable_visible(runnable)
         button.disabled = not shortcuts.runnable_available(runnable)
-        button.label = marked(runnable.label, not button.disabled)
     for openable in shortcuts.OPENABLES:
         button = owner.query_one(f"#open_{openable.key}", Button)
         button.disabled = not shortcuts.openable_available(openable)
-        button.label = marked(openable.label, not button.disabled)
         button.tooltip = Content(shortcuts.openable_tooltip(openable))
 
 
 class ShortcutRows(HorizontalGroup):
-    """The shortcuts as one-line rows under coloured headings, in two columns where they fit."""
+    """The shortcuts as filled one-line rows under coloured headings, in two columns where they fit."""
 
     HELP = HELP
 
@@ -59,7 +58,7 @@ class ShortcutRows(HorizontalGroup):
             yield Label("RUN ⚡", classes="shortcut_heading -run")
             for runnable in shortcuts.RUNNABLES:
                 yield Button(
-                    runnable.label,
+                    icon_first(runnable.label),
                     id=f"run_{runnable.key}",
                     classes="executable",
                     compact=True,
@@ -71,7 +70,7 @@ class ShortcutRows(HorizontalGroup):
                 for openable in shortcuts.OPENABLES:
                     if openable.css == css:
                         yield Button(
-                            openable.label,
+                            icon_first(openable.label),
                             id=f"open_{openable.key}",
                             classes=css,
                             compact=True,

@@ -129,6 +129,11 @@ def _tabs(app):
     return "|".join(tab.label_text for tab in app.query(Tab) if not tab.has_class("-hidden"))
 
 
+def _client(app, env):
+    """The header's button for a client."""
+    return next(button for button in app.query("#client_switch Button") if button.name == env)
+
+
 # --- workers ------------------------------------------------------------------
 
 
@@ -927,27 +932,30 @@ def test_switching_mid_rebuild_keeps_the_settings_tab(app, monkeypatch):
 
 
 @pytest.mark.parametrize("size", [SIZE, (64, 18)])
-def test_the_header_dropdowns_take_a_pick(app, size):
-    """By keyboard or by mouse, with the list opening over the tabs below the header."""
+def test_the_header_takes_a_pick(app, size):
+    """A server by keyboard, from a list that opens over the tabs and stays inside the window,
+    and a client by a click on its button."""
     async def steps(pilot):
         servers = app.query_one("#server_select", Select)
         servers.focus()
-        await pilot.press("enter", "down", "enter")
+        await pilot.press("enter")
+        options = servers.query_one("SelectOverlay")
+        await _until(pilot, lambda: options.region)
+        assert options.region.width == 34 and app.screen.region.contains_region(options.region)
+        await pilot.press("down", "enter")
         await _until(pilot, lambda: app.active_server == "takp")
         await pilot.pause()
-        await pilot.click("#client_select SelectCurrent")
-        options = app.query_one("#client_select SelectOverlay")
-        await _until(pilot, lambda: options.region)
-        assert app.screen.region.contains_region(options.region)
-        await pilot.click(offset=options.region.offset + (4, 0))
+        await pilot.click(_client(app, "LIVE"))
         await _until(pilot, lambda: app.current_env == "LIVE")
+        assert _client(app, "LIVE").has_class("-on") and not _client(app, "EMU").has_class("-on")
         assert app.query_one(tui.ClientHeader).size.height == 1  # a click there didn't make it tall
 
     _drive(app, steps, size=size)
 
 
 def test_the_tab_bar_has_the_focus_at_launch(app):
-    """The dropdowns sit above the tabs but come after them, so Tab reaches the content first."""
+    """The header's buttons and dropdown sit above the tabs but come after them, so Tab reaches
+    the content first."""
     async def steps(pilot):
         assert isinstance(app.focused, Tabs)
         await pilot.press("tab")
@@ -1201,26 +1209,88 @@ def test_dismissing_the_band_is_for_good(app, old_console):
 
 
 def test_the_header_names_the_client_and_server(app):
-    """Its dropdowns are on screen whichever tab is open, so the title needs no subtitle."""
+    """A button for each client, the one in use filled in, and the server's dropdown beside
+    them. They're on screen whichever tab is open, so the title needs no subtitle. A busy app
+    locks them, as it does ^s."""
     async def steps(pilot):
-        client, server = (app.query_one(f"#{name}_select", Select) for name in ("client", "server"))
-        assert (client.value, server.value) == ("EMU", tui.BARE_SETUP_ID)
+        switch, server = app.query_one("#client_switch"), app.query_one("#server_select", Select)
+        buttons = list(switch.query(Button))
+
+        def in_use():
+            return [button.name for button in buttons if button.has_class("-on")]
+
+        assert [(button.name, button.label.plain) for button in buttons] == list(config.ENVS.items())
+        assert (in_use(), server.value) == (["EMU"], tui.BARE_SETUP_ID)
         app.switch_active_server("takp")
         await pilot.pause()
         assert server.value == "takp"
         header = app.query_one(tui.ClientHeader)
-        assert all(header.region.contains_region(select.region) for select in (client, server))
-        app.current_env = "LIVE"
+        assert all(header.region.contains_region(part.region) for part in (*buttons, server))
+        assert switch.tooltip and server.tooltip
+
+        app.is_updating = True
         await pilot.pause()
-        assert client.value == "LIVE" and not server.display
+        assert all(part.disabled for part in (*buttons, server))
+        app.is_updating = False
+        await pilot.press("ctrl+s")
+        await pilot.pause()
+        assert in_use() == ["LIVE"] and not server.display
+        assert not any(button.disabled for button in buttons)
 
     _drive(app, steps, size=(64, 18))
 
 
-@pytest.mark.parametrize("size", [(64, 18), (80, 24), (115, 30)])
-def test_the_card_fits_its_window(app, size):
+@pytest.mark.parametrize("size, named, ends", [
+    ((40, 10), False, (11, 35)), ((64, 18), False, (9, 55)), ((107, 30), False, (30, 76)),
+    ((108, 30), True, (25, 82)), ((120, 30), True, (31, 88)), ((209, 50), True, (76, 133)),
+])
+def test_the_header_keeps_to_the_middle(app, size, named, ends):
+    """The name, the clients and the server are one group in the middle of the window. Under
+    108 wide the name goes, and under 64 the server's dropdown, as before, along with the
+    blank that balances the icon: the clients are then in the middle of what's beside it."""
+    async def steps(pilot):
+        header = app.query_one(tui.ClientHeader)
+        title, server = header.query_one("HeaderTitle"), header.query_one("#server_select")
+        buttons = list(header.query(Button))
+        assert (title.display, server.display) == (named, size[0] >= 64)
+        assert [button.region.width for button in buttons] == [8, 8, 8]
+        group = [part.region for part in (title, *buttons, server) if part.display]
+        assert (group[0].x, group[-1].right) == ends
+        assert all(left.right <= right.x for left, right in zip(group, group[1:]))
+        if size[0] >= 64:
+            assert abs(group[0].x + group[-1].right - size[0]) <= 1
+
+    _drive(app, steps, size=size)
+
+
+@pytest.mark.parametrize("size, strip, page", [
+    ((64, 18), (4, 60), 58), ((120, 40), (4, 116), 116), ((160, 45), (24, 136), 136),
+    ((209, 50), (48, 160), 160),
+])
+def test_the_tabs_start_where_the_page_does(app, size, strip, page):
+    """Up to 120 wide the strip under the tabs is as wide as the tab's room. In a bigger window
+    it stops at 112, in the middle, and the tabs are at its left end. Settings stops widening
+    there too, so its sections start under the first tab and a folder's Change stays beside
+    its path."""
+    async def steps(pilot):
+        bar, first = app.query_one("Tabs #tabs-list-bar").region, app.query(Tab).first().region
+        assert (bar.x, bar.right, first.x) == (*strip, strip[0])
+        tab = await _settings(pilot, app, page)
+        sections = [section.region for section in tab.query(".settings_section")]
+        assert {(section.x, section.right) for section in sections} == {(strip[0], page)}
+        row = tab.query_one("#eq_path_row")
+        assert row.query_one("#select_eq_path").region.right == row.region.right == page - 1
+        assert tab.max_scroll_x == 0
+
+    _drive(app, steps, size=size)
+
+
+@pytest.mark.parametrize("size, left", [((64, 18), 4), ((80, 24), 4), ((93, 30), 4), ((115, 30), 10)])
+def test_the_card_fits_its_window(app, size, left):
     """64x18 is the size it was drawn for: every row shows, with none to spare and nothing
-    to scroll. The card is as wide there as in any bigger window."""
+    to scroll. The card is as wide there as in any bigger window. Alone it's at the left; once
+    the shortcuts are beside it, the two are in the middle. The sentence with a count names
+    the client the button is about to update."""
     async def steps(pilot):
         app.username = "A_Really_Quite_Long_Username"
         app.is_level_2 = True
@@ -1228,13 +1298,13 @@ def test_the_card_fits_its_window(app, size):
         for count in (3, 12):
             app.update_count = count
             await pilot.pause()
-            assert _card(app)[0] == f"{count} updates ready"
+            assert _card(app)[0] == f"{count} updates ready for RoF2"
             for row in ("#fetch_sentence", "#fetch_detail", "#update_watched", "#auto_run_vvmq",
                         "#account_label"):
                 widget = app.query_one(row)
                 assert app.screen.region.contains_region(widget.region), row
                 assert widget.content_size.width >= widget.render().cell_length, row
-        assert (card.region.x, card.region.width) == (4, 56)
+        assert (card.region.x, card.region.width) == (left, 56)
         assert app.query_one("#update_watched").region.height == 5
         assert app.query_one("#fetch_scroll").max_scroll_y == 0
         if size == (64, 18):
@@ -1285,14 +1355,14 @@ def test_a_small_window_keeps_the_card_to_six_rows(app):
             "#fetch_sentence", "#fetch_detail", "#update_watched", "#auto_run_vvmq")]
         assert [(row.y, row.height) for row in rows] == [(3, 1), (4, 1), (5, 3), (8, 1)]
         assert rows[-1].bottom == app.query_one(Footer).region.y
-        assert _card(app)[0] == "3 updates ready"
+        assert _card(app)[0] == "3 updates ready for RoF2"
 
         card, checkbox = app.query_one("#fetch_card"), app.query_one("#auto_run_vvmq", Checkbox)
         assert (card.region.x, card.region.width) == (2, 36)
         assert checkbox.label.plain == "Start VV MQ when it's done"
         assert checkbox.region.right <= card.region.right
         assert not app.query_one("#fetch_account").display
-        assert app.query_one("#client_select").display and not app.query_one("#server_select").display
+        assert app.query_one("#client_switch").region and not app.query_one("#server_select").display
         assert app.query_one("#fetch_scroll").max_scroll_y == 0
 
     _drive(app, steps, size=(40, 10))
@@ -1300,22 +1370,23 @@ def test_a_small_window_keeps_the_card_to_six_rows(app):
 
 def test_fetch_grows_at_the_sizes_it_was_drawn_for():
     """A tab's room is its window less eight columns and four rows. More joins the card under
-    it from 64x40, and beside it from 114x24, where the longest shortcut still fits whole. From
+    it from 64x40, and beside it from 94x25, where one column of shortcuts fits whole. From
     158x40 the log runs under them."""
     def layout(width, height):
         return tui_fetch.fetch_layout(Size(width - 8, height - 4))
 
-    sizes = [(40, 10), (64, 18), (64, 39), (64, 40), (113, 40), (114, 23), (114, 24), (120, 30),
-             (157, 45), (158, 39), (158, 40), (160, 45)]
+    sizes = [(40, 10), (64, 18), (64, 39), (64, 40), (93, 40), (93, 25), (94, 24), (94, 25),
+             (120, 30), (157, 45), (158, 39), (158, 40), (160, 45)]
     assert [layout(*size) for size in sizes] == [
-        "card", "card", "card", "stack", "stack", "card", "columns", "columns",
-        "columns", "columns", "full", "full"]
+        "card", "card", "card", "stack", "stack", "card", "card", "columns",
+        "columns", "columns", "columns", "full", "full"]
 
 
 @pytest.mark.parametrize("size, layout, tabs", [
     ((64, 18), "card", "Fetch|Log|Shortcuts|Servers|Settings"),
     ((64, 40), "stack", "Fetch|Log|Servers|Settings"),
-    ((114, 24), "columns", "Fetch|Log|Servers|Settings"),
+    ((94, 25), "columns", "Fetch|Log|Servers|Settings"),
+    ((100, 30), "columns", "Fetch|Log|Servers|Settings"),
     ((115, 30), "columns", "Fetch|Log|Servers|Settings"),
     ((120, 30), "columns", "Fetch|Log|Servers|Settings"),
     ((158, 40), "full", "Fetch|Servers|Settings"),
@@ -1323,7 +1394,9 @@ def test_fetch_grows_at_the_sizes_it_was_drawn_for():
 ])
 def test_a_bigger_window_adds_to_fetch(app, size, layout, tabs):
     """The count drawn big, the box for one resource and the shortcuts, with nothing cut off
-    and nothing to scroll. A tab has no purpose once Fetch shows its content."""
+    and nothing to scroll. Under the card the shortcuts are in two columns. Beside it they are
+    one, 34 cells at most, and the card and the column are in the middle as a pair. A tab has
+    no purpose once Fetch shows its content."""
     async def steps(pilot):
         app.username = "Redbot"
         app.is_level_2 = True
@@ -1334,7 +1407,7 @@ def test_a_bigger_window_adds_to_fetch(app, size, layout, tabs):
         # layout has settled.
         await _until(pilot, lambda: bool(app.query_one("#fetch_digits").region) is more)
         assert (app.fetch_layout, _tabs(app)) == (layout, tabs)
-        assert _card(app)[0] == "3 updates ready"
+        assert _card(app)[0] == "3 updates ready for RoF2"
         assert app.query_one("#fetch_digits").display is more
         assert app.query_one("#fetch_single").display is more
         assert app.query_one("#fetch_more").display is more
@@ -1356,11 +1429,15 @@ def test_a_bigger_window_adds_to_fetch(app, size, layout, tabs):
             assert widget.content_size.width >= text.cell_length, text
         card, column = app.query_one("#fetch_card").region, app.query_one("#fetch_more").region
         rows = app.query_one("#fetch_shortcuts").region
+        room = app.query_one("#fetch_top").region
         if layout == "stack":
             assert (column.x, column.width) == (card.x, card.width) and column.y > card.bottom
         else:
             assert (column.x, column.y) == (card.right + 4, card.y + 2)
-        assert (rows.x, rows.y) == (column.x, column.y)
+            assert column.width == min(34, room.width - 60)
+            assert abs((card.x - room.x) - (room.right - column.right)) <= 1
+        assert (rows.x, rows.y, rows.width) == (column.x, column.y, column.width)
+        assert app.query_one("#fetch_shortcuts").has_class("-stacked") is (layout != "stack")
 
     _drive(app, steps, size=size)
 
@@ -1972,7 +2049,7 @@ def test_account_links_open_in_the_browser(app, monkeypatch):
     }
 
     async def steps(pilot):
-        await _settings(pilot, app, SIZE[0] - 4)
+        await _settings(pilot, app, 121)  # 112 wide, in the middle of the tab's 122
         app.is_updating = True  # they aren't settings, so nothing locks them
         await pilot.pause()
         for link, url in links.items():
@@ -2056,6 +2133,9 @@ def test_the_log_is_on_screen_once(app, size, home, tabs):
         assert (toolbar.height, log.y, log.bottom) == (1, toolbar.bottom, shown.bottom)
         for part in panel.query("#log_toolbar > *"):
             assert part.region.height == 1 and part.content_size.width >= 2, part
+        search = panel.query_one("#log_search").region
+        assert search.width == 48  # where it stops, so Copy and Clear stay beside it
+        assert panel.query_one("#clear_log").region.right == search.right + 35
 
         app.action_clear_log()
         assert [log.line_count for log in logs] == [0, 0]
@@ -2134,8 +2214,10 @@ def _hint(app):
 
 def test_the_shortcuts_tab_lists_them_in_two_columns(app):
     """64x18 as drawn: what to run on the left, what to open on the right, a row each, with
-    nothing to scroll. The last row over the footer is about the focused one. It's the tooltip
-    without the file's name, which doesn't fit beside it, and every one fits whole."""
+    nothing to scroll. A row is its icon, then its name, under a heading whose text starts
+    where the icons do. One that can be run or opened is filled; one redfetch can't find isn't.
+    The last row over the footer is about the focused one. It's the tooltip without the file's
+    name, which doesn't fit beside it, and every one fits whole."""
     async def steps(pilot):
         app.query_one(TabbedContent).active = "shortcuts"
         await pilot.pause()
@@ -2149,6 +2231,15 @@ def test_the_shortcuts_tab_lists_them_in_two_columns(app):
         assert len(buttons) == len(tui.shortcuts.RUNNABLES) + len(tui.shortcuts.OPENABLES)
         assert all(button.region.height == 1 for button in buttons if button.display)
         assert (tab.max_scroll_x, tab.max_scroll_y) == (0, 0)
+        labels = [button.label.plain for button in tab.query(".executable")]
+        assert labels[0] == "🍦 Very Vanilla MQ" and "🐲 EQGame 🩹" in labels
+        heading = tab.query_one(".shortcut_heading.-run")
+        for button in tab.query(".executable"):
+            if button.display:
+                assert button.content_region.x + 1 == heading.content_region.x == 6
+                assert bool(button.styles.background.a) is not button.disabled
+        assert {button.disabled for button in buttons} == {True, False}
+        assert not heading.styles.background.a
 
         line = tab.query_one(tui_widgets.HintLine).region
         assert (line.x, line.y, line.bottom, line.width) == (4, footer.y - 1, footer.y, 56)
@@ -2168,7 +2259,7 @@ def test_the_shortcuts_tab_lists_them_in_two_columns(app):
         tab.query_one("#open_eq", Button).focus()
         await pilot.pause()
         assert _hint(app) == "Open EverQuest game folder"
-        dropdown = app.query_one("#client_select", Select)
+        dropdown = app.query_one("#server_select", Select)
         dropdown.focus()  # it has a tooltip too, but it isn't on this tab
         await pilot.pause()
         assert dropdown.tooltip and _hint(app) == ""

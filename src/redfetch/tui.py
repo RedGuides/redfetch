@@ -183,7 +183,7 @@ class Redfetch(App):
         self.theme = config.settings.get('THEME', 'textual-dark')
 
     def compose(self) -> ComposeResult:
-        # The tabs come first, so the header's dropdowns are last in the focus order.
+        # The tabs come first, so the header's buttons and dropdown are last in the focus order.
         with AppTabs():
             with TabPane("Fetch", id="fetch"):
                 yield FetchTab(id="fetch_scroll")
@@ -857,7 +857,7 @@ class Redfetch(App):
             return
         self.switch_active_server(value)
         if self.active_server != value:
-            # Restore the dropdowns if the switch was blocked.
+            # Restore the dropdown if the switch was blocked.
             self.load_env_state()
 
     #
