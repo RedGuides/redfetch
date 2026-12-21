@@ -31,7 +31,7 @@ from redfetch import shortcuts
 from redfetch import utils
 from redfetch.tui_modals import FolderPicker, QuestionScreen
 from redfetch.tui_widgets import (
-    BARE_SETUP_ID, PROGRESS_GRADIENT, FolderValue, HintLine, Setting, StatusValue,
+    BARE_SETUP_ID, FolderValue, HintLine, Setting, StatusValue,
     folder_setting, path_tail, pick_clean_source,
 )
 
@@ -232,7 +232,7 @@ class ServersTab(ScrollableContainer):
                         yield Label("", id="provision_status", markup=False)
                         yield ProgressBar(
                             total=1.0, show_percentage=False, show_eta=False,
-                            id="provision_progress", gradient=PROGRESS_GRADIENT,
+                            id="provision_progress",
                         )
                         yield Button("Cancel", id="provision_cancel", compact=True)
                     yield Label(provision.STEPS_NOTE, id="provision_steps")

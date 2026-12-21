@@ -1,13 +1,10 @@
 """The Fetch tab: the card, then what joins it in a bigger window."""
 # standard
 import sys
-from collections.abc import Sequence
-from itertools import zip_longest
 from math import cos, pi
 from typing import NamedTuple
 
 # third-party
-from rich.cells import cell_len
 from rich.console import detect_legacy_windows
 from rich.segment import Segment
 from rich.style import Style
@@ -28,7 +25,7 @@ from redfetch import shortcuts
 from redfetch import utils
 from redfetch.tui_log import LogPanel
 from redfetch.tui_shortcuts import ShortcutRows
-from redfetch.tui_widgets import PROGRESS_GRADIENT, first_fit, with_help
+from redfetch.tui_widgets import first_fit, with_help
 
 
 EASY_UPDATE_HELP = """
@@ -46,22 +43,10 @@ UPDATE_TOOLTIP = (
 AUTO_RUN_LABEL = "Start Very Vanilla MQ when it's done"
 AUTO_RUN_LABEL_NARROW = "Start VV MQ when it's done"
 CARD_WIDTH = 56
-# The room the changes and shortcuts need to join the card: beside it, or under it.
+# The room the shortcuts need to join the card: beside it, or under it.
 COLUMN_WIDTH, COLUMN_HEIGHT, STACK_HEIGHT = 50, 20, 36
-# The room the changes need for a column of their own, and the log for a band under all three.
-CHANGES_WIDTH, FULL_HEIGHT = 44, 36
-CHANGE_ROWS = 5
-# How the list words each status, and the class that colours it.
-CHANGE_STATUS = {
-    "outdated": ("new version", "-new"),
-    "not_installed": ("not installed", "-new"),
-    "install_context_changed": ("settings changed", "-new"),
-    "waiting": ("waiting", "-idle"),
-    "downloading": ("downloading", "-busy"),
-    "done": ("done", "-done"),
-    "failed": ("failed", "-failed"),
-    "updated": ("updated just now", "-done"),
-}
+# The room the log needs for a band under the card and shortcuts.
+FULL_WIDTH, FULL_HEIGHT = 150, 36
 
 VVMQ = shortcuts.find_runnable("vvmq")
 
@@ -110,48 +95,15 @@ class CardState(NamedTuple):
     progress: float | None = None  # how far an update is, from 0 to 1, while the button shows it
 
 
-class Change(NamedTuple):
-    """A resource that's changing, and where it stands: a key of CHANGE_STATUS."""
-
-    title: str
-    status: str
-
-
 def fetch_layout(room: Size) -> str:
     """What Fetch shows in a room this size: the "card" alone, more in a "stack" or in "columns", or the "full" set."""
-    if room.width >= CARD_WIDTH + CHANGES_WIDTH + COLUMN_WIDTH and room.height >= FULL_HEIGHT:
+    if room.width >= FULL_WIDTH and room.height >= FULL_HEIGHT:
         return "full"
     if room.width >= CARD_WIDTH + COLUMN_WIDTH and room.height >= COLUMN_HEIGHT:
         return "columns"
     if room.width >= CARD_WIDTH and room.height >= STACK_HEIGHT:
         return "stack"
     return "card"
-
-
-def changes_shown(changes: Sequence[Change], rows: int = CHANGE_ROWS) -> tuple[Sequence[Change], int]:
-    """The changes that fit in rows, from the first one still under way, and how many more there are."""
-    if len(changes) <= rows:
-        return changes, 0
-    fit = rows - 1  # the last row counts the rest
-    under_way = next(
-        (n for n, change in enumerate(changes) if change.status in ("waiting", "downloading")), 0)
-    start = min(under_way, len(changes) - fit)
-    return changes[start:start + fit], len(changes) - fit
-
-
-def names_line(names: Sequence[str], width: int) -> str:
-    """As many of the names as fit in width, then how many more there are."""
-    for shown in range(len(names), 0, -1):
-        rest = len(names) - shown
-        if rest:
-            line = f"{', '.join(names[:shown])} and {rest} more"
-        elif shown > 1:
-            line = f"{', '.join(names[:-1])} and {names[-1]}"
-        else:
-            line = names[0]
-        if shown == 1 or cell_len(line) <= width:
-            return line
-    return ""
 
 
 def also_starts_line(env: str) -> str:
@@ -170,6 +122,8 @@ def also_starts_line(env: str) -> str:
 class UpdateButton(Button):
     """The big button. During an update it is the progress bar too, filling from the left."""
 
+    COMPONENT_CLASSES = {"update-button--fill"}
+
     progress: reactive[float | None] = reactive(None)
 
     def watch_progress(self, progress: float | None) -> None:
@@ -180,54 +134,12 @@ class UpdateButton(Button):
         line = super().render_line(y)
         if not self.progress:
             return line
-        width = self.size.width
-        tip = round(self.progress * width)
-        cells, x = [], 0
-        for text, style, _ in line:
-            for char in text:
-                cell = style
-                if x < tip:
-                    # Red at the tip, fading back to gold, as Textual's ProgressBar draws its gradient.
-                    fill = PROGRESS_GRADIENT.get_color((tip - x) / max(width - 1, 1))
-                    ink = fill + fill.get_contrast_text()
-                    cell = (style or Style()) + Style.from_color(ink.rich_color, fill.rich_color)
-                cells.append(Segment(char, cell))
-                x += cell_len(char)
-        return Strip(cells, line.cell_length)
-
-
-class ChangeList(VerticalGroup):
-    """What's changing: a heading, then a row for each resource."""
-
-    def compose(self) -> ComposeResult:
-        with HorizontalGroup():
-            yield Label("", id="changes_heading")
-            yield Label("", id="changes_current")
-        for _ in range(CHANGE_ROWS):
-            with HorizontalGroup(classes="change"):
-                yield Label("", classes="change_title")
-                yield Label("", classes="change_status")
-
-    def show(self, heading: str, changes: Sequence[Change], current: int) -> None:
-        """List the changes under heading, beside a count of what isn't changing."""
-        self.display = bool(changes)
-        are = "is" if current == 1 else "are"
-        self.query_one("#changes_heading", Label).update(heading)
-        self.query_one("#changes_current", Label).update(
-            f"{current} more {are} up to date" if current else "")
-        shown, more = changes_shown(changes)
-        lines = [(change.title, *CHANGE_STATUS[change.status]) for change in shown]
-        if more:
-            lines.append((f"and {more} more", "", "-idle"))
-        for row, line in zip_longest(self.query(".change"), lines):
-            row.display = line is not None
-            if line:
-                title, status, tone = line
-                row.set_class(not status, "-rest")
-                row.query_one(".change_title", Label).update(Content(title))
-                label = row.query_one(".change_status", Label)
-                label.update(status)
-                label.set_classes(f"change_status {tone}")
+        fill = self.get_component_styles("update-button--fill").background
+        ink = Style.from_color((fill + fill.get_contrast_text()).rich_color, fill.rich_color)
+        tip = round(self.progress * self.size.width)
+        filled = line.crop(0, tip)
+        return Strip.join([
+            Strip(Segment.apply_style(filled, post_style=ink), filled.cell_length), line.crop(tip)])
 
 
 class FetchTab(ScrollableContainer):
@@ -284,7 +196,6 @@ class FetchTab(ScrollableContainer):
                         tooltip="Update a single resource by its ID or URL.",
                     )
             with VerticalGroup(id="fetch_more"):
-                yield ChangeList(id="fetch_changes")
                 yield ShortcutRows(id="fetch_shortcuts")
         yield LogPanel(id="log_band")
 
@@ -292,7 +203,7 @@ class FetchTab(ScrollableContainer):
         for attr in ("mq_down", "is_updating", "progress_visible", "progress_total",
                      "progress_done", "progress_title", "interface_running", "download_folder",
                      "current_env", "active_server", "_offer_active", "update_count",
-                     "changes", "current_count", "nothing_installed", "counting", "watched_flash",
+                     "nothing_installed", "counting", "watched_flash",
                      "provision_running", "fetch_layout"):
             self.watch(self.app, attr, self._recompute, init=False)
         for attr in ("username", "is_level_2"):
@@ -330,9 +241,10 @@ class FetchTab(ScrollableContainer):
         elif not app.username:
             return  # blank, or what the startup check said, until the name arrives
         elif app.is_level_2:
-            text = Content.from_markup("$name · Level 2 💛", name=app.username)
+            text = Content.from_markup("[italic]Hail, [bold]$name![/][/] · Level 2 💛", name=app.username)
         else:
-            text = Content.from_markup("$name · couldn't verify your level", name=app.username)
+            text = Content.from_markup(
+                "[italic]Hail, [bold]$name![/][/] · couldn't verify your level", name=app.username)
         self.query_one("#account_label", Label).update(text)
 
     def _can_start(self) -> bool:
@@ -401,12 +313,8 @@ class FetchTab(ScrollableContainer):
             return CardState("Nothing to update yet", first_fit(NOTHING_DETAIL, room), **ready)
         if count:
             s = "" if count == 1 else "s"
-            width = self.query_one("#fetch_detail", Label).size.width or CARD_WIDTH
-            # The list names them where it's showing.
-            names = "" if self.has_class("-roomy") else names_line(
-                [change.title for change in app.changes], width)
             ready["tooltip"] = f"{count} resource{s} ready to fetch. {UPDATE_TOOLTIP}"
-            return CardState(f"update{s} ready", Content(names), count=str(count), **ready)
+            return CardState(f"update{s} ready", Content(""), count=str(count), **ready)
         if count == 0:
             tone = "-success" if app.watched_flash == "success" else ""
             if self._can_start():
@@ -420,13 +328,6 @@ class FetchTab(ScrollableContainer):
         sentence = "Checking for updates…" if app.counting else "Ready to update"
         return CardState(sentence, Content(""), **ready)
 
-    def _changes_heading(self) -> str:
-        if self.app.is_updating:
-            return "UPDATING"
-        if any(change.status == "updated" for change in self.app.changes):
-            return "UPDATED"
-        return "READY TO UPDATE"
-
     def _recompute(self) -> None:
         """Apply current app state to widgets."""
         app = self.app
@@ -439,13 +340,13 @@ class FetchTab(ScrollableContainer):
         digits = self.query_one("#fetch_digits", Digits)
         digits.display = bool(state.count) and self.has_class("-roomy")
         digits.update(state.count)
+        self.query_one("#fetch_headline").set_class(digits.display, "-count")
         sentence = self.query_one("#fetch_sentence", Label)
         spelled = state.count and not digits.display
         sentence.update(Content(f"{state.count} {state.sentence}" if spelled else state.sentence))
         sentence.set_classes(state.tone)
         self.query_one("#fetch_detail", Label).update(state.detail)
         self.query_one("#fetch_percent", Label).update(state.percent)
-        self.query_one(ChangeList).show(self._changes_heading(), app.changes, app.current_count)
 
         button = self.query_one("#update_watched", UpdateButton)
         button.label = state.label

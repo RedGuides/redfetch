@@ -159,6 +159,11 @@ Screen.-tiny, Screen.-short {
     }
 }
 
+/* Beside the big count, the sentence takes its middle row */
+#fetch_headline.-count #fetch_sentence {
+    margin-top: 1;
+}
+
 #fetch_detail_row {
     height: 1;
 }
@@ -183,6 +188,10 @@ Screen.-tiny, Screen.-short {
 /* During an update the fill is the whole button, so it has no bevel */
 #update_watched.-progress {
     border: none;
+}
+
+UpdateButton > .update-button--fill {
+    background: $primary;
 }
 
 #fetch_options, #fetch_account, #fetch_single {
@@ -258,56 +267,10 @@ Screen.-tiny {
     }
 }
 
-/* The biggest windows: the changes get a column of their own, and the log runs under all three */
-#fetch_scroll.-full {
-    #fetch_more {
-        layout: horizontal;
-        max-width: 100%;
-    }
-    #fetch_changes {
-        width: 40;
-        margin: 0 4 0 0;
-    }
-    #fetch_shortcuts {
-        max-width: 56;
-    }
-    #log_band {
-        display: block;
-        margin: 1 0;
-    }
-}
-
-#fetch_changes {
-    margin-bottom: 1;
-}
-
-#changes_heading, .change_title {
-    width: 1fr;
-    text-wrap: nowrap;
-    text-overflow: ellipsis;
-}
-
-#changes_heading, #changes_current, .change.-rest .change_title {
-    color: $text-muted;
-}
-
-.change_status {
-    margin-left: 1;
-    &.-new {
-        color: $text-warning;
-    }
-    &.-idle {
-        color: $text-muted;
-    }
-    &.-busy {
-        color: $text-accent;
-    }
-    &.-done {
-        color: $text-success;
-    }
-    &.-failed {
-        color: $text-error;
-    }
+/* The biggest windows: the log runs under the card and shortcuts */
+#fetch_scroll.-full #log_band {
+    display: block;
+    margin: 1 0;
 }
 
 /* Shortcuts as rows: each column is as wide as its longest name, or wider */

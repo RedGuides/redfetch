@@ -11,7 +11,6 @@ from textual_fspicker import FileOpen, Filters
 # textual framework
 from textual import on
 from textual.app import App, ComposeResult, RenderResult
-from textual.color import Gradient
 from textual.containers import HorizontalGroup
 from textual.content import Content
 from textual.events import Click
@@ -27,9 +26,6 @@ from redfetch import servers
 from redfetch import utils
 from redfetch.tui_modals import FolderPicker, SourceTypeScreen
 
-
-# Red at the tip, fading back to gold
-PROGRESS_GRADIENT = Gradient.from_colors("#ff4d4d", "#ff8a3d", "#ffd166")
 
 RESOURCE_LINK = "[The redfetch resource](https://www.redguides.com/community/resources/redfetch.3177/)"
 

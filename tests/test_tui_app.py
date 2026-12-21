@@ -12,6 +12,7 @@ from types import SimpleNamespace
 
 import pytest
 from rich.cells import cell_len
+from textual.color import Color
 from textual.geometry import Size
 from textual_fspicker.parts import DirectoryNavigation
 from textual.screen import ModalScreen
@@ -122,18 +123,6 @@ def _card(app):
 
 
 NAMES = ("Very Vanilla MQ Live", "rgmercs", "Brewall's EverQuest Maps")
-
-
-def _waiting(names=NAMES):
-    """What the startup check leaves on the app when these have a new version."""
-    return tuple(tui_fetch.Change(name, "outdated") for name in names)
-
-
-def _listed(app):
-    """The list on Fetch: its heading, then each row it shows as "name: status"."""
-    rows = [row for row in app.query(".change") if row.display]
-    return [_text(app, "#changes_heading"), *(
-        ": ".join(filter(None, (str(label.render()) for label in row.query(Label)))) for row in rows)]
 
 
 def _tabs(app):
@@ -617,7 +606,7 @@ def test_level_1_is_told_what_it_gets(app):
 
         app.is_level_2 = True
         await pilot.pause()
-        assert _text(app, "#account_label") == "Bob · Level 2 💛"
+        assert _text(app, "#account_label") == "Hail, Bob! · Level 2 💛"
         assert not app.query_one("#btn_ding", Button).display
 
     _drive(app, steps, size=(64, 18))
@@ -663,6 +652,43 @@ def test_level_2_isnt_offered_maps(app, monkeypatch):
 
     async def steps(pilot):
         await _no_dialog_after_startup(app, pilot)
+
+    _drive(app, steps)
+
+
+def _preview(monkeypatch, **kwargs):
+    """The app as `hatch run dev:preview` runs it. The preview used to stand in for the
+    app's own startup check and update, so it went stale with every change to them. Now it
+    fakes only the network, and these tests break when the network calls it fakes change."""
+    import preview
+
+    monkeypatch.setattr(tui.Redfetch, "load_startup_status", REAL_STARTUP_STATUS)
+    for (module, name), fake in preview.fakes(step=0, **kwargs).items():
+        monkeypatch.setattr(module, name, fake)
+    return preview
+
+
+def test_the_preview_counts_and_updates(app, monkeypatch):
+    preview = _preview(monkeypatch)
+
+    async def steps(pilot):
+        await _until(pilot, lambda: app.update_count == len(preview.WAITING))
+        app.handle_update_watched()
+        await _until(pilot, lambda: not app.is_updating)
+        assert app.progress_done == len(preview.WAITING) + preview.NAVMESHES
+        assert (app.watched_flash, app.update_count) == ("success", 0)
+
+    _drive(app, steps)
+
+
+def test_the_level_1_preview_dings(app, monkeypatch):
+    preview = _preview(monkeypatch, level_2=False)
+
+    async def steps(pilot):
+        await _until(pilot, lambda: app.update_count == len(preview.WAITING) - 1)
+        assert _text(app, "#account_label") == str(tui_fetch.LEVEL_1)
+        app.action_ding_check()
+        await _until(pilot, lambda: app.is_level_2 and app.update_count == len(preview.WAITING))
 
     _drive(app, steps)
 
@@ -749,6 +775,20 @@ def test_startup_says_when_nothing_is_installed(decisions, line):
     """Someone with no maps and nothing watched was told their watched resources are up to
     date. A skip means something of theirs is installed, so that line still fits."""
     assert tui._startup_update_summary(_plan_with(*decisions)) == (0, line)
+
+
+@pytest.mark.parametrize("waiting, listed", [
+    (3, ["2", "1", "3"]),
+    (10, ["2", "1", *(str(n) for n in range(3, 11))]),
+    (12, ["2", "1", *(str(n) for n in range(3, 11)), "and 2 more"]),
+])
+def test_startup_names_what_will_update_in_the_log(monkeypatch, waiting, listed):
+    """Very Vanilla MQ first, then ten names at most."""
+    monkeypatch.setattr(tui.utils, "get_current_vvmq_id", lambda: "2")
+    count, summary = tui._startup_update_summary(_plan_with(*[DOWNLOAD] * waiting))
+    assert count == waiting
+    assert summary.splitlines() == [
+        f"{waiting} resources will download if you press the big button:", *(f"  {name}" for name in listed)]
 
 
 def test_an_update_of_nothing_says_what_to_do(app, monkeypatch):
@@ -1184,7 +1224,6 @@ def test_the_card_fits_its_window(app, size):
     async def steps(pilot):
         app.username = "A_Really_Quite_Long_Username"
         app.is_level_2 = True
-        app.changes = _waiting()
         card = app.query_one("#fetch_card")
         for count in (3, 12):
             app.update_count = count
@@ -1195,9 +1234,6 @@ def test_the_card_fits_its_window(app, size):
                 widget = app.query_one(row)
                 assert app.screen.region.contains_region(widget.region), row
                 assert widget.content_size.width >= widget.render().cell_length, row
-        # Where the names are listed beside the card, its own line leaves them out.
-        named = "" if size == (115, 30) else "Very Vanilla MQ Live, rgmercs and 1 more"
-        assert _card(app)[1] == named
         assert (card.region.x, card.region.width) == (4, 56)
         assert app.query_one("#update_watched").region.height == 5
         assert app.query_one("#fetch_scroll").max_scroll_y == 0
@@ -1205,17 +1241,6 @@ def test_the_card_fits_its_window(app, size):
             assert app.query_one("#account_label").region.bottom == app.query_one(Footer).region.y
 
     _drive(app, steps, size=size)
-
-
-def test_the_names_that_fit_come_first():
-    names = ["Very Vanilla MQ Live", "rgmercs", "Brewall's EverQuest Maps"]
-    assert tui_fetch.names_line(names, 56) == "Very Vanilla MQ Live, rgmercs and 1 more"
-    assert tui_fetch.names_line(names, 36) == "Very Vanilla MQ Live and 2 more"
-    assert tui_fetch.names_line(names, 10) == "Very Vanilla MQ Live and 2 more"  # the label cuts it
-    assert tui_fetch.names_line(names[:2], 56) == "Very Vanilla MQ Live and rgmercs"
-    assert tui_fetch.names_line(names, 80) == "Very Vanilla MQ Live, rgmercs and Brewall's EverQuest Maps"
-    assert tui_fetch.names_line(names[:1], 56) == "Very Vanilla MQ Live"
-    assert tui_fetch.names_line([], 56) == ""
 
 
 @pytest.mark.parametrize("width, listed", [
@@ -1249,19 +1274,18 @@ def test_the_footer_lists_the_keys_it_has_room_for(app, width, listed):
 
 
 def test_a_small_window_keeps_the_card_to_six_rows(app):
-    """40x10 as drawn: the sentence, the names, a three-row button and the checkbox fill what's
+    """40x10 as drawn: the sentence, a muted line, a three-row button and the checkbox fill what's
     between the tabs and the footer. The name line and the server dropdown need a bigger window."""
     async def steps(pilot):
         app.username = "Redbot"
         app.is_level_2 = True
-        app.changes = _waiting()
         app.update_count = 3
         await pilot.pause()
         rows = [app.query_one(row).region for row in (
             "#fetch_sentence", "#fetch_detail", "#update_watched", "#auto_run_vvmq")]
         assert [(row.y, row.height) for row in rows] == [(3, 1), (4, 1), (5, 3), (8, 1)]
         assert rows[-1].bottom == app.query_one(Footer).region.y
-        assert _card(app)[:2] == ("3 updates ready", "Very Vanilla MQ Live and 2 more")
+        assert _card(app)[0] == "3 updates ready"
 
         card, checkbox = app.query_one("#fetch_card"), app.query_one("#auto_run_vvmq", Checkbox)
         assert (card.region.x, card.region.width) == (2, 36)
@@ -1277,7 +1301,7 @@ def test_a_small_window_keeps_the_card_to_six_rows(app):
 def test_fetch_grows_at_the_sizes_it_was_drawn_for():
     """A tab's room is its window less eight columns and four rows. More joins the card under
     it from 64x40, and beside it from 114x24, where the longest shortcut still fits whole. From
-    158x40 the changes have a column to themselves and the log runs under all three."""
+    158x40 the log runs under them."""
     def layout(width, height):
         return tui_fetch.fetch_layout(Size(width - 8, height - 4))
 
@@ -1298,13 +1322,11 @@ def test_fetch_grows_at_the_sizes_it_was_drawn_for():
     ((160, 45), "full", "Fetch|Servers|Settings"),
 ])
 def test_a_bigger_window_adds_to_fetch(app, size, layout, tabs):
-    """The count drawn big, the box for one resource, what's changing and the shortcuts, with
-    nothing cut off and nothing to scroll. A tab has no purpose once Fetch shows its content."""
+    """The count drawn big, the box for one resource and the shortcuts, with nothing cut off
+    and nothing to scroll. A tab has no purpose once Fetch shows its content."""
     async def steps(pilot):
         app.username = "Redbot"
         app.is_level_2 = True
-        app.changes = _waiting()
-        app.current_count = 10
         app.update_count = 3
         await pilot.pause()
         more = layout != "card"
@@ -1321,47 +1343,22 @@ def test_a_bigger_window_adds_to_fetch(app, size, layout, tabs):
         if not more:
             return
 
-        assert _listed(app) == ["READY TO UPDATE", *(f"{name}: new version" for name in NAMES)]
-        assert _text(app, "#changes_current") == "10 more are up to date"
-        assert app.query_one("#fetch_sentence").region.y == app.query_one("#fetch_digits").region.bottom - 1
+        assert app.query_one("#fetch_sentence").region.y == app.query_one("#fetch_digits").region.y + 1
         shortcuts = [button for button in app.query("#fetch_shortcuts Button") if button.display]
         assert len(shortcuts) > 10
         for widget in (*app.query("#fetch_more Label"), *shortcuts):
             if not widget.region:
-                continue  # a row the list has no name for
+                continue
             assert app.screen.region.contains_region(widget.region), widget
             text = widget.label if isinstance(widget, Button) else widget.render()
             assert widget.content_size.width >= text.cell_length, text
         card, column = app.query_one("#fetch_card").region, app.query_one("#fetch_more").region
-        changes, rows = app.query_one("#fetch_changes").region, app.query_one("#fetch_shortcuts").region
+        rows = app.query_one("#fetch_shortcuts").region
         if layout == "stack":
             assert (column.x, column.width) == (card.x, card.width) and column.y > card.bottom
         else:
             assert (column.x, column.y) == (card.right + 4, card.y + 2)
-        if layout == "full":
-            assert (rows.x, rows.y) == (changes.right + 4, changes.y)
-        else:
-            assert (rows.x, rows.y) == (changes.x, changes.bottom + 1)
-
-    _drive(app, steps, size=size)
-
-
-@pytest.mark.parametrize("size", [(64, 40), (114, 24), (158, 40)])
-def test_the_longest_list_fits_the_smallest_window_that_shows_it(app, size):
-    """Four names and a count of the rest is the most it takes, so a first run with forty
-    downloads scrolls nothing and pushes no shortcut off the window."""
-    async def steps(pilot):
-        app.username = "Redbot"
-        app.is_level_2 = True
-        app.changes = _waiting([f"Resource {n}" for n in range(40)])
-        app.update_count = 40
-        await pilot.pause()
-        assert _card(app)[0] == "40 updates ready"
-        assert _listed(app) == [
-            "READY TO UPDATE", *(f"Resource {n}: new version" for n in range(4)), "and 36 more"]
-        fetch = app.query_one("#fetch_scroll")
-        assert (fetch.max_scroll_x, fetch.max_scroll_y) == (0, 0)
-        assert app.query_one("#fetch_shortcuts").region.bottom <= app.query_one(Footer).region.y
+        assert (rows.x, rows.y) == (column.x, column.y)
 
     _drive(app, steps, size=size)
 
@@ -1371,8 +1368,8 @@ def test_resizing_moves_things_without_rebuilding_them(app, monkeypatch):
     under way survive it. Whoever was on the Shortcuts tab is taken to them on Fetch.
 
     The update is a real one, held part way while the window goes through each of the five
-    sizes it was drawn at. At every one the card, the button's fill, the list, both logs and
-    the lock on Settings tell the same story, and what the sync reports in the smallest window
+    sizes it was drawn at. At every one the card, the button's fill, both logs and the lock
+    on Settings tell the same story, and what the sync reports in the smallest window
     is there in the next. Then it finishes as it would have."""
     hold = asyncio.Event()
 
@@ -1399,14 +1396,13 @@ def test_resizing_moves_things_without_rebuilding_them(app, monkeypatch):
         tabs = app.query_one(TabbedContent)
         box, button = app.query_one("#resource_id_input", Input), app.query_one("#update_watched")
         logs = list(app.query(tui.PrintCapturingLog))
-        app.changes = _waiting()
         app.update_count = 3
         tabs.active = "shortcuts"
         box.value = "123"
         app.handle_update_watched()
         await _until(pilot, lambda: app.progress_visible)
 
-        async def resize(width, height, layout, done, under_way, statuses):
+        async def resize(width, height, layout, done, under_way):
             await pilot.resize_terminal(width, height)
             await _until(pilot, lambda: app.size == (width, height) and app.fetch_layout == layout)
             await pilot.pause()
@@ -1420,20 +1416,17 @@ def test_resizing_moves_things_without_rebuilding_them(app, monkeypatch):
                 f"Updating {done + 1} of 3", under_way, f"{100 * done // 3}%", "Stop 🛑")
             assert button.size.height == (3 if height == 10 else 5)
             assert filled(button) == round(button.size.width * done / 3)
-            assert _listed(app) == ["UPDATING", *(
-                f"{name}: {status}" for name, status in zip(NAMES, statuses))]
-            assert bool(app.query_one("#fetch_changes").region) is (layout != "card")
             assert all("needle" in log.lines for log in logs)
             assert bool(app.query_one("#log_band").region) is (layout == "full")
             assert app.query_one("#settings_locked").display
             assert _text(app, "#settings_locked") == "Locked while an update runs."
 
-        second = (1, NAMES[1], ("done", "downloading", "waiting"))
+        second = (1, NAMES[1])
         await resize(120, 30, "columns", *second)
         await resize(40, 10, "card", *second)
         for event in (("done", "2", "downloaded"), ("start", "3", NAMES[2])):
             app._show_sync_progress(event)
-        third = (2, NAMES[2], ("done", "done", "downloading"))
+        third = (2, NAMES[2])
         await resize(64, 40, "stack", *third)
         await resize(160, 45, "full", *third)
         await resize(64, 18, "card", *third)
@@ -1442,7 +1435,6 @@ def test_resizing_moves_things_without_rebuilding_them(app, monkeypatch):
         await _until(pilot, lambda: not app.is_updating)
         await pilot.pause()
         assert _card(app)[0] == "Everything is up to date" and button.progress is None
-        assert _listed(app) == ["UPDATED", *(f"{name}: updated just now" for name in NAMES[:2])]
         assert not app.query_one("#settings_locked").display and box.value == "123"
 
     _drive(app, steps, size=(64, 18))
@@ -1500,61 +1492,6 @@ def test_the_palette_updates_one_resource_only_where_its_box_shows(app, size, of
         assert app.query_one("#fetch_single").display is offered
 
     _drive(app, steps, size=size)
-
-
-def test_a_long_list_shows_what_is_under_way():
-    """Five rows: four names and a count of the rest. During an update the four start at the
-    first one that isn't finished, and the list stays full to the end."""
-    def shown(*statuses):
-        changes = [tui_fetch.Change(str(n), status) for n, status in enumerate(statuses)]
-        rows, more = tui_fetch.changes_shown(changes)
-        return "".join(change.title for change in rows), more
-
-    assert shown(*["outdated"] * 5) == ("01234", 0)
-    assert shown(*["outdated"] * 40) == ("0123", 36)
-    assert shown("done", "done", "downloading", "done", "waiting", "waiting", "waiting") == ("2345", 3)
-    assert shown(*["done"] * 6, "downloading") == ("3456", 3)
-    assert shown(*["updated"] * 7) == ("0123", 3)
-
-
-@pytest.mark.parametrize("outcome, after", [
-    (UPDATED, ["UPDATED", "Very Vanilla MQ Live: updated just now", "rgmercs: updated just now"]),
-    (SyncOutcome(success=False, status="failed"),
-     ["READY TO UPDATE", *(f"{name}: new version" for name in NAMES)]),
-])
-def test_the_list_follows_an_update(app, monkeypatch, outcome, after):
-    """Each name says where it stands while the update runs, then what came in. An update that
-    didn't go through leaves the list as it was, like the count."""
-    finish = asyncio.Event()
-
-    async def run(self, resource_ids=None):
-        for event in (("total", 3, None), ("start", "1", NAMES[0]), ("done", "1", "downloaded"),
-                      ("start", "2", NAMES[1])):
-            self._show_sync_progress(event)
-        await finish.wait()
-        self._show_sync_progress(("done", "2", "downloaded"))
-        return outcome
-
-    monkeypatch.setattr(tui.Redfetch, "run_synchronization", run)
-
-    async def steps(pilot):
-        app.changes = _waiting()
-        app.update_count = 3
-        app.handle_update_watched()
-        await _until(pilot, lambda: app.progress_visible)
-        await pilot.pause()
-        assert _listed(app) == [
-            "UPDATING", "Very Vanilla MQ Live: done", "rgmercs: downloading",
-            "Brewall's EverQuest Maps: waiting"]
-        finish.set()
-        await _until(pilot, lambda: not app.is_updating)
-        await pilot.pause()
-        assert _listed(app) == after
-        if outcome is UPDATED:
-            app._show_sync_progress(("total", 0, None))  # what came in isn't waiting on the next update
-            assert app.changes == ()
-
-    _drive(app, steps, size=(120, 30))
 
 
 @pytest.mark.skipif(sys.platform != "win32", reason="redfetch only starts MacroQuest on Windows")
@@ -1713,8 +1650,8 @@ def _cells(strip):
 
 def test_the_button_fills_as_the_update_goes(app, monkeypatch):
     """The big button is the progress bar. The fill takes all five of its rows, bevel included,
-    red at the tip and more golden behind, as the bar on Servers is. White text on it was
-    unreadable, so the label is dark as far as the fill has got."""
+    in one calm colour: the theme's primary, as the bar on Servers is. The label on it is in
+    the colour Textual picks for text on that background."""
     finish = _sync_returns(monkeypatch, UPDATED)  # one of its two is done
 
     async def steps(pilot):
@@ -1728,19 +1665,19 @@ def test_the_button_fills_as_the_update_goes(app, monkeypatch):
         await pilot.pause()
         assert (button.progress, button.size) == (0.5, Size(56, 5))
         assert _card(app)[2:] == ("50%", "Stop 🛑")
+        fill = Color.parse(app.theme_variables["primary"])
         for y in range(5):
             row = _cells(button.render_line(y))
             ground = row[-1][1].bgcolor
             assert [style.bgcolor != ground for _, style in row] == [True] * 28 + [False] * 28
             # What the fill hasn't reached is the button as Textual draws it.
             assert row[28:] == _cells(Button.render_line(button, y))[28:]
-            far, tip = (row[x][1].bgcolor.triplet for x in (0, 27))
-            assert (tip.red, far.red) == (255, 255) and tip.green < far.green
+            assert {style.bgcolor for _, style in row[:28]} == {fill.rich_color}
         label = _cells(button.render_line(2))
         assert "".join(char for char, _ in label).split() == ["Stop", "🛑🛑"]  # two cells wide
         assert [char for char, _ in label[24:28]] == list("Stop")
-        assert all(sum(style.color.triplet) < 100 for _, style in label[24:28])
-        assert sum(label[29][1].color.triplet) > 600
+        ink = (fill + fill.get_contrast_text()).rich_color
+        assert all(style.color == ink for _, style in label[24:28])
 
         finish.set()
         await _until(pilot, lambda: not app.is_updating)

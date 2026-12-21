@@ -41,7 +41,7 @@ from redfetch import desktop_shortcut
 from redfetch import laa
 from redfetch.sync_types import ExecutionPlan, SyncEvent, SyncOutcome
 from redfetch.runtime_errors import display_fatal_error
-from redfetch.tui_fetch import Change, FetchTab, fetch_layout
+from redfetch.tui_fetch import FetchTab, fetch_layout
 from redfetch.tui_log import LogPanel, PrintCapturingLog
 from redfetch.tui_modals import EQFolderScreen, MapsScreen, UninstallScreen, _TuiPostUpdate
 from redfetch.tui_servers import BUSY_MESSAGE, ProvisionProgress, ServersTab, TextButton
@@ -57,18 +57,20 @@ MEDIUM, WIDE, HUGE = 64, 108, 160
 FOOTER_ROOM = {
     "start_interface": MEDIUM, "stop_interface": MEDIUM, "cycle_theme": MEDIUM, "focus_search": 100,
 }
+# The startup line names this many of what's waiting, then counts the rest.
+LOGGED_NAMES = 10
 
 
-def _changes(execution_plan: ExecutionPlan) -> tuple[Change, ...]:
-    """What Update will fetch and why, Very Vanilla MQ first."""
+def _waiting_names(execution_plan: ExecutionPlan) -> list[str]:
+    """What Update will fetch, Very Vanilla MQ first."""
     vvmq_id = utils.get_current_vvmq_id()
     downloads = [a for a in execution_plan.actions.values() if a.action == "download"]
     downloads.sort(key=lambda action: action.resource_id != vvmq_id)
-    return tuple(Change(action.title or action.resource_id, action.reason) for action in downloads)
+    return [action.title or action.resource_id for action in downloads]
 
 
 def _startup_update_summary(execution_plan: ExecutionPlan) -> tuple[int, str]:
-    """Badge count and startup line, counting every download so both match what Update fetches."""
+    """Badge count and startup lines, counting every download so both match what Update fetches."""
     count = execution_plan.action_counts().get("download", 0)
     if not count:
         nothing = execution_plan.nothing_installed()
@@ -79,7 +81,12 @@ def _startup_update_summary(execution_plan: ExecutionPlan) -> tuple[int, str]:
         for action in execution_plan.actions.values()
     ) else "download"
     s = "" if count == 1 else "s"
-    return count, f"{count} resource{s} will {verb} if you press the big button."
+    names = _waiting_names(execution_plan)
+    listed = names[:LOGGED_NAMES]
+    if len(names) > LOGGED_NAMES:
+        listed.append(f"and {len(names) - LOGGED_NAMES} more")
+    return count, "\n".join(
+        [f"{count} resource{s} will {verb} if you press the big button:", *(f"  {name}" for name in listed)])
 
 
 class AppTabs(TabbedContent):
@@ -129,9 +136,6 @@ class Redfetch(App):
     is_level_2: reactive[bool | None] = reactive(None)
     # Startup update check: None = unknown, int = resources to be fetched
     update_count: reactive[int | None] = reactive(None)
-    # What an update will fetch, is fetching or just fetched, and how many more are up to date
-    changes: reactive[tuple[Change, ...]] = reactive(())
-    current_count: reactive[int] = reactive(0)
     # True when nothing is installed and nothing will be
     nothing_installed: reactive[bool] = reactive(False)
     # True while the startup check is counting
@@ -175,7 +179,6 @@ class Redfetch(App):
         super().__init__()
         # Set before compose: the tabs read these, and widgets with a CSS transition miss a later theme.
         self.set_reactive(Redfetch.current_env, config.settings.ENV)
-        self._changing: dict[str, str] = {}  # the title of each resource an update has started
         self.load_env_state()
         self.theme = config.settings.get('THEME', 'textual-dark')
 
@@ -670,8 +673,6 @@ class Redfetch(App):
         self.download_folder = settings_for_env.DOWNLOAD_FOLDER or ""
         # These were about the last client or server.
         self.update_count = None
-        self.changes = ()
-        self.current_count = 0
         self.nothing_installed = False
         self.watched_flash = None
         active = servers.get_active_server(env) if servers.is_multi_server(env) else None
@@ -988,7 +989,6 @@ class Redfetch(App):
     @work(group="update_group")
     async def _update_watched_worker(self) -> None:
         print("Starting update of all watched & special resources, please wait...")
-        waiting = self.changes
         try:
             outcome = await self.run_synchronization()
             # Decide and ask while is_updating still blocks client switches and a second update.
@@ -996,9 +996,6 @@ class Redfetch(App):
             self.progress_visible = False
             if outcome:
                 plan = outcome.execution_plan
-                waiting = tuple(
-                    Change(title, "updated") for title, status in self.changes if status == "done")
-                self.current_count = plan.action_counts()["skip"] if plan else 0
                 self.nothing_installed = bool(plan and plan.nothing_installed())
                 self.update_count = 0
             self.watched_flash = self._report_outcome(outcome)
@@ -1012,7 +1009,6 @@ class Redfetch(App):
             if outcome or offering:
                 self.set_timer(6, self._clear_watched_flash)
         finally:
-            self.changes = waiting  # as they were, unless the update went through
             self.progress_visible = False
             self._offer_active = False
             self.is_updating = False
@@ -1029,31 +1025,15 @@ class Redfetch(App):
             case ("total", int(total), _):
                 self.progress_done, self.progress_title = 0, ""
                 self.progress_total = total
-                self._changing = {}
-                self.changes = tuple(
-                    Change(title, "waiting") for title, status in self.changes if status != "updated")
             case ("add_total", int(extra), _):
                 # The navmesh phase names no files as it goes.
                 self.progress_title = "Nav meshes"
                 self.progress_total += extra
             case ("start", str(resource_id), title):
-                self.progress_title = self._changing[resource_id] = title or resource_id
-                self._move_change(self.progress_title, "waiting", "downloading")
-            case ("done", str(resource_id), result):
+                self.progress_title = title or resource_id
+            case ("done", _, _):
                 self.progress_done += 1
-                if title := self._changing.get(resource_id):
-                    self._move_change(
-                        title, "downloading", "done" if result == "downloaded" else "failed")
         self.progress_visible = self.progress_total > 0
-
-    def _move_change(self, title: str, was: str, status: str) -> None:
-        """Give a change its new status; one the count didn't expect joins the end."""
-        changes = list(self.changes)
-        if Change(title, was) in changes:
-            changes[changes.index(Change(title, was))] = Change(title, status)
-        else:
-            changes.append(Change(title, status))
-        self.changes = tuple(changes)
 
     async def run_synchronization(self, resource_ids=None) -> SyncOutcome:
         try:
@@ -1119,11 +1099,9 @@ class Redfetch(App):
 
     @work(group="update_group")
     async def _update_single_resource_worker(self, resource_id: str) -> None:
-        waiting, self.changes = self.changes, ()  # the list shows this one alone until it's done
         try:
             outcome = await self.run_synchronization([resource_id])
         finally:
-            self.changes = waiting
             self.progress_visible = False
             self.is_updating = False
         if not self.is_running:  # quitting cancels the sync, and the input is gone
@@ -1224,8 +1202,6 @@ class Redfetch(App):
 
         plan = prepared.execution_plan
         count, summary = _startup_update_summary(plan)
-        self.changes = _changes(plan)
-        self.current_count = plan.action_counts()["skip"]
         self.nothing_installed = not count and plan.nothing_installed()
         self.update_count = count
         print(summary)
