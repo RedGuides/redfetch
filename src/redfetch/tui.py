@@ -150,6 +150,7 @@ class Redfetch(App):
     provision_running: reactive[bool] = reactive(False, bindings=True)
     provision_cancellable: reactive[bool] = reactive(False)
     provision_label = provision_slug = ""  # the server being set up, for Fetch and Servers to name
+    server_files_eqpath = ""  # the folder a patcher download or a 4GB change is working in
     _provision_cancel: threading.Event
 
     # True while the post-update prompts are up
@@ -710,13 +711,13 @@ class Redfetch(App):
         self.load_env_state()
         self.notify(f"Server: {config.BARE_SERVER_LABEL}")
 
-    def install_active_patcher(self) -> None:
-        """Fetch the active server's own patcher."""
+    def install_patcher(self, context: servers.ServerContext) -> None:
+        """Fetch a server's own patcher into its EverQuest folder."""
         if self.server_files_busy:
             return
-        context = servers.active_server_context(self.current_env)
         if not patcher.has_download(context):
             return
+        self.server_files_eqpath = context.eqpath
         self.patcher_install_running = True
         self.notify(f"Downloading the {context.label} patcher...", markup=False)
         self._install_patcher_worker(context)
@@ -739,13 +740,13 @@ class Redfetch(App):
         finally:
             self.patcher_install_running = False
 
-    def enable_active_laa(self) -> bool:
-        """Set the 4GB flag on the active server's eqgame.exe."""
+    def enable_laa(self, context: servers.ServerContext) -> bool:
+        """Set the 4GB flag on a server's eqgame.exe."""
         if self.server_files_busy:
             return False
-        context = servers.active_server_context(self.current_env)
         if laa.status(context.eqpath).state is not laa.LaaState.OFF:
             return False
+        self.server_files_eqpath = context.eqpath
         self.laa_enable_running = True
         self._enable_laa_worker(context)
         return True

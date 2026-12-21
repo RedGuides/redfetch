@@ -376,7 +376,7 @@ ShortcutRows.-stacked {
 }
 
 /* A button that reads as plain text until it's pointed at or has the focus */
-#server_actions Button, #server_links.-links Button, #dx9_dismiss, #terminal_dismiss {
+#dx9_dismiss, #terminal_dismiss {
     min-width: 0;
     text-style: none;
     background: transparent;
@@ -768,10 +768,16 @@ Screen.-tiny HintLine {
     display: none;
 }
 
-/* Servers: the list, then the active server's own rows, under it or in a column beside it */
+/* Servers: the list, and a panel about the highlighted server, beside it or under it */
 
+/* Like Settings, the page keeps to 112 cells in the middle of a bigger window */
 #servers_scroll {
     overflow-x: hidden;
+    align-horizontal: center;
+}
+
+#servers_body, #dx9_notice {
+    max-width: 112;
 }
 
 #dx9_notice {
@@ -811,20 +817,39 @@ Screen.-narrow {
     color: $text-warning;
 }
 
-#server_actions .settings_heading {
+#servers_body {
+    layout: horizontal;
+}
+
+#server_browser {
+    width: 42;
+    margin-top: 1;
+}
+
+.servers_heading {
     width: 1fr;
+    padding: 0 1;
+    color: $text-secondary;
+    text-style: bold;
     text-wrap: nowrap;
     text-overflow: ellipsis;
 }
 
-#server_actions Button {
-    margin-left: 2;
+/* A one-line button is a block with two cells either side of its label */
+#server_add, #server_rows Button, #server_foot Button {
+    min-width: 0;
+    padding: 0 1;
+    text-style: none;
 }
 
-#server_delete {
-    color: $text-error;
-    &:focus {
-        color: $block-cursor-foreground;
+/* Beside the panel the list has the servers to add in it, so Add is for where it hasn't */
+#server_add {
+    display: none;
+    color: $text-primary;
+    background: $primary-muted;
+    &:hover {
+        color: $text;
+        background: $primary;
     }
 }
 
@@ -840,41 +865,128 @@ Screen.-narrow {
     & > .option-list--option {
         padding: 0 1;
     }
+    /* The highlighted row is the panel's colour, so beside the panel it runs into it */
+    & > .option-list--option-highlighted {
+        color: $foreground;
+        background: $panel;
+        text-style: bold;
+    }
+    /* A shade lighter while the list has the focus */
+    &:focus > .option-list--option-highlighted {
+        background: $panel-lighten-1;
+    }
+    /* The heading over the servers to add */
+    & > .option-list--option-disabled {
+        color: $text-secondary;
+        text-style: bold;
+    }
 }
 
-#active_server_panel {
+#server_panel {
+    width: 1fr;
     margin-top: 1;
+    padding: 1 3;
+    background: $panel;
 }
 
-#active_server_panel .setting_name {
+#server_title {
+    width: 1fr;
+    text-style: bold;
+    text-wrap: nowrap;
+    text-overflow: ellipsis;
+}
+
+#server_about {
+    width: 100%;
+    margin-bottom: 1;
+    color: $text-muted;
+}
+
+/* The one loud thing on a panel: switching to the server, or the two ways to set it up */
+#server_switch {
+    width: 34;
+    margin-bottom: 1;
+}
+
+#server_choices {
+    display: none;
+    margin-bottom: 1;
+    Button {
+        width: 1fr;
+        min-width: 0;
+    }
+}
+
+#server_make_folder {
+    margin-left: 2;
+}
+
+.check_mark {
+    width: 2;
+    color: $text-success;
+}
+
+Check.-todo .check_mark {
+    color: $text-warning;
+}
+
+#server_rows .setting_name {
     width: 16;
 }
 
-/* Under the list the last two rows are links that share a line */
-#server_links.-links {
-    layout: horizontal;
-    Setting {
-        width: auto;
-        margin-right: 3;
+/* The panel is already the colour a focused row takes elsewhere */
+#server_panel Setting:focus-within {
+    background: $panel-lighten-1;
+}
+
+/* What a row can do is coloured text at its end */
+#server_rows Button {
+    color: $text-accent;
+    background: transparent;
+    &:hover {
+        background: $block-hover-background;
     }
-    .setting_name, StatusValue {
-        display: none;
+}
+
+/* What a row is waiting on is the one filled button among them */
+#server_rows #server_patcher, #server_rows #server_laa {
+    color: $text-warning;
+    background: $warning-muted;
+    text-style: bold;
+    &:hover {
+        color: $text;
+        background: $warning;
     }
-    .setting_control {
-        width: auto;
-    }
+}
+
+#server_foot {
+    margin-top: 1;
     Button {
-        margin-left: 0;
+        margin-right: 2;
+        color: $foreground;
+        background: $surface-lighten-1;
+        &:hover {
+            background: $surface-lighten-2;
+        }
+    }
+    Button.-danger {
+        color: $text-error;
+        background: $error-muted;
+        &:hover {
+            color: $text;
+            background: $error;
+        }
     }
 }
 
-/* In a column of their own they are rows, with a button like the rest */
-#server_links Button {
-    padding: 0 1;
+#servers_body #server_add:focus, #servers_body #server_rows Button:focus, #servers_body #server_foot Button:focus {
+    color: $block-cursor-foreground;
+    background: $block-cursor-background;
+    text-style: $block-cursor-text-style;
 }
 
-#server_links.-links Button {
-    padding: 0;
+#server_provision {
+    display: none;
 }
 
 #provision_status {
@@ -902,26 +1014,81 @@ Screen.-narrow {
     color: $text-muted;
 }
 
-/* A narrow tab shortens the names, and leaves Rename and Remove to a wider one */
-#servers_scroll.-snug {
-    #active_server_panel .setting_name {
-        width: 10;
+/* The big panel says what Enter does, so the line about it is for the small one */
+#servers_scroll HintLine {
+    display: none;
+}
+
+/* Too narrow for two columns, the panel goes under the list, and its big buttons are a line each */
+#servers_scroll.-stacked {
+    #servers_body {
+        layout: vertical;
     }
-    #server_rename, #server_delete {
+    #server_browser {
+        width: 100%;
+        margin: 0 0 1 0;
+    }
+    #server_add, HintLine {
+        display: block;
+    }
+    #server_panel {
+        width: 100%;
+        margin: 0;
+        padding: 0 1;
+    }
+    #server_about {
         display: none;
+    }
+    #server_switch, #server_choices Button {
+        width: auto;
+        min-width: 0;
+        height: 1;
+        margin: 0 0 1 0;
+        padding: 0 1;
+        border: none;
+    }
+    #server_choices {
+        layout: vertical;
+        margin-bottom: 0;
+    }
+    #server_rows .setting_name {
+        margin-right: 1;
     }
 }
 
-#servers_scroll.-columns {
-    #servers_body {
-        layout: horizontal;
+/* A window under 18 rows keeps the row for content */
+Screen.-tiny #servers_scroll HintLine {
+    display: none;
+}
+
+/* A narrow tab shortens the names */
+#servers_scroll.-snug #server_rows .setting_name {
+    width: 10;
+}
+
+/* What the panel shows goes by where its server stands */
+#server_panel.-playing #server_switch {
+    display: none;
+}
+
+#server_panel.-offer {
+    #server_switch {
+        display: none;
     }
-    #server_browser {
-        width: 42;
-        margin: 1 6 0 0;
+    #server_choices {
+        display: block;
     }
-    #active_server_panel {
-        width: 1fr;
+}
+
+#server_panel.-setup {
+    #server_switch, #server_choices, #server_rows, #server_about {
+        display: none;
+    }
+    #server_title_row {
+        margin-bottom: 1;
+    }
+    #server_provision {
+        display: block;
     }
 }
 

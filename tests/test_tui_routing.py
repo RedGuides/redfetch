@@ -32,6 +32,7 @@ class FakeApp(SimpleNamespace):
 
     is_updating = interface_running = provision_running = False
     patcher_install_running = laa_enable_running = False
+    server_files_eqpath = ""
     updates_busy = tui.Redfetch.updates_busy
     settings_busy = tui.Redfetch.settings_busy
     server_files_busy = tui.Redfetch.server_files_busy
@@ -157,11 +158,12 @@ class FakeButton:
         self._tooltip = Content.from_markup(value) if isinstance(value, str) else value
 
 
-def _patcher_button(*, context, running=False, enabling=False):
+def _patcher_button(*, context, running=False, enabling=False, elsewhere=False):
     """Drive ServersTab._refresh_patcher_button with stand-ins; real patcher gates."""
     button = FakeButton()
     tab = SimpleNamespace(
-        app=FakeApp(patcher_install_running=running, laa_enable_running=enabling),
+        app=FakeApp(patcher_install_running=running, laa_enable_running=enabling,
+                    server_files_eqpath="D:/another" if elsewhere else context.eqpath),
         query_one=lambda selector, _type=None: button,
     )
     tui_servers.ServersTab._refresh_patcher_button(tab, context)
@@ -204,6 +206,14 @@ def test_patcher_button_disabled_while_downloading(tmp_path):
     assert "Downloading" in button.tooltip.plain
 
 
+def test_another_servers_download_is_no_news_here(tmp_path):
+    """The panel follows the highlight, so it can be on a server the download isn't for.
+    Get still waits, since only one server's files change at a time."""
+    button = _patcher_button(context=_context(tmp_path), running=True, elsewhere=True)
+    assert button.disabled is True
+    assert "Downloading" not in button.tooltip.plain
+
+
 def test_patcher_button_keeps_free_text_labels_literal(tmp_path):
     """Tooltips are a markup sink, and escape() misses any tag that isn't [a-z#/@]-initial.
 
@@ -236,7 +246,7 @@ def test_patcher_button_explains_a_patcher_with_no_link(tmp_path):
 
 @pytest.mark.parametrize(
     "flag", ["patcher_install_running", "laa_enable_running", "provision_running"])
-def test_install_active_patcher_refuses_while_busy(flag):
+def test_install_patcher_refuses_while_busy(tmp_path, flag):
     """A second press must not start a second download, and the payload move
     must not race an LAA rewrite of eqgame.exe."""
     calls = []
@@ -246,22 +256,23 @@ def test_install_active_patcher_refuses_while_busy(flag):
         _install_patcher_worker=lambda ctx: calls.append("worker"),
     )
     setattr(app, flag, True)
-    tui.Redfetch.install_active_patcher(app)
+    tui.Redfetch.install_patcher(app, _context(tmp_path))
     assert calls == []
 
 
-def test_install_active_patcher_starts_and_latches(monkeypatch, tmp_path):
+def test_install_patcher_starts_and_latches(tmp_path):
+    """It takes whichever server the panel is about, and says whose folder it's working in."""
     started = []
     app = FakeApp(
         current_env="EMU",
         notify=lambda *a, **k: None,
         _install_patcher_worker=lambda ctx: started.append(ctx.label),
     )
-    monkeypatch.setattr(tui.servers, "active_server_context", lambda env: _context(tmp_path))
 
-    tui.Redfetch.install_active_patcher(app)
+    tui.Redfetch.install_patcher(app, _context(tmp_path))
 
     assert app.patcher_install_running is True  # the reentry latch
+    assert app.server_files_eqpath == str(tmp_path)
     assert started == ["Project Lazarus"]
 
 
@@ -414,7 +425,7 @@ def test_servers_tab_watches_the_flags_its_buttons_show():
     tab = SimpleNamespace(
         app=SimpleNamespace(),
         watch=lambda obj, attr, callback, init=True: watched.append(attr),
-        _recompute=lambda: None, _refresh_buttons=lambda: None,
+        _recompute=lambda: None, _refresh_panel=lambda: None,
     )
     tui_servers.ServersTab.on_mount(tab)
     flags = {"patcher_install_running", "laa_enable_running", "provision_cancellable"}
@@ -598,13 +609,12 @@ def test_pressing_the_eqhost_button_opens_the_shortcut():
     assert opened == [tui_servers.shortcuts.find_openable("eqhost")]
 
 
-def _write_app(monkeypatch, context, **flags):
+def _write_app(**flags):
     notices = []
     fields = dict(
         current_env="EMU",
         notify=lambda msg, **kw: notices.append((str(msg), kw)),
     )
-    monkeypatch.setattr(tui.servers, "active_server_context", lambda env: context)
     return FakeApp(**{**fields, **flags}), notices
 
 
@@ -619,7 +629,8 @@ def _laa_button(*, context, running=False, enabling=False):
     """Drive ServersTab._refresh_laa_button with stand-ins; the real laa gates."""
     button = FakeButton()
     tab = SimpleNamespace(
-        app=FakeApp(patcher_install_running=running, laa_enable_running=enabling),
+        app=FakeApp(patcher_install_running=running, laa_enable_running=enabling,
+                    server_files_eqpath=context.eqpath),
         query_one=lambda selector, _type=None: button,
     )
     tui_servers.ServersTab._refresh_laa_button(tab, context)
@@ -690,22 +701,23 @@ def test_laa_button_keeps_free_text_literal(tmp_path):
     assert "PEQ [TAKP]" in button.tooltip.plain
 
 
-def _laa_app(monkeypatch, context, **flags):
+def _laa_app(**flags):
     runs = []
     laa_fields = dict(
         _enable_laa_worker=lambda ctx: runs.append(ctx.label),
     )
-    app, notices = _write_app(monkeypatch, context, **{**laa_fields, **flags})
+    app, notices = _write_app(**{**laa_fields, **flags})
     return app, notices, runs
 
 
-def test_enable_active_laa_starts_and_latches(monkeypatch, tmp_path):
+def test_enable_laa_starts_and_latches(tmp_path):
     folder = _laa_folder(tmp_path)
-    app, notices, runs = _laa_app(monkeypatch, _context(tmp_path, eqpath=str(folder)))
+    app, notices, runs = _laa_app()
 
-    assert tui.Redfetch.enable_active_laa(app) is True
+    assert tui.Redfetch.enable_laa(app, _context(tmp_path, eqpath=str(folder))) is True
 
     assert app.laa_enable_running is True  # the reentry latch
+    assert app.server_files_eqpath == str(folder)
     assert runs == ["Project Lazarus"]
 
 
@@ -713,21 +725,20 @@ def test_enable_active_laa_starts_and_latches(monkeypatch, tmp_path):
     "flag",
     ["is_updating", "interface_running", "patcher_install_running", "laa_enable_running"],
 )
-def test_enable_active_laa_refuses_while_busy(monkeypatch, tmp_path, flag):
+def test_enable_laa_refuses_while_busy(tmp_path, flag):
     folder = _laa_folder(tmp_path)
-    app, notices, runs = _laa_app(
-        monkeypatch, _context(tmp_path, eqpath=str(folder)), **{flag: True})
+    app, notices, runs = _laa_app(**{flag: True})
 
-    assert tui.Redfetch.enable_active_laa(app) is False
+    assert tui.Redfetch.enable_laa(app, _context(tmp_path, eqpath=str(folder))) is False
 
     assert runs == [] and notices == []
 
 
-def test_enable_active_laa_declines_when_the_flag_is_on(monkeypatch, tmp_path):
+def test_enable_laa_declines_when_the_flag_is_on(tmp_path):
     folder = _laa_folder(tmp_path, laa_on=True)
-    app, notices, runs = _laa_app(monkeypatch, _context(tmp_path, eqpath=str(folder)))
+    app, notices, runs = _laa_app()
 
-    assert tui.Redfetch.enable_active_laa(app) is False
+    assert tui.Redfetch.enable_laa(app, _context(tmp_path, eqpath=str(folder))) is False
 
     assert runs == []
 
@@ -915,54 +926,23 @@ def test_the_folder_branch_refuses_a_folder_without_eqgame(monkeypatch, tmp_path
     assert "eqgame.exe" in notices[0]
 
 
-def test_servers_tab_syncs_its_folder_row(monkeypatch):
-    """The row and the active server's line in the list both read app.eq_path, so they can't drift."""
-    tab, widgets = _servers_tab(eq_path="D:/EQ-Laz")
-    monkeypatch.setattr(tui.servers, "is_multi_server", lambda env: True)
-    monkeypatch.setattr(tui.utils, "dx9_missing", lambda: False)
-
-    tui_servers.ServersTab._recompute(tab)
-
-    assert widgets["#server_eq_path"].path == "D:/EQ-Laz"
-
-
-def _servers_tab(*, eq_path="", provisioning=False, cancellable=False):
+def _servers_tab(*, provisioning=False, cancellable=False):
     """A ServersTab stand-in carrying the widgets _recompute reaches for."""
     widgets = {
         "#dx9_notice": SimpleNamespace(display=False),
-        "#server_eq_path": SimpleNamespace(path="stale"),
-        "#server_provision": SimpleNamespace(display=None),
-        "#active_rows": SimpleNamespace(display=None),
         "#provision_cancel": FakeButton(),
     }
     tab = SimpleNamespace(
         app=SimpleNamespace(is_updating=False, interface_running=False,
-                            current_env="EMU", eq_path=eq_path,
+                            current_env="EMU",
                             provision_running=provisioning,
                             provision_cancellable=cancellable),
         query_one=lambda selector, _type=None: widgets[selector],
         _rebuild_list=lambda: None,
-        _refresh_buttons=lambda: None,
+        _refresh_panel=lambda: None,
         disabled=False,
     )
     return tab, widgets
-
-
-def test_the_setup_takes_the_active_servers_rows_while_it_runs(monkeypatch):
-    """As drawn: its progress shows where the active server's rows were, and gives them back."""
-    monkeypatch.setattr(tui.servers, "is_multi_server", lambda env: True)
-    monkeypatch.setattr(tui.utils, "dx9_missing", lambda: False)
-
-    idle, idle_widgets = _servers_tab()
-    tui_servers.ServersTab._recompute(idle)
-    assert idle_widgets["#server_provision"].display is False
-    assert idle_widgets["#active_rows"].display is True
-
-    busy, busy_widgets = _servers_tab(provisioning=True, cancellable=True)
-    tui_servers.ServersTab._recompute(busy)
-    assert busy_widgets["#server_provision"].display is True
-    assert busy_widgets["#active_rows"].display is False
-    assert busy_widgets["#provision_cancel"].disabled is False
 
 
 def test_provisioning_never_disables_the_whole_tab(monkeypatch):
@@ -990,8 +970,9 @@ def test_cancel_greys_once_the_folder_has_landed(monkeypatch):
 # --- the server list: its rows, and which one it opens on ---
 
 
-def _rebuild(monkeypatch, *, active, aporia="Aporia", setting_up=""):
-    """Drive ServersTab._rebuild_list, and return the rows it lists and the one it opens on."""
+def _rebuild(monkeypatch, *, active, aporia="Aporia", setting_up="", opened_on="", stacked=False):
+    """Drive ServersTab._rebuild_list, and return the rows it lists, the one it opens on and
+    whether the highlight may stay where it is."""
     listed = {
         "aporia": {"label": aporia, "eqpath": "D:/EQ-Ap", "opt_in": True},
         "lazarus": {"label": "Project Lazarus", "eqpath": "D:/EQ-Laz", "opt_in": True},
@@ -1003,11 +984,14 @@ def _rebuild(monkeypatch, *, active, aporia="Aporia", setting_up=""):
     monkeypatch.setattr(tui.servers, "generic_eqpath", lambda env: "D:/EQ")
     shown = []
     server_list = SimpleNamespace(
-        show=lambda rows, opening, stay: shown.append((rows, opening if stay else f"{opening}!")))
+        show=lambda yours, addable, opening, stay: shown.append((yours + addable, opening, stay)))
     tab = SimpleNamespace(
         app=SimpleNamespace(current_env="EMU", eq_path="D:/EQ-Laz",
                             provision_running=bool(setting_up), provision_slug=setting_up),
         query_one=lambda selector, _type=None: server_list,
+        has_class=lambda name: stacked,
+        prevent=lambda *messages: nullcontext(),
+        _playing=opened_on,
     )
     tui_servers.ServersTab._rebuild_list(tab)
     return shown[0]
@@ -1015,30 +999,48 @@ def _rebuild(monkeypatch, *, active, aporia="Aporia", setting_up=""):
 
 def test_first_build_highlights_the_active_server(monkeypatch):
     """Nothing to preserve yet, so the list opens on the server you're on, not row 0."""
-    _rows, opening = _rebuild(monkeypatch, active="lazarus")
+    _rows, opening, stay = _rebuild(monkeypatch, active="lazarus")
 
-    assert opening == "lazarus"
+    assert (opening, stay) == ("lazarus", False)
 
 
 def test_first_build_lands_on_the_bare_setup_when_nothing_is_active(monkeypatch):
-    rows, opening = _rebuild(monkeypatch, active=None)
+    rows, opening, _stay = _rebuild(monkeypatch, active=None)
 
     assert opening == tui.BARE_SETUP_ID
     assert rows[0] == tui_servers.ServerRow(tui.BARE_SETUP_ID, config.BARE_SERVER_LABEL, "active", "D:/EQ-Laz")
 
 
+def test_the_highlight_stays_until_the_server_changes(monkeypatch):
+    """The panel is about the highlighted row, so a refresh mid-browse leaves it alone. A switch
+    made anywhere, the header's dropdown included, takes it to the server you're now on."""
+    assert _rebuild(monkeypatch, active="lazarus", opened_on="lazarus")[1:] == ("lazarus", True)
+    assert _rebuild(monkeypatch, active="lazarus", opened_on="aporia")[1:] == ("lazarus", False)
+
+
 def test_the_list_names_the_server_being_set_up(monkeypatch):
     """As drawn. The highlight goes there too, so the row is in view however long the list is."""
-    rows, opening = _rebuild(monkeypatch, active="lazarus", setting_up="newcomer")
+    rows, opening, stay = _rebuild(
+        monkeypatch, active="lazarus", setting_up="newcomer", opened_on="lazarus")
 
-    assert opening == "newcomer!"  # the highlight moves there, wherever it was
+    assert (opening, stay) == ("newcomer", False)  # the highlight moves there, wherever it was
     assert {row.slug: row.state for row in rows} == {
-        tui.BARE_SETUP_ID: "ready", "aporia": "ready", "lazarus": "active", "newcomer": "setup"}
-    lines = {row.slug: tui_servers.row_prompt(row, 60).plain for row in rows}
-    assert lines["newcomer"] == "  Newcomer — setting up"
+        tui.BARE_SETUP_ID: "ready", "aporia": "ready", "lazarus": "active", "newcomer": "setup",
+        tui_servers.AddServerScreen.CUSTOM: "custom"}
+    line = tui_servers.row_prompt(rows[3], 60).plain
+    assert line.startswith("\u25cb Newcomer ") and line.endswith(" setting up ")
 
-    rows, _opening = _rebuild(monkeypatch, active="lazarus")
-    assert rows[-1].state == "available"
+
+def test_the_servers_to_add_come_after_yours(monkeypatch):
+    """Two groups: the ones you've set up, the bare setup first, then the ones redfetch knows
+    and you haven't, then a custom one. Under the list's own column they fold away behind Add."""
+    rows, _opening, _stay = _rebuild(monkeypatch, active="lazarus")
+    assert [(row.slug, row.state) for row in rows] == [
+        (tui.BARE_SETUP_ID, "ready"), ("aporia", "ready"), ("lazarus", "active"),
+        ("newcomer", "available"), (tui_servers.AddServerScreen.CUSTOM, "custom")]
+
+    rows, _opening, _stay = _rebuild(monkeypatch, active="lazarus", stacked=True)
+    assert [row.slug for row in rows] == [tui.BARE_SETUP_ID, "aporia", "lazarus"]
 
 
 def test_settings_recompute_waits_out_a_recompose():
@@ -1130,22 +1132,42 @@ def test_picking_a_clean_source_asks_file_or_folder_first():
 
 def test_rows_keep_brackets_and_mark_the_active_server(monkeypatch):
     """'PEQ [TAKP]' is a real server's name, and markup would read the end as a style tag."""
-    rows, _opening = _rebuild(monkeypatch, active="lazarus", aporia="PEQ [TAKP]")
+    rows, _opening, _stay = _rebuild(monkeypatch, active="lazarus", aporia="PEQ [TAKP]")
     lines = {row.slug: tui_servers.row_prompt(row, 60).plain for row in rows}
 
-    assert lines["lazarus"] == "● Project Lazarus  D:/EQ-Laz"
-    assert lines["aporia"] == "○ PEQ [TAKP]  D:/EQ-Ap"
-    assert lines[tui.BARE_SETUP_ID].startswith("○ ")
+    assert lines["lazarus"].startswith("\u25cf Project Lazarus ")
+    assert lines["aporia"] == "\u25cb PEQ [TAKP]"
+    assert lines[tui.BARE_SETUP_ID].startswith("\u25cb ")
+    assert lines["newcomer"] == "\uff0b Newcomer"
 
 
-def test_a_row_shows_the_end_of_its_path_where_theres_room():
-    """A server's folder is usually deep in a download folder, so its start says nothing. The
-    row keeps a cell either side and one for the scrollbar, and the path gets what the name
-    leaves. Under 40 cells there's no path, as drawn at 40x10."""
-    row = tui_servers.ServerRow(
-        "lazarus", "Project Lazarus", "active", r"C:\Users\Public\redfetch\EverQuest_lazarus")
+def test_a_row_ends_in_its_chip_and_cuts_a_long_name():
+    """A chip says where a server stands, at the right end of its row. The list gives a row a
+    cell either side, and a name that would reach the chip ends in an ellipsis. A server with
+    nothing left to do has no chip."""
+    def line(label, state, width, todo=0):
+        return tui_servers.row_prompt(tui_servers.ServerRow("x", label, state, todo=todo), width).plain
 
-    assert tui_servers.row_prompt(row, 80).plain == f"● Project Lazarus  {row.eqpath}"
-    assert tui_servers.row_prompt(row, 56).plain == r"● Project Lazarus  …\redfetch\EverQuest_lazarus"
-    assert tui_servers.row_prompt(row, 42).plain == r"● Project Lazarus  …\EverQuest_lazarus"
-    assert tui_servers.row_prompt(row, 39).plain.rstrip() == "● Project Lazarus"
+    assert line("Project Lazarus", "active", 42) == "\u25cf Project Lazarus" + " " * 14 + " playing "
+    assert line("The Grind", "ready", 42, todo=2).endswith("  2 to do ")
+    assert line("The Grind", "ready", 42) == "\u25cb The Grind"
+    assert line("A Very Long Server Name Indeed", "active", 30) == "\u25cf A Very Long Ser\u2026  playing "
+
+
+def test_a_server_counts_what_is_left_to_do(tmp_path):
+    """Its folder, its patcher and 4GB memory: each is done, left to do, or neither. The count
+    of what's left is the chip in the list and the sentence on the panel."""
+    folder = _laa_folder(tmp_path)
+    checks = tui_servers.server_checks(_context(tmp_path, eqpath=str(folder)))
+    assert checks == (True, False, False) and checks.count(False) == 2
+
+    (folder / "LazarusPatcherCLI.exe").write_bytes(b"MZ")
+    (folder / "eqgame.exe").write_bytes(_pe_bytes(laa_on=True))
+    assert tui_servers.server_checks(_context(tmp_path, eqpath=str(folder))) == (True, True, True)
+
+    # No patcher to get, and a folder with no game in it to flag: neither is something to do.
+    plain = tmp_path / "not-eq"
+    plain.mkdir()
+    bare = tui.servers.ServerContext(label="Any emu server", eqpath=str(plain))
+    assert tui_servers.server_checks(bare) == (True, None, None)
+    assert tui_servers.server_checks(tui.servers.ServerContext("Any emu server", "")) == (False, None, None)
