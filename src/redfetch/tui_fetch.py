@@ -157,7 +157,7 @@ class FetchTab(ScrollableContainer):
         input_verb = "Enter" if detect_legacy_windows() else "Paste"
         with VerticalGroup(id="fetch_top"):
             with VerticalGroup(id="fetch_card"):
-                with HorizontalGroup(id="fetch_headline"):
+                with VerticalGroup(id="fetch_headline"):
                     yield Digits("", id="fetch_digits")
                     yield Label("", id="fetch_sentence")
                 with HorizontalGroup(id="fetch_detail_row"):
@@ -305,7 +305,7 @@ class FetchTab(ScrollableContainer):
                 "Choose a download folder in Settings first.",
             )
 
-        ready = dict(label=UPDATE_LABEL, tooltip=UPDATE_TOOLTIP, variant="error", disabled=False)
+        ready = dict(label=UPDATE_LABEL, tooltip=UPDATE_TOOLTIP, variant="primary", disabled=False)
         count = app.update_count
         if app.watched_flash == "error":
             return CardState("Some resources failed to update", FAILED_DETAIL, tone="-error", **ready)
@@ -340,7 +340,7 @@ class FetchTab(ScrollableContainer):
         digits = self.query_one("#fetch_digits", Digits)
         digits.display = bool(state.count) and self.has_class("-roomy")
         digits.update(state.count)
-        self.query_one("#fetch_headline").set_class(digits.display, "-count")
+        self.query_one("#fetch_card").set_class(digits.display, "-count")
         sentence = self.query_one("#fetch_sentence", Label)
         spelled = state.count and not digits.display
         sentence.update(Content(f"{state.count} {state.sentence}" if spelled else state.sentence))

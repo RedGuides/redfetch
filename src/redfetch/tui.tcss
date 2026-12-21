@@ -137,8 +137,7 @@ Screen.-tiny, Screen.-short {
 }
 
 #fetch_digits {
-    width: auto;
-    margin-right: 2;
+    text-align: center;
     text-style: bold;
 }
 
@@ -159,9 +158,15 @@ Screen.-tiny, Screen.-short {
     }
 }
 
-/* Beside the big count, the sentence takes its middle row */
-#fetch_headline.-count #fetch_sentence {
-    margin-top: 1;
+/* Under the big count, the sentence takes the detail line's row, which is blank there */
+#fetch_card.-count {
+    #fetch_sentence {
+        margin-top: 0;
+        text-align: center;
+    }
+    #fetch_detail_row {
+        display: none;
+    }
 }
 
 #fetch_detail_row {
@@ -286,9 +291,10 @@ Screen.-tiny {
     }
 }
 
+/* Its text lines up with the names under it, past their › */
 .shortcut_heading {
     width: 100%;
-    padding: 0 1;
+    padding: 0 2;
     &.-run {
         color: $text-error;
         background: $error-muted;
@@ -329,10 +335,22 @@ ShortcutRows.-stacked {
     }
 }
 
+/* Shortcuts read as links, as Textual's Link widget does, and a dimmed one as plain text.
+   The › and its space take the place of the padding, so a column is no wider for them.
+   Textual refuses 0 for line-pad, and its initial value is 0. */
 .shortcut_column Button {
     width: 100%;
+    line-pad: initial;
     text-align: left;
     content-align: left middle;
+    color: $text-accent;
+    &:enabled:blur:hover {
+        background: $foreground 8%;
+    }
+    &:disabled {
+        color: $text-muted;
+        text-opacity: 1;
+    }
 }
 
 /* Log: one panel on its own tab, another as the band on Fetch */
@@ -426,13 +444,20 @@ Screen.-narrow, Screen.-medium {
     background: $warning-muted;
 }
 
+/* Each section's title sits in a line across its top. The blank sides give the line its corners,
+   and Textual spaces a title only between corners. */
 .settings_section {
     margin-bottom: 1;
+    border-top: round $secondary-background;
+    border-left: blank;
+    border-right: blank;
+    border-title-color: $text-secondary;
+    border-title-style: bold;
 }
 
-/* Short of the scrollbar, while there is one */
+/* Short of the scrollbar, while there is one: with the blank side, the rows end two cells short */
 #settings_scroll.-scrolling .settings_section {
-    margin: 0 2 1 0;
+    margin: 0 1 1 0;
 }
 
 .settings_heading, .setting_about, #settings_level {
@@ -450,6 +475,12 @@ Setting:focus-within {
     width: 1fr;
     text-wrap: nowrap;
     text-overflow: ellipsis;
+}
+
+/* No wider than the longest name, so each control stays beside its name until the tab is thin */
+#settings_scroll .setting_name {
+    max-width: 18;
+    margin-right: 2;
 }
 
 .setting_control {
@@ -539,7 +570,7 @@ Setting Button {
 /* A row whose control starts with a value: a folder's path, or where something stands */
 Setting.-folder, Setting.-status {
     .setting_name {
-        width: 15;
+        width: 18;
         margin-right: 2;
     }
     .setting_control {
@@ -872,6 +903,11 @@ QuestionScreen {
         width: 100%;
         height: 100%;
         min-width: 0;
+        /* Focused, the whole button brightens, with no reversed strip behind its label */
+        &:focus {
+            text-style: bold;
+            background-tint: $foreground 15%;
+        }
     }
     &.-pair {
         grid-size: 2;

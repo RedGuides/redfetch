@@ -157,11 +157,10 @@ class SettingsTab(ScrollableContainer):
         yield Label("", id="settings_locked")
         if server_scoped:
             with VerticalGroup(id="server_settings", classes="settings_section"):
-                yield Label("", id="server_heading", classes="settings_heading")
                 yield self._eq_folder()
                 yield self._maps()
-        with VerticalGroup(id="folder_settings", classes="settings_section"):
-            yield Label("FOLDERS", classes="settings_heading")
+        with VerticalGroup(id="folder_settings", classes="settings_section") as section:
+            section.border_title = "Folders"
             if not server_scoped:
                 yield self._eq_folder()
             yield folder_setting(
@@ -190,8 +189,8 @@ class SettingsTab(ScrollableContainer):
                 tooltip="Your untouched copy of EverQuest RoF2. Can be a zip, an ISO, a folder, or DVD drive. ",
                 help=CLEAN_SOURCE_HELP,
             )
-        with VerticalGroup(id="download_settings", classes="settings_section"):
-            yield Label("DOWNLOADS", classes="settings_heading")
+        with VerticalGroup(id="download_settings", classes="settings_section") as section:
+            section.border_title = "Downloads"
             if not server_scoped:
                 yield self._maps()
             yield Setting(
@@ -230,8 +229,8 @@ class SettingsTab(ScrollableContainer):
                 tooltip="A collection of scripts for this client that RedGuides staff recommends.",
                 help=STAFF_PICKS_HELP,
             )
-        with VerticalGroup(id="vvmq_settings", classes="settings_section"):
-            yield Label("VERY VANILLA MQ", classes="settings_heading")
+        with VerticalGroup(id="vvmq_settings", classes="settings_section") as section:
+            section.border_title = "Very Vanilla MQ"
             yield Setting(
                 LAUNCH_NAME,
                 *(
@@ -248,8 +247,8 @@ class SettingsTab(ScrollableContainer):
                 about="Update quietly each time Very Vanilla MQ starts",
                 tooltip="Run an update silently when MacroQuest is launched.",
             )
-        with VerticalGroup(id="redfetch_settings", classes="settings_section"):
-            yield Label("REDFETCH", classes="settings_heading")
+        with VerticalGroup(id="redfetch_settings", classes="settings_section") as section:
+            section.border_title = "redfetch"
             if sys.platform == "win32":
                 yield Setting(
                     "Desktop shortcut",
@@ -273,8 +272,8 @@ class SettingsTab(ScrollableContainer):
                 about="Removes redfetch and walks you through cleanup",
                 tooltip="Uninstall redfetch and guide through manual cleanup.",
             )
-        with VerticalGroup(id="account_settings", classes="settings_section"):
-            yield Label("ACCOUNT", classes="settings_heading")
+        with VerticalGroup(id="account_settings", classes="settings_section") as section:
+            section.border_title = "Account"
             with VerticalGroup(id="account_rows"):
                 with HorizontalGroup(id="account_who"):
                     yield Label("", id="settings_username", classes="setting_name")
@@ -308,8 +307,8 @@ class SettingsTab(ScrollableContainer):
         """Shorten the names, and stack what starts with MacroQuest, where a row has no room."""
         for row in self.query(Setting):
             row.shorten(self.has_class("-snug"))
-        # What a row can count on, whether or not the tab is scrolling.
-        room = self.size.width - self.styles.scrollbar_size_vertical - 2
+        # What a row can count on, whether or not the tab is scrolling, inside its section's sides.
+        room = self.size.width - self.styles.scrollbar_size_vertical - 3
         boxes = [box for box in self.query("#post_update_launch Checkbox") if box.display]
         wanted = sum(cell_len(box.label.plain) + 4 for box in boxes) + 2 * (len(boxes) - 1)
         beside = self.has_class("-described") or cell_len(LAUNCH_NAME) + 2 + wanted <= room
@@ -341,9 +340,8 @@ class SettingsTab(ScrollableContainer):
         self.query(".settings_section").exclude("#account_settings").set(disabled=bool(locked))
 
         if server_scoped:
-            self.query_one("#server_heading", Label).update(
-                Content(servers.server_label(app.active_server, env).upper())
-            )
+            self.query_one("#server_settings").border_title = Content(
+                servers.server_label(app.active_server, env))
 
         self.query_one("#eq_path", FolderValue).path = env_settings.EQPATH or ""
         self.query_one("#vvmq_path", FolderValue).path = utils.get_vvmq_path() or ""

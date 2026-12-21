@@ -109,6 +109,14 @@ def cache_dir() -> str:
     return path
 
 
+def data_dir_for(config_dir: str) -> str:
+    """Where downloads go unless you pick a folder: ~/.local/share/redfetch for Linux's default
+    config folder, the config folder itself everywhere else."""
+    if platform.system() == "Linux" and config_dir == DEFAULT_CONFIG_DIR:
+        return user_data_dir("redfetch", "RedGuides")
+    return config_dir
+
+
 def normalize_and_create_path(path):
     if not path:
         raise ValidationError("Path is not set.")
@@ -166,10 +174,8 @@ def initialize_config():
     # Perform first-run setup
     config_dir = first_run_setup()
     os.environ['REDFETCH_CONFIG_DIR'] = config_dir
-    
-    # Data dir: Linux default uses XDG data dir (~/.local/share), else same as config
-    is_linux_default = platform.system() == "Linux" and config_dir == DEFAULT_CONFIG_DIR
-    data_dir = user_data_dir("redfetch", "RedGuides") if is_linux_default else config_dir
+
+    data_dir = data_dir_for(config_dir)
     os.makedirs(data_dir, exist_ok=True)
     os.environ['REDFETCH_DATA_DIR'] = data_dir
 

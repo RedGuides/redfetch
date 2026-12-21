@@ -105,7 +105,7 @@ class RestartVVMQScreen(QuestionScreen[str]):
         yield Label("Very Vanilla MQ was updated", id="question_title")
         yield Label("It's running. Restart it now?", id="question_about")
         with Grid(id="answers", classes="-pair"):
-            yield Button("Restart", variant="error", id="yesmq", action="screen.dismiss('yes')")
+            yield Button("Restart", variant="primary", id="yesmq", action="screen.dismiss('yes')")
             yield Button("Not now", id="nomq", action="screen.dismiss('no')")
 
 
@@ -122,7 +122,7 @@ class MapsScreen(QuestionScreen[str | None]):
             yield Label(" and it installs too.")
         with Grid(id="answers", classes="-trio"):
             for label, value in config.MAPS_CHOICES:
-                yield Button(label, variant="error", id=f"maps_{value}",
+                yield Button(label, variant="primary", id=f"maps_{value}",
                              action=f"screen.dismiss('{value}')")
             yield Button("No thanks", id="maps_none", classes="-across", action="screen.dismiss")
 
@@ -137,8 +137,8 @@ class SourceTypeScreen(QuestionScreen[str | None]):
         yield Label("Is your clean RoF2 copy a file or a folder?", id="question_title")
         yield Label("A file is a zip or an iso. A folder can be a DVD drive.", id="question_about")
         with Grid(id="answers", classes="-pair"):
-            yield Button("File", variant="error", id="source_file", action="screen.dismiss('file')")
-            yield Button("Folder", variant="error", id="source_folder",
+            yield Button("File", variant="primary", id="source_file", action="screen.dismiss('file')")
+            yield Button("Folder", variant="primary", id="source_folder",
                          action="screen.dismiss('folder')")
             yield Button("Cancel", id="source_cancel", classes="-across", action="screen.dismiss")
 

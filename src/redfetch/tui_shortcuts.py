@@ -26,6 +26,11 @@ WATCHED = ("is_updating", "download_folder", "eq_path", "current_env",
 TWO_COLUMNS = 46
 
 
+def marked(label: str, available: bool) -> Content:
+    """A shortcut's label, with a › in front when there's something to run or open, e.g. "› MySEQ"."""
+    return Content(f"{'›' if available else ' '} {label}")
+
+
 def refresh_shortcuts(owner: Widget) -> None:
     """Enable each of owner's shortcuts only when its target resolves on disk."""
     owner.disabled = owner.app.updates_busy
@@ -36,9 +41,11 @@ def refresh_shortcuts(owner: Widget) -> None:
         # Entries this client or server has no use for hide instead of erroring.
         button.display = shortcuts.runnable_visible(runnable)
         button.disabled = not shortcuts.runnable_available(runnable)
+        button.label = marked(runnable.label, not button.disabled)
     for openable in shortcuts.OPENABLES:
         button = owner.query_one(f"#open_{openable.key}", Button)
         button.disabled = not shortcuts.openable_available(openable)
+        button.label = marked(openable.label, not button.disabled)
         button.tooltip = Content(shortcuts.openable_tooltip(openable))
 
 

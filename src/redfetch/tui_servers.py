@@ -665,7 +665,7 @@ class AddServerScreen(QuestionScreen[dict | None]):
             # markup=False: these errors quote what the user typed, brackets and all.
             yield Label("", id="server_dialog_error", markup=False)
             with HorizontalGroup(id="form_buttons"):
-                yield Button("Add", id="add_confirm", variant="error", compact=True)
+                yield Button("Add", id="add_confirm", variant="primary", compact=True)
                 yield Button("Cancel", id="add_cancel", compact=True, action="screen.dismiss")
 
     def on_mount(self) -> None:
@@ -837,7 +837,7 @@ class RenameServerScreen(QuestionScreen[str | None]):
         # markup=False: validate_server_slug quotes the raw slug the user typed.
         yield Label("", id="server_dialog_error", markup=False)
         with Grid(id="answers", classes="-pair"):
-            yield Button("Rename", id="rename_confirm", variant="error")
+            yield Button("Rename", id="rename_confirm", variant="primary")
             yield Button("Cancel", id="rename_cancel", action="screen.dismiss")
 
     @on(Button.Pressed, "#rename_confirm")

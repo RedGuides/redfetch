@@ -1,18 +1,19 @@
-"""The real redfetch TUI on your own settings, with the account, the update check and every
-download faked. Nothing leaves this computer.
+"""The real redfetch TUI on a copy of your settings, with the account, the update check and every
+download faked. Settings you change last until the preview closes, and nothing leaves this computer.
 
     hatch run dev:preview                # level 2, ~1.5s per download
     hatch run dev:preview-level1         # level 1; Ding makes you level 2
     hatch run dev:preview 0.5            # faster
     hatch run dev:preview fail           # the second download fails
     hatch run dev:preview unverified     # the level can't be checked
-    hatch run dev:preview firstrun       # first-run setup into a new temp folder, then the TUI
+    hatch run dev:preview firstrun       # first-run setup as on a new PC, then the TUI
 
 Only what the TUI asks of the network is faked, so everything else is what's in the repo.
 test_tui_app.py runs the app on these fakes, so a change that breaks them fails the suite.
 """
 import asyncio
 import os
+import shutil
 import sys
 import tempfile
 from types import SimpleNamespace
@@ -137,25 +138,50 @@ def _swap(module, name, value) -> None:
     setattr(module, name, value)
 
 
+def _os_config_in(folder: str) -> None:
+    """Make folder the OS config folder, where redfetch finds which settings folder is yours."""
+    _swap(config, "DEFAULT_CONFIG_DIR", folder)
+    _swap(config_firstrun, "user_config_dir", lambda *_, **__: folder)
+
+
 def _first_run_in(folder: str) -> None:
     """Make this PC look new to the setup, with everything it writes kept in folder."""
     os.environ["PUBLIC"] = folder
-    _swap(config, "DEFAULT_CONFIG_DIR", os.path.join(folder, "config"))
-    _swap(config_firstrun, "user_config_dir", lambda *_, **__: config.DEFAULT_CONFIG_DIR)
+    _os_config_in(os.path.join(folder, "config"))
     _swap(desktop_shortcut, "create_shortcut", lambda *_, **__: "(skipped in the preview)")
     print(f"First run in {folder}")
+
+
+def _copy_of_yours_in(folder: str) -> None:
+    """Copy your settings folder into folder and run on that, leaving out the folders in it (your
+    downloads are usually one) but .cache, which says what's installed. Downloads still default
+    to your folder, which the fake downloads never write to."""
+    with open(os.path.join(config.DEFAULT_CONFIG_DIR, "first_run_complete"), encoding="utf-8", errors="replace") as f:
+        yours = f.read().strip()
+    data_dir = config.data_dir_for(yours)
+
+    def folders_but_cache(path, names):
+        return [n for n in names if path == yours and n != ".cache" and os.path.isdir(os.path.join(path, n))]
+
+    shutil.copytree(yours, folder, ignore=folders_but_cache, dirs_exist_ok=True)
+    _os_config_in(folder)
+    config_firstrun.create_first_run_flag(folder, folder)
+    _swap(config, "data_dir_for", lambda _: data_dir)
 
 
 def main(args: list[str]) -> None:
     step = next((float(a) for a in args if a.replace(".", "", 1).isdigit()), 1.5)
     level_2 = False if "level1" in args else None if "unverified" in args else True
-    _swap(config, "write_breadcrumb", lambda: None)  # your installed redfetch stays the one on record
-    if "firstrun" in args:
-        _first_run_in(tempfile.mkdtemp(prefix="redfetch-preview-"))
-    config.initialize_config()
-    for (module, name), fake in fakes(level_2, step, "fail" in args).items():
-        _swap(module, name, fake)
-    tui.run_textual_ui()
+    # Deleted when the preview closes, so nothing you change outlives it
+    with tempfile.TemporaryDirectory(prefix="redfetch-preview-", ignore_cleanup_errors=True) as folder:
+        if "firstrun" in args or not config_firstrun.is_configured():
+            _first_run_in(folder)
+        else:
+            _copy_of_yours_in(folder)
+        config.initialize_config()
+        for (module, name), fake in fakes(level_2, step, "fail" in args).items():
+            _swap(module, name, fake)
+        tui.run_textual_ui()
 
 
 if __name__ == "__main__":

@@ -117,7 +117,7 @@ def _card(app):
     button = app.query_one("#update_watched", Button)
     digits = app.query_one("#fetch_digits", Digits)
     sentence = _text(app, "#fetch_sentence")
-    if digits.display:  # a window with room draws the count big, beside the rest
+    if digits.display:  # a window with room draws the count big, above the sentence
         sentence = f"{digits.value} {sentence}"
     return (sentence, _text(app, "#fetch_detail"), _text(app, "#fetch_percent"), button.label.plain)
 
@@ -873,7 +873,7 @@ def test_a_server_switch_reaches_every_tab(app):
         await pilot.pause()
         assert app.query_one("#server_select").value == "takp"
         assert _text(app, "#active_heading") == "ACTIVE: PEQ [TAKP]"
-        assert _text(app, "#server_heading") == "PEQ [TAKP]"
+        assert app.query_one("#server_settings").border_title == "PEQ [TAKP]"
 
     _drive(app, steps)
 
@@ -1343,7 +1343,9 @@ def test_a_bigger_window_adds_to_fetch(app, size, layout, tabs):
         if not more:
             return
 
-        assert app.query_one("#fetch_sentence").region.y == app.query_one("#fetch_digits").region.y + 1
+        sentence = app.query_one("#fetch_sentence").region
+        assert sentence.y == app.query_one("#fetch_digits").region.bottom
+        assert app.query_one("#update_watched").region.y == sentence.bottom + 1
         shortcuts = [button for button in app.query("#fetch_shortcuts Button") if button.display]
         assert len(shortcuts) > 10
         for widget in (*app.query("#fetch_more Label"), *shortcuts):
@@ -1526,7 +1528,7 @@ def test_up_to_date_offers_to_start_macroquest(app, tmp_path, monkeypatch):
 
         app.update_count = 2
         await pilot.pause()
-        assert (big.label.plain, big.variant) == ("Update 🍦", "error")
+        assert (big.label.plain, big.variant) == ("Update 🍦", "primary")
         assert app.query_one("#auto_run_vvmq").display and not anyway.display
 
     _drive(app, steps)
@@ -2228,11 +2230,11 @@ def test_a_small_window_stacks_the_shortcuts(app):
 
 
 async def _settings(pilot, app, right):
-    """Open the Settings tab, and wait for its rows to end at this column. Where the tab
+    """Open the Settings tab, and wait for its sections to end at this column. Where the tab
     scrolls, that takes the layout a second pass, which a pause alone doesn't always wait for."""
     app.query_one(TabbedContent).active = "settings"
     tab = app.query_one(tui.SettingsTab)
-    await _until(pilot, lambda: tab.query_one("#vvmq_path_row").region.right == right)
+    await _until(pilot, lambda: tab.query_one("#folder_settings").region.right == right)
     await pilot.pause()
     return tab
 
@@ -2243,12 +2245,13 @@ def _settings_hint(app):
 
 def test_settings_is_a_line_a_setting(app):
     """64x18 as drawn: a heading for each group, then a row a setting, its name on the left and
-    its control on the right. A folder's row is its path and Change. The rows end two cells
-    short of a thin scrollbar, and the last row over the footer is about the focused one."""
+    its control beside it, lined up with the rest. A folder's row is its path and Change, out to
+    the right. The rows end two cells short of a thin scrollbar, and the last row over the
+    footer is about the focused one."""
     async def steps(pilot):
-        tab, footer = await _settings(pilot, app, 57), app.query_one(Footer).region
-        headings = [str(heading.render()) for heading in tab.query(".settings_heading")]
-        assert headings == ["FOLDERS", "DOWNLOADS", "VERY VANILLA MQ", "REDFETCH", "ACCOUNT"]
+        tab, footer = await _settings(pilot, app, 58), app.query_one(Footer).region
+        headings = [str(section.border_title) for section in tab.query(".settings_section")]
+        assert headings == ["Folders", "Downloads", "Very Vanilla MQ", "redfetch", "Account"]
         rows = list(tab.query(Setting))
         stacked = tab.query_one("#post_update_launch")  # RoF2's four don't fit beside the name
         assert all(row.region.height == 1 for row in rows if row.region and row is not stacked)
@@ -2257,11 +2260,12 @@ def test_settings_is_a_line_a_setting(app):
 
         folder = tab.query_one("#eq_path_row")
         name, path = folder.query_one(".setting_name").region, folder.query_one(FolderValue).region
-        assert (folder.region.x, folder.region.y, folder.region.right) == (4, 4, 57)
-        assert (name.x, name.width, path.x) == (4, 15, 21)
+        assert (folder.region.x, folder.region.y, folder.region.right) == (5, 4, 57)
+        assert (name.x, name.width, path.x) == (5, 18, 25)
         assert folder.query_one("#select_eq_path").region.right == 57
         switch = tab.query_one("#navmesh", Switch).region
-        assert (switch.width, switch.height, switch.right) == (4, 1, 57)
+        assert (switch.width, switch.height, switch.x) == (4, 1, 25)
+        assert {tab.query_one(control).region.x for control in ("#eq_maps", "#uninstall")} == {25}
 
         line = tab.query_one(tui_widgets.HintLine).region
         assert (line.x, line.y, line.bottom, line.width) == (4, footer.y - 1, footer.y, 55)
@@ -2341,14 +2345,14 @@ def test_a_wide_settings_tab_says_what_each_is_for(app, width, described):
             return
 
         abouts = [label for label in tab.query(".setting_about") if label.region]
-        assert len(abouts) > 6 and {label.region.x for label in abouts} == {46}
+        assert len(abouts) > 6 and {label.region.x for label in abouts} == {47}
         assert all(label.content_size.width >= label.render().cell_length for label in abouts)
         assert str(about.render()) == "Ready-made meshes for the Nav plugin"
         controls = {tab.query_one(control).region.x for control in ("#navmesh", "#eq_maps", "#uninstall")}
-        assert controls == {24}
-        assert tab.query_one("#eq_path").region.x == tab.query_one("#launch_eqbcs").region.x == 24
+        assert controls == {25}
+        assert tab.query_one("#eq_path").region.x == tab.query_one("#launch_eqbcs").region.x == 25
         level, links = tab.query_one("#settings_level").region, tab.query_one("#account_links").region
-        assert (level.x, level.y, links.right) == (24, links.y, width - 4)
+        assert (level.x, level.y, links.right) == (25, links.y, width - 5)
 
         app.action_show_help_panel()
         await _until(pilot, lambda: line.region and not about.region)
@@ -2364,7 +2368,7 @@ def test_a_narrow_settings_tab_shortens_and_stacks(app):
         tab = await _settings(pilot, app, 38)
         names = [str(row.query_one(".setting_name").render()) for row in tab.query("Setting.-folder")]
         assert names == ["EverQuest", "VV MQ", "Downloads", "RoF2 copy"]
-        assert tab.query_one("#eq_path").region.x == 14
+        assert tab.query_one("#eq_path").region.x == 15
         assert not any(button.region for button in tab.query("#detect_eq_path"))
         assert (tab.max_scroll_x, tab.max_scroll_y) == (0, 0)
 
@@ -2385,7 +2389,7 @@ def test_a_narrow_settings_tab_shortens_and_stacks(app):
         assert all(tab.region.contains_region(box) for box in boxes())
 
         await pilot.resize_terminal(64, 40)
-        await _until(pilot, lambda: rows() == [0] and boxes()[-1].right == 60)
+        await _until(pilot, lambda: rows() == [0] and boxes()[0].x == name.region.right + 2)
         await _until(
             pilot, lambda: str(tab.query_one("#vvmq_path_row .setting_name").render()) == "Very Vanilla MQ")
 
@@ -2399,7 +2403,7 @@ def test_settings_lock_while_redfetch_is_busy(app):
              ("provision_running", "Locked while a server is set up.")]
 
     async def steps(pilot):
-        tab = await _settings(pilot, app, 57)
+        tab = await _settings(pilot, app, 58)
         banner = tab.query_one("#settings_locked")
         sections = list(tab.query(".settings_section"))
         assert not banner.region
@@ -2431,11 +2435,11 @@ def test_a_setting_that_cant_be_used_says_why(app, tmp_path):
         app.eq_path = ""
         await _until(pilot, lambda: about.region and not maps.region)
         assert maps.disabled
-        assert (str(about.render()), about.region.right) == ("Needs an EverQuest folder", 60)
+        assert (str(about.render()), about.region.x) == ("Needs an EverQuest folder", 25)
         assert _text(app, "#myseq_row .setting_about") == "Not for this client"  # RoF2 has none
 
         await pilot.resize_terminal(120, 40)
-        await _until(pilot, lambda: maps.region and about.region.x == 46)
+        await _until(pilot, lambda: maps.region and about.region.x == 47)
         assert maps.disabled and str(about.render()) == "Needs an EverQuest folder"
 
         app.eq_path = str(tmp_path / "EQ")

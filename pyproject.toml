@@ -88,6 +88,6 @@ dependencies = [
 gen-docs = "python tests/cli_reference.py --write"
 # Verify it's current
 check-docs = "python tests/cli_reference.py --check"
-# The TUI on your own settings with the network faked; options in tests/preview.py
+# The TUI on a copy of your settings with the network faked; options in tests/preview.py
 preview = "python tests/preview.py {args}"
 preview-level1 = "python tests/preview.py level1 {args}"
