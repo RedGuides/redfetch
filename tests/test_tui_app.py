@@ -1723,7 +1723,8 @@ def test_the_header_names_the_client_and_server(app):
         assert server.value == "takp"
         header = app.query_one(tui.ClientHeader)
         assert all(header.region.contains_region(part.region) for part in (*buttons, server))
-        assert switch.tooltip and server.tooltip
+        assert len({button.tooltip for button in buttons}) == len(buttons)  # each describes its own client
+        assert all(part.tooltip for part in (*buttons, server))
 
         app.is_updating = True
         await pilot.pause()

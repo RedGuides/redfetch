@@ -313,12 +313,19 @@ class ClientHeader(Header):
     def compose(self) -> ComposeResult:
         yield from super().compose()
         with HeaderControls(id="header_controls"):
-            with HorizontalGroup(id="client_switch") as switch:
-                switch.tooltip = (
-                    "The game client you play. 'Live' is the normal retail client from everquest dot com."
+            with HorizontalGroup(id="client_switch"):
+                yield Button(
+                    config.ENVS["LIVE"], name="LIVE", compact=True,
+                    tooltip="The game client you play. 'Live' is the normal retail client from everquest dot com.",
                 )
-                for env, label in config.ENVS.items():
-                    yield Button(label, name=env, compact=True)
+                yield Button(
+                    config.ENVS["TEST"], name="TEST", compact=True,
+                    tooltip="The game client you play. 'Test' is for the test client, which gets early and buggy patches from everquest dot com.",
+                )
+                yield Button(
+                    config.ENVS["EMU"], name="EMU", compact=True,
+                    tooltip="The game client you play. 'RoF2' is the popular Rain of Fear client from May, 2013.",
+                )
             server_rows, server_value = server_select_state(self.app)
             yield ServerSelect(server_rows, server_value)
 
