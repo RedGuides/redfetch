@@ -132,7 +132,7 @@ class ServerSetup(VerticalGroup):
         yield Check("Patcher file", box("setup_patcher_exe", "e.g. ThePatcher.exe"),
                     short="File", id="setup_patcher_exe_row", classes="-folder")
         # markup=False: what's refused quotes paths and what was typed. _refuse moves it under the row it's about.
-        yield Label("", id="setup_error", markup=False)
+        yield Check("", Label("", id="setup_error", markup=False), id="setup_error_row", classes="-status")
         with HorizontalGroup(id="server_choices"):
             yield Button("Use a folder I have", id="server_use_folder", variant="primary")
             yield Button("Make one from my RoF2 copy", id="server_make_folder", variant="primary")
@@ -143,7 +143,7 @@ class ServerSetup(VerticalGroup):
 
     def on_mount(self) -> None:
         self.query_one("#setup_patcher_status", StatusValue).wordings = ("None",)
-        self.query_one("#setup_error").display = False
+        self.query_one("#setup_error_row").display = False
 
     @property
     def custom(self) -> bool:
@@ -227,15 +227,15 @@ class ServerSetup(VerticalGroup):
 
     def _refuse(self, message: str = "", row: Check | None = None) -> None:
         """Say why not, under the row it's about or over the buttons. With nothing to say, the line goes."""
-        error = self.query_one("#setup_error", Label)
+        line = self.query_one("#setup_error_row", Check)
         self._refused = row
-        error.update(message)
-        error.display = bool(message)
-        error.set_class(row is not None, "-under")
+        self.query_one("#setup_error", Label).update(message)
+        line.display = bool(message)
+        line.set_class(row is None, "-over")
         if row is None:
-            self.move_child(error, before=self.query_one("#server_choices"))
+            self.move_child(line, before=self.query_one("#server_choices"))
         else:
-            self.move_child(error, after=row)
+            self.move_child(line, after=row)
         self._mark()
 
     def _details(self) -> dict | None:

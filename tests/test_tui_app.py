@@ -1219,7 +1219,7 @@ def test_use_a_folder_i_have_is_the_folder_picker(app, tmp_path):
 
         use.press()
         await _until(pilot, lambda: isinstance(app.screen, tui_modals.FolderPicker))
-        assert not error.display
+        assert not setup.query_one("#setup_error_row").display
         app.screen.dismiss(Path(app.eq_path))
         await _until(pilot, lambda: app.active_server == "lazarus")
         assert "Project Lazarus set up." in app.toasts
@@ -1413,7 +1413,7 @@ def test_create_says_no_under_the_row_its_about(app, tmp_path, monkeypatch):
 
         await _press(pilot, app, "#setup_back")
         await _until(pilot, lambda: not setup.making)
-        assert not error.display
+        assert not setup.query_one("#setup_error_row").display
 
     _drive(app, steps, size=(120, 30))
 
@@ -1468,7 +1468,7 @@ def test_a_custom_server_is_named_in_its_panel(app):
                  "setup_patcher_exe_row", "server_choices", "setup_confirm")
         name, buttons = setup.query_one("#setup_name", Input), list(setup.query("#server_choices Button"))
         slug = setup.query_one("#setup_slug_row", tui_server_setup.Choice)
-        error = setup.query_one("#setup_error", Label)
+        error, line = setup.query_one("#setup_error", Label), setup.query_one("#setup_error_row")
         assert _shown(setup, *parts) == ["setup_name_row", "server_choices"]
         assert (setup.query_one("#setup_name_row").region.y, buttons[0].region.y) == (9, 11)
         assert name.region.x == 69 and name.placeholder == "e.g. The Grind"
@@ -1495,7 +1495,7 @@ def test_a_custom_server_is_named_in_its_panel(app):
         await _until(pilot, lambda: app.focused is slug.query_one(Input))
         slug.query_one(Input).value = "takp2"
         await pilot.press("enter")
-        await _until(pilot, lambda: not error.display and not buttons[0].disabled)
+        await _until(pilot, lambda: not line.display and not buttons[0].disabled)
         name.value = "Takp Two"
         await _until(pilot, lambda: _text(app, "#server_title") == "TAKP TWO")
         assert slug.value == "takp2"
@@ -1505,7 +1505,7 @@ def test_a_custom_server_is_named_in_its_panel(app):
         slug.value = ""
         await _until(pilot, lambda: all(button.disabled for button in buttons))
         assert (_text(setup, "#setup_slug"), slug.query_one(Button).label.plain) == ("Not chosen", "Choose")
-        assert not error.display
+        assert not line.display
 
     _drive(app, steps, size=(120, 30))
 

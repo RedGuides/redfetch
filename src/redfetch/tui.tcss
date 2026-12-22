@@ -1,3 +1,7 @@
+/* How wide a page and the Fetch card get. CARD_WIDTH in tui_fetch.py is $card. */
+$page: 112;
+$card: 56;
+
 /* Frame: header, tabs, footer */
 
 Header {
@@ -32,11 +36,9 @@ ClientHeader HeaderTitle {
 
 /* A client is a one-line block, and the one in use is the big button's colour */
 #client_switch Button {
-    min-width: 0;
     padding: 0 1;
     color: $text-muted;
     background: $surface-lighten-1;
-    text-style: none;
     &:hover {
         color: $foreground;
         background: $surface-lighten-2;
@@ -144,7 +146,7 @@ Screen.-wide, Screen.-huge {
         align-horizontal: center;
     }
     Tabs #tabs-list-bar {
-        width: 112;
+        width: $page;
         min-width: 0;
         max-width: 100%;
     }
@@ -163,6 +165,12 @@ Input:disabled {
 
 ProgressBar {
     pointer: progress;
+}
+
+/* A one-line button is no wider than it needs, and not bold. -textual-compact is Textual's own class. */
+Button.-textual-compact {
+    min-width: 0;
+    text-style: none;
 }
 
 /* Looks like the panel's own help box below it */
@@ -184,7 +192,7 @@ Screen.-tiny, Screen.-short {
 
 #fetch_card {
     width: 100%;
-    max-width: 56;
+    max-width: $card;
 }
 
 #fetch_digits {
@@ -260,11 +268,6 @@ UpdateButton > .update-button--fill {
     background: transparent;
 }
 
-#update_anyway, #btn_ding {
-    min-width: 0;
-    text-style: none;
-}
-
 #also_starts, #account_label {
     width: 1fr;
     text-wrap: nowrap;
@@ -300,7 +303,7 @@ Screen.-tiny {
 
 #fetch_more {
     width: 100%;
-    max-width: 56;
+    max-width: $card;
     margin-top: 1;
 }
 
@@ -317,7 +320,7 @@ Screen.-tiny {
         align-horizontal: center;
     }
     #fetch_card {
-        width: 56;
+        width: $card;
     }
     #fetch_more {
         width: 1fr;
@@ -377,16 +380,9 @@ ShortcutRows.-stacked {
 
 /* A button that reads as plain text until it's pointed at or has the focus */
 #dx9_dismiss, #terminal_dismiss {
-    min-width: 0;
-    text-style: none;
     background: transparent;
     &:blur:hover {
         background: $block-hover-background;
-    }
-    &:focus {
-        color: $block-cursor-foreground;
-        background: $block-cursor-background;
-        text-style: $block-cursor-text-style;
     }
 }
 
@@ -394,11 +390,9 @@ ShortcutRows.-stacked {
    buttons are. One that redfetch can't find yet has no fill. */
 .shortcut_column Button {
     width: 100%;
-    min-width: 0;
     padding: 0 1;
     text-align: left;
     content-align: left middle;
-    text-style: none;
     &.executable {
         color: $text-error;
         background: $error-muted;
@@ -422,11 +416,6 @@ ShortcutRows.-stacked {
             color: $text;
             background: $primary;
         }
-    }
-    &:focus {
-        color: $block-cursor-foreground;
-        background: $block-cursor-background;
-        text-style: $block-cursor-text-style;
     }
     &:disabled {
         color: $text-muted;
@@ -453,9 +442,7 @@ LogPanel {
 }
 
 #log_toolbar Button {
-    min-width: 0;
     margin-left: 2;
-    text-style: none;
 }
 
 #fetch_log {
@@ -504,7 +491,7 @@ ServerSelect > SelectOverlay {
 /* Shortcuts tab: the same rows as Fetch, over a line about the focused one */
 
 #shortcut_rows {
-    max-width: 56;
+    max-width: $card;
 }
 
 Screen.-narrow, Screen.-medium {
@@ -533,7 +520,7 @@ Screen.-narrow, Screen.-medium {
 /* Each section's title sits in a line across its top. The blank sides give the line its corners,
    and Textual spaces a title only between corners. */
 .settings_section {
-    max-width: 112;
+    max-width: $page;
     margin-bottom: 1;
     border-top: round $secondary-background;
     border-left: blank;
@@ -556,18 +543,6 @@ Setting:focus-within {
     .setting_name {
         text-style: bold;
     }
-}
-
-.setting_name {
-    width: 1fr;
-    text-wrap: nowrap;
-    text-overflow: ellipsis;
-}
-
-/* No wider than the longest name, so each control stays beside its name until the tab is thin */
-#settings_scroll .setting_name {
-    max-width: 18;
-    margin-right: 2;
 }
 
 .setting_control {
@@ -595,11 +570,6 @@ Setting.-unavailable {
         display: block;
         width: auto;
     }
-}
-
-Setting Button {
-    min-width: 0;
-    text-style: none;
 }
 
 #uninstall {
@@ -656,10 +626,6 @@ Setting Button {
 
 /* A row whose control starts with a value: a folder's path, or where something stands */
 Setting.-folder, Setting.-status {
-    .setting_name {
-        width: 18;
-        margin-right: 2;
-    }
     .setting_control {
         width: 1fr;
     }
@@ -693,18 +659,10 @@ FolderValue, StatusValue {
     &:hover {
         color: $foreground;
     }
-    &:focus {
-        color: $block-cursor-foreground;
-        background: $block-cursor-background;
-        text-style: $block-cursor-text-style;
-    }
 }
 
-/* A narrow tab shortens the names, and leaves Detect to a wider one */
+/* A narrow tab leaves Detect to a wider one */
 #settings_scroll.-snug {
-    Setting.-folder .setting_name {
-        width: 10;
-    }
     #detect_eq_path {
         display: none;
     }
@@ -718,10 +676,6 @@ FolderValue, StatusValue {
 
 /* A wide tab has a column for what each control is for, in place of the line about the focused one */
 #settings_scroll.-described {
-    .setting_name {
-        width: 18;
-        margin-right: 2;
-    }
     .setting_control {
         width: 20;
         margin-right: 2;
@@ -768,16 +722,50 @@ Screen.-tiny HintLine {
     display: none;
 }
 
+/* The name column: how wide a row's name is in Settings, the Servers panel and its set-up form */
+
+.setting_name {
+    width: 1fr;
+    text-wrap: nowrap;
+    text-overflow: ellipsis;
+}
+
+/* No wider than the longest name, so each control stays beside its name until the tab is thin */
+#settings_scroll .setting_name {
+    max-width: 18;
+    margin-right: 2;
+}
+
+/* Before a value, and where a wide tab says what each control is for, every name is that wide */
+Setting.-folder .setting_name, Setting.-status .setting_name, #settings_scroll.-described .setting_name {
+    width: 18;
+    margin-right: 2;
+}
+
+#server_panel .setting_name {
+    width: 16;
+}
+
+/* Under the list, the panel's values start a cell sooner */
+#servers_scroll.-stacked #server_panel .setting_name {
+    margin-right: 1;
+}
+
+/* A narrow tab goes by each row's short name */
+#settings_scroll.-snug Setting.-folder .setting_name, #servers_scroll.-snug #server_panel .setting_name {
+    width: 10;
+}
+
 /* Servers: the list, and a panel about the highlighted server, beside it or under it */
 
-/* Like Settings, the page keeps to 112 cells in the middle of a bigger window */
+/* Like Settings, the page keeps to its width in the middle of a bigger window */
 #servers_scroll {
     overflow-x: hidden;
     align-horizontal: center;
 }
 
 #servers_body, #dx9_notice {
-    max-width: 112;
+    max-width: $page;
 }
 
 #dx9_notice {
@@ -804,11 +792,6 @@ Screen.-narrow {
     color: $text-warning;
     &:hover {
         color: $foreground;
-    }
-    &:focus {
-        color: $block-cursor-foreground;
-        background: $block-cursor-background;
-        text-style: $block-cursor-text-style;
     }
 }
 
@@ -837,9 +820,7 @@ Screen.-narrow {
 
 /* A one-line button is a block with two cells either side of its label */
 #server_add, #server_panel Check Button, #server_foot Button {
-    min-width: 0;
     padding: 0 1;
-    text-style: none;
 }
 
 /* Beside the panel the list has the servers to add in it, so Add is for where it hasn't */
@@ -933,10 +914,6 @@ Check.-todo .check_mark {
     color: $text-warning;
 }
 
-#server_panel .setting_name {
-    width: 16;
-}
-
 /* The panel is already the colour a focused row takes elsewhere */
 #server_panel Setting:focus-within {
     background: $panel-lighten-1;
@@ -982,12 +959,6 @@ Check.-todo .check_mark {
     }
 }
 
-#servers_body #server_add:focus, #servers_body #server_panel Check Button:focus, #servers_body #server_foot Button:focus {
-    color: $block-cursor-foreground;
-    background: $block-cursor-background;
-    text-style: $block-cursor-text-style;
-}
-
 #server_provision {
     display: none;
 }
@@ -1007,9 +978,7 @@ Check.-todo .check_mark {
 }
 
 #provision_cancel {
-    min-width: 0;
     color: $text-error;
-    text-style: none;
 }
 
 #provision_steps {
@@ -1030,7 +999,7 @@ Check.-todo .check_mark {
     #setup_source_row {
         margin-top: 1;
     }
-    #setup_error, #server_choices {
+    #setup_error_row.-over, #server_choices {
         margin: 1 0;
     }
 }
@@ -1088,16 +1057,18 @@ Choice.-typing {
     color: $text-muted;
 }
 
+/* The line in red is a row with no name, so under the row it's about it starts where that row's value does */
 #setup_error {
-    width: 100%;
-    margin-bottom: 1;
+    width: 1fr;
     color: $text-error;
 }
 
-/* Under the row it's about, it starts where the row's value does */
-#server_setup #setup_error.-under {
-    width: 1fr;
-    margin: 0 0 0 20;
+/* Over the two buttons it's about no row, and starts where they do */
+#setup_error_row.-over {
+    margin-bottom: 1;
+    .check_mark, .setting_name {
+        display: none;
+    }
 }
 
 #setup_confirm {
@@ -1151,9 +1122,6 @@ Choice.-typing {
         layout: vertical;
         margin-bottom: 0;
     }
-    #server_panel .setting_name {
-        margin-right: 1;
-    }
     #server_setup #setup_note {
         display: none;
     }
@@ -1167,24 +1135,11 @@ Choice.-typing {
         padding: 0 1;
         border: none;
     }
-    #server_setup #setup_error.-under {
-        margin-left: 19;
-    }
 }
 
 /* A window under 18 rows keeps the row for content */
 Screen.-tiny #servers_scroll HintLine {
     display: none;
-}
-
-/* A narrow tab shortens the names */
-#servers_scroll.-snug {
-    #server_panel .setting_name {
-        width: 10;
-    }
-    #server_setup #setup_error.-under {
-        margin-left: 13;
-    }
 }
 
 /* What the panel shows goes by where its server stands */
@@ -1252,11 +1207,6 @@ QuestionScreen {
     color: $text-muted;
     &:hover {
         color: $foreground;
-    }
-    &:focus {
-        color: $block-cursor-foreground;
-        background: $block-cursor-background;
-        text-style: $block-cursor-text-style;
     }
 }
 
@@ -1379,4 +1329,16 @@ QuestionScreen.-tiny {
     #question_note, #rename_slug {
         margin-top: 0;
     }
+}
+
+/* The focus: a one-line button or a link that has it looks like the block cursor.
+   Last, so it wins over a hover rule of the same weight. */
+
+#dx9_dismiss:focus, #terminal_dismiss:focus, #dx9_link:focus, #terminal_link:focus,
+.shortcut_column Button:focus, #account_links Link:focus, #question_about Link:focus,
+#servers_body #server_add:focus, #servers_body #server_panel Check Button:focus,
+#servers_body #server_foot Button:focus {
+    color: $block-cursor-foreground;
+    background: $block-cursor-background;
+    text-style: $block-cursor-text-style;
 }

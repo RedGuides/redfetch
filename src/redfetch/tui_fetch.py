@@ -42,7 +42,7 @@ UPDATE_TOOLTIP = (
 )
 AUTO_RUN_LABEL = "Start Very Vanilla MQ when it's done"
 AUTO_RUN_LABEL_NARROW = "Start VV MQ when it's done"
-CARD_WIDTH = 56
+CARD_WIDTH = 56  # $card in tui.tcss
 # The room the shortcuts need to join the card: beside it in one column, or under it in two.
 COLUMN_WIDTH, COLUMN_HEIGHT, STACK_HEIGHT = 30, 21, 36
 # The room the log needs for a band under the card and shortcuts.
