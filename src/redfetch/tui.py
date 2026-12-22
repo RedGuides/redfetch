@@ -4,6 +4,7 @@ import os
 import sys
 import threading
 import traceback
+from collections.abc import Callable
 from pathlib import Path
 
 # third-party
@@ -37,7 +38,6 @@ from redfetch import meta
 from redfetch import servers
 from redfetch import sync
 from redfetch import shortcuts
-from redfetch import desktop_shortcut
 from redfetch import laa
 from redfetch.sync_types import ExecutionPlan, SyncEvent, SyncOutcome
 from redfetch.runtime_errors import display_fatal_error
@@ -45,7 +45,7 @@ from redfetch.tui_fetch import FetchTab, fetch_layout
 from redfetch.tui_log import LogPanel, PrintCapturingLog
 from redfetch.tui_modals import EQFolderScreen, MapsScreen, UninstallScreen, _TuiPostUpdate
 from redfetch.tui_servers import BUSY_MESSAGE, ProvisionProgress, ServerSetup, ServersTab, TextButton
-from redfetch.tui_settings import SettingsTab, get_staff_pick_ids_for_env
+from redfetch.tui_settings import SettingsTab
 from redfetch.tui_shortcuts import ShortcutsTab
 from redfetch.tui_widgets import BARE_SETUP_ID, ClientHeader, ItemHelpPanel
 
@@ -449,69 +449,73 @@ class Redfetch(App):
         return not listed or self.size.width >= FOOTER_ROOM.get(action, 0)
 
     #
-    # Input handling
+    # Folders, each named for its row on Settings
     #
 
-    def handle_input_update(self, input_id: str, input_value: str) -> None:
-        if input_id == "dl_path_input":
+    def set_dl_path(self, path: str) -> None:
+        """Save the download folder."""
+        try:
+            config.update_setting(['DOWNLOAD_FOLDER'], path, env=self.current_env)
+            self.download_folder = path
+            self.notify("Download folder updated")
+            if detecteq.is_valid_eq_dir(path):
+                self.notify(
+                    "Heads up: eqgame.exe is in this folder, which looks like your EverQuest directory. That's a bad place for downloads.",
+                    severity="warning",
+                )
+            self._notify_next_sync()
+        except ValidationError as e:
+            self.notify(f"Invalid Download Folder: {e}", severity="error", markup=False)
+
+    def set_eq_path(self, path: str) -> None:
+        """Save the EverQuest folder, if eqgame.exe is in it."""
+        folder = detecteq.resolve_eq_dir(path)
+        if folder:
             try:
-                config.update_setting(['DOWNLOAD_FOLDER'], input_value, env=self.current_env)
-                self.download_folder = input_value
-                self.notify("Download folder updated")
-                if detecteq.is_valid_eq_dir(input_value):
+                config.update_setting(['EQPATH'], folder, env=self.current_env)
+                self.eq_path = folder
+                self.notify("EverQuest folder updated")
+                other = detecteq.other_client(folder, self.current_env)
+                if other:
                     self.notify(
-                        "Heads up: eqgame.exe is in this folder, which looks like your EverQuest directory. That's a bad place for downloads.",
+                        f"That looks like a {other} folder, and you're on {config.ENVS[self.current_env]}.",
+                        severity="warning",
+                    )
+                self._notify_next_sync()
+                self._offer_maps()
+            except ValidationError as e:
+                self.notify(f"Invalid EverQuest Path: {e}", severity="error", markup=False)
+        else:
+            self.notify(
+                f"Invalid EverQuest folder: eqgame.exe not found. {detecteq.FIND_FOLDER_TIP}",
+                severity="error",
+            )
+
+    def set_clean_source(self, path: str) -> None:
+        """Save the clean RoF2 copy, or forget it when the path is empty."""
+        try:
+            provision.set_clean_source(path)
+        except provision.ProvisionError as exc:
+            # A source redfetch can't read, or a folder that's already serving a server.
+            self.notify(str(exc), severity="error", markup=False)
+            return
+        self.notify("Clean RoF2 copy updated" if path else "Clean RoF2 copy cleared")
+
+    def set_vvmq_path(self, path: str) -> None:
+        """Save where Very Vanilla MQ lives, or go back to the default when the path is empty."""
+        vvmq_id = utils.get_current_vvmq_id()
+        if vvmq_id:
+            try:
+                config.update_setting(['SPECIAL_RESOURCES', vvmq_id, 'custom_path'], path, env=self.current_env)
+                self.notify("Very Vanilla MQ folder updated" if path else "Very Vanilla MQ folder cleared")
+                if detecteq.is_valid_eq_dir(path):
+                    self.notify(
+                        "Heads up: eqgame.exe is in this folder, which looks like your EverQuest directory. MacroQuest shouldn't live inside EverQuest.",
                         severity="warning",
                     )
                 self._notify_next_sync()
             except ValidationError as e:
-                self.notify(f"Invalid Download Folder: {e}", severity="error", markup=False)
-        elif input_id == "eq_path_input":
-            folder = detecteq.resolve_eq_dir(input_value)
-            if folder:
-                try:
-                    config.update_setting(['EQPATH'], folder, env=self.current_env)
-                    self.eq_path = folder
-                    self.notify("EverQuest folder updated")
-                    other = detecteq.other_client(folder, self.current_env)
-                    if other:
-                        self.notify(
-                            f"That looks like a {other} folder, and you're on {config.ENVS[self.current_env]}.",
-                            severity="warning",
-                        )
-                    self._notify_next_sync()
-                    self._offer_maps()
-                except ValidationError as e:
-                    self.notify(f"Invalid EverQuest Path: {e}", severity="error", markup=False)
-            else:
-                self.notify(
-                    f"Invalid EverQuest folder: eqgame.exe not found. {detecteq.FIND_FOLDER_TIP}",
-                    severity="error",
-                )
-        elif input_id == "clean_source_input":
-            try:
-                provision.set_clean_source(input_value)
-            except provision.ProvisionError as exc:
-                # A source redfetch can't read, or a folder that's already serving a server.
-                self.notify(str(exc), severity="error", markup=False)
-                return
-            self.notify(
-                "Clean RoF2 copy updated" if input_value else "Clean RoF2 copy cleared"
-            )
-        elif input_id == "vvmq_path_input":
-            vvmq_id = utils.get_current_vvmq_id()
-            if vvmq_id:
-                try:
-                    config.update_setting(['SPECIAL_RESOURCES', vvmq_id, 'custom_path'], input_value, env=self.current_env)
-                    self.notify("Very Vanilla MQ folder updated" if input_value else "Very Vanilla MQ folder cleared")
-                    if detecteq.is_valid_eq_dir(input_value):
-                        self.notify(
-                            "Heads up: eqgame.exe is in this folder, which looks like your EverQuest directory. MacroQuest shouldn't live inside EverQuest.",
-                            severity="warning",
-                        )
-                    self._notify_next_sync()
-                except ValidationError as e:
-                    self.notify(f"Invalid VVMQ Path: {e}", severity="error", markup=False)
+                self.notify(f"Invalid VVMQ Path: {e}", severity="error", markup=False)
 
     @work(exit_on_error=False)  # not worth closing the app over
     async def _offer_eq_folder(self) -> None:
@@ -526,7 +530,7 @@ class Redfetch(App):
         if answer == EQFolderScreen.DECLINED:
             detecteq.decline(env, candidates)
         elif answer:
-            self.handle_input_update("eq_path_input", answer)
+            self.set_eq_path(answer)
 
     def _offer_maps(self) -> None:
         """Offer maps to a level 1 member, once per client."""
@@ -554,12 +558,13 @@ class Redfetch(App):
             EQFolderScreen(f"Which is your {config.ENVS[env]} EverQuest folder?", candidates)
         )
         if folder:
-            self.handle_input_update("eq_path_input", folder)
+            self.set_eq_path(folder)
 
-    def update_selected_directory(self, selected_path: Path | None, input_id: str) -> None:
+    def update_selected_directory(self, selected_path: Path | None, setter: Callable[[str], None]) -> None:
+        """Hand the folder a picker closed with to one of the setters above."""
         if selected_path:
             self.notify(f"Directory selected: {selected_path}", markup=False)
-            self.handle_input_update(input_id, str(selected_path))
+            setter(str(selected_path))
         else:
             self.notify("No directory selected", severity="warning")
 
@@ -569,91 +574,19 @@ class Redfetch(App):
         self.notify(f"Settings updated for {config.ENVS[self.current_env]}; changes will apply on next sync.")
 
     #
-    # Toggle handlers
+    # Settings updaters
     #
 
-    def handle_toggle_myseq(self, value: bool) -> None:
-        myseq_id = utils.get_current_myseq_id()
-        config.update_setting(['SPECIAL_RESOURCES', myseq_id, 'opt_in'], value, env=self.current_env)
-        state = "enabled" if value else "disabled"
-        self.notify(f"MySEQ for {config.ENVS[self.current_env]} is now {state}")
-
-    def handle_toggle_staff_picks(self, value: bool) -> None:
-        """Toggle opt-in status for staff picks."""
-        env = self.current_env
-        pack_ids = get_staff_pick_ids_for_env(env)
-        if not pack_ids:
-            self.notify(f"No Staff Picks configured for {config.ENVS[env]}", severity="warning")
-            return
-
-        current_specials = config.settings.from_env(env).SPECIAL_RESOURCES
-
-        changed = False
-        for rid in pack_ids:
-            current_opt_in = current_specials[rid].get("opt_in", False)
-            if current_opt_in != value:
-                config.update_setting(['SPECIAL_RESOURCES', rid, 'opt_in'], value, env=env)
-                changed = True
-
-        if changed:
-            state = "enabled" if value else "disabled"
-            self.notify(f"Staff Picks for {config.ENVS[env]} are now {state}")
-
-    def _auto_run_vvmq(self) -> str:
+    def auto_run_vvmq(self) -> str:
+        """Whether Very Vanilla MQ starts after an update: "ask", "always" or "never"."""
         return config.normalize_tristate(
             config.settings.from_env(self.current_env).get('AUTO_RUN_VVMQ'))
 
     def handle_toggle_auto_run_vvmq(self, value: str) -> None:
-        if self._auto_run_vvmq() != value:
+        if self.auto_run_vvmq() != value:
             config.update_setting(['AUTO_RUN_VVMQ'], value, env=self.current_env)
             will = "will" if value == "always" else "won't"
             self.notify(f"Very Vanilla MQ {will} start after updates.")
-
-    def handle_toggle_post_update_launch(self, target: str, enabled: bool) -> None:
-        targets = shortcuts.get_post_update_targets(self.current_env)
-        if enabled and target not in targets:
-            targets.append(target)
-        elif not enabled and target in targets:
-            targets.remove(target)
-        else:
-            return  # already in desired state
-
-        config.update_setting(["POST_UPDATE_LAUNCH", "targets"], targets, env=self.current_env)
-        # Drop the superseded legacy single-target key if it lingers in config.
-        if config.settings.from_env(self.current_env).get("POST_UPDATE_LAUNCH", {}).get("target"):
-            config.update_setting(["POST_UPDATE_LAUNCH", "target"], None, env=self.current_env)
-
-        label = shortcuts.POST_UPDATE_LABELS[target]
-        if not enabled:
-            self.notify(f"Post-update launch of {label} disabled.")
-        elif target == "custom":
-            self.notify(
-                "Custom post-update launch is defined in settings.local.toml (see the redfetch resource for details)"
-            )
-        else:
-            self.notify(f"Post-update launch of {label} enabled.")
-
-        if enabled and target == "myseq":
-            if self._auto_run_vvmq() != "always":
-                self.notify(
-                    "RedGuides strongly recommends using MySEQ only with MQ. "
-                    "Consider ticking \"Start Very Vanilla MQ when it's done\" on Fetch.",
-                    severity="warning",
-                )
-
-    def handle_toggle_desktop_shortcut(self, value: bool) -> None:
-        """Create or remove the Desktop shortcut; the switch only exists on Windows."""
-        if value:
-            shortcut_path = desktop_shortcut.create_shortcut()
-            self.notify(f"Desktop shortcut created: {shortcut_path}", markup=False)
-        else:
-            desktop_shortcut.remove_shortcut()
-            self.notify("Desktop shortcut removed.")
-        # The switch already reflects the user's toggle; SettingsTab.on_show re-probes the fs.
-
-    #
-    # Settings updaters
-    #
 
     def update_eq_maps_settings(self, selected_value) -> None:
         utils.set_eq_maps(selected_value)
@@ -1017,7 +950,7 @@ class Redfetch(App):
             self.watched_flash = self._report_outcome(outcome)
             offering = pending.decision is not post_update.Decision.NONE
             # The checkbox on Fetch answers for a cold start; only a restart is a question.
-            if pending.decision is post_update.Decision.COLD_START and self._auto_run_vvmq() != "always":
+            if pending.decision is post_update.Decision.COLD_START and self.auto_run_vvmq() != "always":
                 offering = False
             if offering:
                 self._offer_active = True

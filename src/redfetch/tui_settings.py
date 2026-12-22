@@ -421,7 +421,7 @@ class SettingsTab(ScrollableContainer):
         start = utils.nearest_dir(self.query_one(f"#{key}", FolderValue).path)
 
         def picked(path: Path | None) -> None:
-            self.app.update_selected_directory(path, f"{key}_input")
+            self.app.update_selected_directory(path, getattr(self.app, f"set_{key}"))
             self._recompute()  # no app state follows where Very Vanilla MQ lives
 
         self.app.push_screen(FolderPicker(location=start), callback=picked)
@@ -429,18 +429,40 @@ class SettingsTab(ScrollableContainer):
     @on(Button.Pressed, "#select_clean_source")
     def handle_change_source_pressed(self, event: Button.Pressed) -> None:
         def picked(path: str) -> None:
-            self.app.handle_input_update("clean_source_input", path)
+            self.app.set_clean_source(path)
             self._recompute()
 
         pick_clean_source(self.app, provision.clean_source(), picked)
 
     @on(Switch.Changed, "#myseq")
     def handle_myseq_changed(self, event: Switch.Changed) -> None:
-        self.app.handle_toggle_myseq(event.value)
+        env = self.app.current_env
+        myseq_id = utils.get_current_myseq_id()
+        config.update_setting(['SPECIAL_RESOURCES', myseq_id, 'opt_in'], event.value, env=env)
+        state = "enabled" if event.value else "disabled"
+        self.app.notify(f"MySEQ for {config.ENVS[env]} is now {state}")
 
     @on(Switch.Changed, "#staff_picks")
     def handle_staff_picks_changed(self, event: Switch.Changed) -> None:
-        self.app.handle_toggle_staff_picks(event.value)
+        """Opt every staff pick for this client in or out."""
+        env = self.app.current_env
+        pack_ids = get_staff_pick_ids_for_env(env)
+        if not pack_ids:
+            self.app.notify(f"No Staff Picks configured for {config.ENVS[env]}", severity="warning")
+            return
+
+        current_specials = config.settings.from_env(env).SPECIAL_RESOURCES
+
+        changed = False
+        for rid in pack_ids:
+            current_opt_in = current_specials[rid].get("opt_in", False)
+            if current_opt_in != event.value:
+                config.update_setting(['SPECIAL_RESOURCES', rid, 'opt_in'], event.value, env=env)
+                changed = True
+
+        if changed:
+            state = "enabled" if event.value else "disabled"
+            self.app.notify(f"Staff Picks for {config.ENVS[env]} are now {state}")
 
     @on(Switch.Changed, "#navmesh, #ui_downloads, #auto_update")
     def handle_setting_switch_changed(self, event: Switch.Changed) -> None:
@@ -452,7 +474,14 @@ class SettingsTab(ScrollableContainer):
 
     @on(Switch.Changed, "#desktop_shortcut")
     def handle_desktop_shortcut_changed(self, event: Switch.Changed) -> None:
-        self.app.handle_toggle_desktop_shortcut(event.value)
+        """Create or remove the Desktop shortcut; the switch only exists on Windows."""
+        if event.value:
+            shortcut_path = desktop_shortcut.create_shortcut()
+            self.app.notify(f"Desktop shortcut created: {shortcut_path}", markup=False)
+        else:
+            desktop_shortcut.remove_shortcut()
+            self.app.notify("Desktop shortcut removed.")
+        # The switch already reflects the user's toggle; on_show re-probes the fs.
 
     @on(Select.Changed, "#eq_maps")
     def handle_eq_maps_changed(self, event: Select.Changed) -> None:
@@ -461,5 +490,35 @@ class SettingsTab(ScrollableContainer):
 
     @on(Checkbox.Changed, "#post_update_launch Checkbox")
     def handle_launch_toggle_changed(self, event: Checkbox.Changed) -> None:
-        self.app.handle_toggle_post_update_launch(
-            event.checkbox.id.removeprefix("launch_"), event.value)
+        app, env = self.app, self.app.current_env
+        target, enabled = event.checkbox.id.removeprefix("launch_"), event.value
+        targets = shortcuts.get_post_update_targets(env)
+        if enabled and target not in targets:
+            targets.append(target)
+        elif not enabled and target in targets:
+            targets.remove(target)
+        else:
+            return  # already in desired state
+
+        config.update_setting(["POST_UPDATE_LAUNCH", "targets"], targets, env=env)
+        # Drop the superseded legacy single-target key if it lingers in config.
+        if config.settings.from_env(env).get("POST_UPDATE_LAUNCH", {}).get("target"):
+            config.update_setting(["POST_UPDATE_LAUNCH", "target"], None, env=env)
+
+        label = shortcuts.POST_UPDATE_LABELS[target]
+        if not enabled:
+            app.notify(f"Post-update launch of {label} disabled.")
+        elif target == "custom":
+            app.notify(
+                "Custom post-update launch is defined in settings.local.toml (see the redfetch resource for details)"
+            )
+        else:
+            app.notify(f"Post-update launch of {label} enabled.")
+
+        if enabled and target == "myseq":
+            if app.auto_run_vvmq() != "always":
+                app.notify(
+                    "RedGuides strongly recommends using MySEQ only with MQ. "
+                    "Consider ticking \"Start Very Vanilla MQ when it's done\" on Fetch.",
+                    severity="warning",
+                )

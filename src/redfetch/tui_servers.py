@@ -951,7 +951,7 @@ class ServersTab(ScrollableContainer):
     def handle_change_folder_pressed(self, event: Button.Pressed) -> None:
         self.app.push_screen(
             FolderPicker(location=utils.nearest_dir(self.app.eq_path)),
-            callback=lambda path: self.app.update_selected_directory(path, "eq_path_input"),
+            callback=lambda path: self.app.update_selected_directory(path, self.app.set_eq_path),
         )
 
     def _busy(self) -> bool:

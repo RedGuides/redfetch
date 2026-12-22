@@ -53,7 +53,8 @@ def fake_app():
 
 
 class FakeSelect:
-    def __init__(self):
+    def __init__(self, app):
+        self.app = app
         self.unused = False
         self.server_rows: list = []
         self.value = None
@@ -62,16 +63,11 @@ class FakeSelect:
         assert name == "-unused"  # the class the stylesheet hides it by
         self.unused = add
 
-    def replace_options(self, options):
-        self.server_rows = options
+    def set_options(self, options):
+        pass
 
-
-def _fake_tab(app, select):
-    return SimpleNamespace(
-        app=app,
-        query_one=lambda selector, _type=None: select,
-        prevent=lambda *events: nullcontext(),
-    )
+    def prevent(self, *events):
+        return nullcontext()
 
 
 # --- row builders ------------------------------------------------------------
@@ -489,8 +485,8 @@ def test_blocked_server_switch_restores_dropdowns(fake_app):
 def test_server_select_hidden_on_single_server_client(fake_app):
     app, _ = fake_app
     app.current_env = "LIVE"
-    select = FakeSelect()
-    tui_widgets.sync_server_select(_fake_tab(app, select), "server_select")
+    select = FakeSelect(app)
+    tui_widgets.ServerSelect.sync(select)
     assert select.unused is True
 
 
@@ -500,8 +496,8 @@ def test_server_select_shown_and_synced_on_emu(fake_app, monkeypatch):
     monkeypatch.setattr(
         tui_widgets, "configured_servers", lambda env: [("lazarus", "Project Lazarus")]
     )
-    select = FakeSelect()
-    tui_widgets.sync_server_select(_fake_tab(app, select), "server_select")
+    select = FakeSelect(app)
+    tui_widgets.ServerSelect.sync(select)
     assert select.unused is False
     assert [(str(prompt), value) for prompt, value in select.server_rows] == [
         (config.BARE_SERVER_LABEL, tui.BARE_SETUP_ID),
@@ -515,8 +511,8 @@ def test_stale_active_server_falls_back_to_bare(fake_app, monkeypatch):
     app, _ = fake_app
     app.active_server = "ghost"
     monkeypatch.setattr(tui_widgets, "configured_servers", lambda env: [])
-    select = FakeSelect()
-    tui_widgets.sync_server_select(_fake_tab(app, select), "server_select")
+    select = FakeSelect(app)
+    tui_widgets.ServerSelect.sync(select)
     assert select.value == tui.BARE_SETUP_ID
 
 
@@ -887,7 +883,7 @@ def test_a_custom_server_provisions_without_switching(monkeypatch, tmp_path):
 
 
 def _folder_input_app(monkeypatch, updates, notices):
-    """A Redfetch stand-in for handle_input_update."""
+    """A Redfetch stand-in for the folder setters."""
     monkeypatch.setattr(tui.config, "update_setting",
                         lambda keys, value, env=None: updates.append((keys, value, env)))
     return SimpleNamespace(
@@ -907,8 +903,8 @@ def test_servers_tab_change_saves_through_the_settings_branch(monkeypatch, tmp_p
     app = _folder_input_app(monkeypatch, updates, notices)
     app.eq_path = str(tmp_path)
     app.push_screen = lambda screen, callback=None: pushed.append((screen, callback))
-    app.update_selected_directory = lambda path, input_id: tui.Redfetch.handle_input_update(
-        app, input_id, str(path))
+    app.set_eq_path = lambda path: tui.Redfetch.set_eq_path(app, path)
+    app.update_selected_directory = lambda path, setter: setter(str(path))
 
     tui_servers.ServersTab.handle_change_folder_pressed(SimpleNamespace(app=app), None)
     picker, picked = pushed[0]
@@ -925,7 +921,7 @@ def test_the_folder_branch_refuses_a_folder_without_eqgame(monkeypatch, tmp_path
     updates, notices = [], []
     app = _folder_input_app(monkeypatch, updates, notices)
 
-    tui.Redfetch.handle_input_update(app, "eq_path_input", str(plain))
+    tui.Redfetch.set_eq_path(app, str(plain))
 
     assert updates == [] and app.eq_path == ""
     assert "eqgame.exe" in notices[0]

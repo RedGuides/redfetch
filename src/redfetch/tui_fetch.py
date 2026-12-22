@@ -365,10 +365,8 @@ class FetchTab(ScrollableContainer):
         also_starts.update(Content(also_starts_line(app.current_env) if starting else ""))
         self.query_one("#update_anyway", Button).display = starting
 
-        auto_run = config.normalize_tristate(
-            config.settings.from_env(app.current_env).get("AUTO_RUN_VVMQ"))
         with self.prevent(Checkbox.Changed):
-            checkbox.value = auto_run == "always"
+            checkbox.value = app.auto_run_vvmq() == "always"
         # Beside its label the box takes three cells, and a space either side of the label.
         room = self.query_one("#fetch_card").size.width or CARD_WIDTH
         label = first_fit((AUTO_RUN_LABEL, AUTO_RUN_LABEL_NARROW), room - 5)

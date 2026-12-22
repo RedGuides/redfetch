@@ -831,7 +831,7 @@ def test_toasts_keep_brackets(app, tmp_path):
     folder = _eq_folder(tmp_path, "EQ [TAKP]")
 
     async def steps(pilot):
-        app.update_selected_directory(folder, "eq_path_input")
+        app.update_selected_directory(folder, app.set_eq_path)
         await _until(pilot, lambda: f"Directory selected: {folder}" in _shown_toasts(app))
         tab = app.query_one("#log_panel", tui.LogPanel)
         tab.query_one(Input).value = "[/]"
@@ -974,7 +974,7 @@ def test_a_download_folder_that_wont_load_is_refused(app, tmp_path, folder, reas
     before = (tmp_path / "settings.local.toml").read_text(encoding="utf-8")
 
     async def steps(pilot):
-        app.handle_input_update("dl_path_input", folder.format(file=tmp_path / "a file"))
+        app.set_dl_path(folder.format(file=tmp_path / "a file"))
         assert any(reason in toast for toast in app.toasts)
         assert app.download_folder == str(tmp_path)
 
@@ -991,8 +991,8 @@ def test_a_new_folder_reaches_the_settings_tab(app, tmp_path):
         app.eq_path = ""
         await pilot.pause()
         assert app.query_one("#eq_maps").disabled  # maps go into the EverQuest folder
-        app.handle_input_update("eq_path_input", str(moved))
-        app.handle_input_update("dl_path_input", str(downloads))
+        app.set_eq_path(str(moved))
+        app.set_dl_path(str(downloads))
         await pilot.pause()
         assert app.query_one("#eq_path", FolderValue).path == str(moved)
         assert app.query_one("#server_eq_path", FolderValue).path == str(moved)  # the Servers tab's copy
@@ -1008,7 +1008,7 @@ def test_another_clients_folder_is_saved_with_a_warning(app, tmp_path):
     folder = _client_folder(tmp_path, "test server", TEST_HOST)
 
     async def steps(pilot):
-        app.handle_input_update("eq_path_input", str(folder))
+        app.set_eq_path(str(folder))
         assert app.eq_path == str(folder)
         assert "That looks like a Test folder, and you're on RoF2." in app.toasts
 

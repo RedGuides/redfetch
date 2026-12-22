@@ -214,10 +214,10 @@ class ServerSelect(Select[str]):
     To add one to this list, use the *Servers* tab.
     """
 
-    def __init__(self, options: list[tuple[str | Text, str]], value: str, widget_id: str) -> None:
+    def __init__(self, options: list[tuple[str | Text, str]], value: str) -> None:
         super().__init__(
             options,
-            id=widget_id,
+            id="server_select",
             value=value,
             prompt="Select server",
             allow_blank=False,
@@ -228,10 +228,18 @@ class ServerSelect(Select[str]):
         )
         self.server_rows = options
 
-    def replace_options(self, options: list[tuple[str | Text, str]]) -> None:
-        """Replace options; callers preserve selection and suppress ``Changed``."""
-        self.server_rows = options
-        self.set_options(options)
+    def sync(self) -> None:
+        """Show the current client's servers and the one in use, without emitting ``Changed``."""
+        show = servers.is_multi_server(self.app.current_env)
+        self.set_class(not show, "-unused")  # the stylesheet hides it, as it does in a narrow window
+        if not show:
+            return
+        rows, value = server_select_state(self.app)
+        with self.prevent(Select.Changed):
+            if self.server_rows != rows:
+                self.server_rows = rows
+                self.set_options(rows)
+            self.value = value
 
 
 def configured_servers(env: str) -> list[tuple[str, str]]:
@@ -265,21 +273,6 @@ def server_select_state(app) -> tuple[list[tuple[str | Text, str]], str]:
     return rows, value
 
 
-def sync_server_select(owner: Widget, select_id: str) -> None:
-    """Refresh a server dropdown without emitting ``Changed``."""
-    app = owner.app
-    select = owner.query_one(f"#{select_id}", ServerSelect)
-    show = servers.is_multi_server(app.current_env)
-    select.set_class(not show, "-unused")  # the stylesheet hides it, as it does in a narrow window
-    if not show:
-        return
-    rows, value = server_select_state(app)
-    with owner.prevent(Select.Changed):
-        if select.server_rows != rows:
-            select.replace_options(rows)
-        select.value = value
-
-
 class HeaderControls(HorizontalGroup):
     """The header's client buttons and server dropdown. A click that left them would toggle the header's height."""
 
@@ -300,7 +293,7 @@ class ClientHeader(Header):
                 for env, label in config.ENVS.items():
                     yield Button(label, name=env, compact=True)
             server_rows, server_value = server_select_state(self.app)
-            yield ServerSelect(server_rows, server_value, "server_select")
+            yield ServerSelect(server_rows, server_value)
 
     def on_mount(self) -> None:
         for attr in ("current_env", "active_server", "is_updating", "interface_running",
@@ -312,7 +305,7 @@ class ClientHeader(Header):
         self.query("Button, Select").set(disabled=self.app.settings_busy)
         for button in self.query(Button):
             button.set_class(button.name == self.app.current_env, "-on")
-        sync_server_select(self, "server_select")
+        self.query_one(ServerSelect).sync()
 
     @on(Button.Pressed, "#client_switch Button")
     def handle_client_pressed(self, event: Button.Pressed) -> None:
