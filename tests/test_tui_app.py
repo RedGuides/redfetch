@@ -28,6 +28,7 @@ from redfetch import post_update
 from redfetch import tui
 from redfetch import tui_fetch
 from redfetch import tui_modals
+from redfetch import tui_server_setup
 from redfetch import tui_servers
 from redfetch import tui_widgets
 from redfetch.sync_types import SyncOutcome
@@ -1152,7 +1153,7 @@ def test_the_panel_is_about_the_highlighted_server(app, monkeypatch):
         assert shown(*parts) == [True, False, True, False, False, True, True]
         assert app.query_one("#server_switch", Button).label.plain == "Switch to PEQ [TAKP]"
         assert app.query_one("#server_delete", Button).label.plain == "Remove"
-        assert (app.query_one("#laa_row", tui_servers.Check).done, _text(app, "#laa_row .check_mark")) == (False, "!")
+        assert (app.query_one("#laa_row", tui_widgets.Check).done, _text(app, "#laa_row .check_mark")) == (False, "!")
         assert app.query_one("#server_laa", Button).region  # what's left to do can be done from here
 
         assert await highlight("lazarus") == ("PROJECT LAZARUS", " Not set up ")
@@ -1160,7 +1161,7 @@ def test_the_panel_is_about_the_highlighted_server(app, monkeypatch):
         assert _text(app, "#server_about").endswith("gets its own EverQuest folder, maps and patcher.")
         assert app.query_one("#guide_row").region and _status(app, "guide") == "lazaruseq.com"
 
-        assert await highlight(tui_servers.CUSTOM_SERVER_ID) == ("NEW SERVER", " Not set up ")
+        assert await highlight(tui_server_setup.CUSTOM_SERVER_ID) == ("NEW SERVER", " Not set up ")
         assert shown(*parts, "guide_row") == [False, True, False, False, False, False, False, False]
         assert _text(app, "#server_about") == (
             "A server redfetch doesn't know. Name it, then give it an EverQuest folder.")
@@ -1178,7 +1179,7 @@ async def _setup_of(pilot, app, slug):
     app.query_one(TabbedContent).active = "servers"
     servers = app.query_one("#server_list", OptionList)
     servers.highlighted = servers.get_option_index(slug)
-    setup = app.query_one(tui_servers.ServerSetup)
+    setup = app.query_one(tui_server_setup.ServerSetup)
     await _until(pilot, lambda: setup.slug == slug and setup.region)
     await pilot.pause()
     return setup
@@ -1234,7 +1235,7 @@ def test_a_folder_is_made_from_rows_in_the_panel(app, tmp_path, monkeypatch):
     Until there's a copy its row has the ! and the filled Choose, and Create waits."""
     archive = tmp_path / "RoF2.zip"
     archive.write_bytes(b"PK")
-    monkeypatch.setattr(tui_servers, "pick_clean_source", lambda app, start, picked: picked(str(archive)))
+    monkeypatch.setattr(tui_server_setup, "pick_clean_source", lambda app, start, picked: picked(str(archive)))
     started = []
     monkeypatch.setattr(app, "provision_server",
                         lambda payload, switch_after=False: started.append((payload, switch_after)))
@@ -1257,7 +1258,7 @@ def test_a_folder_is_made_from_rows_in_the_panel(app, tmp_path, monkeypatch):
         assert (source.region.x, source.region.right) == (49, 113)
         assert (_text(setup, "#setup_source_row .check_mark"), _text(setup, "#setup_source"), choose.label.plain) == (
             "!", "Not chosen", "Choose")
-        assert _text(setup, "#setup_note") == tui_servers.ServerSetup.CLEAN
+        assert _text(setup, "#setup_note") == tui_server_setup.ServerSetup.CLEAN
         assert create.disabled and app.focused is choose  # the first thing to do
         back.focus()
         await pilot.pause()
@@ -1340,7 +1341,7 @@ def test_the_new_folder_is_a_box_to_type_in(app, tmp_path):
         setup = await _setup_of(pilot, app, "ascendant")
         await _press(pilot, app, "#server_make_folder")
         await _until(pilot, lambda: setup.making)
-        row = setup.query_one("#setup_destination_row", tui_servers.Choice)
+        row = setup.query_one("#setup_destination_row", tui_server_setup.Choice)
         box, change = row.query_one(Input), row.query_one(Button)
         shown, start = row.query_one(FolderValue), str(tmp_path / "EverQuest_ascendant")
         assert shown.region and change.region and not box.region
@@ -1388,7 +1389,7 @@ def test_create_says_no_under_the_row_its_about(app, tmp_path, monkeypatch):
         setup = await _setup_of(pilot, app, "ascendant")
         await _press(pilot, app, "#server_make_folder")
         await _until(pilot, lambda: setup.making)
-        row = setup.query_one("#setup_destination_row", tui_servers.Choice)
+        row = setup.query_one("#setup_destination_row", tui_server_setup.Choice)
         error, create = setup.query_one("#setup_error", Label), setup.query_one("#setup_create", Button)
         assert app.focused is create  # with a copy remembered, it's ready as it stands
         row.value = app.eq_path
@@ -1403,7 +1404,7 @@ def test_create_says_no_under_the_row_its_about(app, tmp_path, monkeypatch):
         assert not started
 
         # A copy that isn't one is refused under its own row.
-        setup.query_one("#setup_source_row", tui_servers.Choice).value = str(tmp_path / "notes.txt")
+        setup.query_one("#setup_source_row", tui_server_setup.Choice).value = str(tmp_path / "notes.txt")
         create.press()
         await _until(pilot, lambda: error.region.y == setup.query_one("#setup_source_row").region.bottom)
         assert "wasn't found" in str(error.render())
@@ -1424,17 +1425,17 @@ def test_moving_the_highlight_drops_a_half_filled_setup(app):
         setup = await _setup_of(pilot, app, "ascendant")
         setup.query_one("#server_make_folder", Button).press()
         await _until(pilot, lambda: setup.making)
-        setup.query_one("#setup_destination_row", tui_servers.Choice).value = "E:/mine"
+        setup.query_one("#setup_destination_row", tui_server_setup.Choice).value = "E:/mine"
         app.query_one(tui.ServersTab)._recompute()
         await pilot.pause()
-        assert setup.making and setup.query_one("#setup_destination_row", tui_servers.Choice).value == "E:/mine"
+        assert setup.making and setup.query_one("#setup_destination_row", tui_server_setup.Choice).value == "E:/mine"
 
         await _setup_of(pilot, app, "eqmight")
         await _until(pilot, lambda: setup.query_one("#server_choices").region)
         assert not setup.making
         await _setup_of(pilot, app, "ascendant")
         assert not setup.making
-        assert setup.query_one("#setup_destination_row", tui_servers.Choice).value.endswith("EverQuest_ascendant")
+        assert setup.query_one("#setup_destination_row", tui_server_setup.Choice).value.endswith("EverQuest_ascendant")
 
     _drive(app, steps)
 
@@ -1448,7 +1449,7 @@ def test_enter_on_a_server_that_isnt_set_up_goes_to_its_panel(app):
         await pilot.press("enter")
         await _until(pilot, lambda: app.focused is setup.query_one("#server_use_folder"))
 
-        await _setup_of(pilot, app, tui_servers.CUSTOM_SERVER_ID)
+        await _setup_of(pilot, app, tui_server_setup.CUSTOM_SERVER_ID)
         servers.focus()
         await pilot.press("enter")
         await _until(pilot, lambda: app.focused is setup.query_one("#setup_name"))
@@ -1462,11 +1463,11 @@ def test_a_custom_server_is_named_in_its_panel(app):
     follows it, and the short name is worked out from it until it's typed over. A short name
     that's taken says so under its row."""
     async def steps(pilot):
-        setup = await _setup_of(pilot, app, tui_servers.CUSTOM_SERVER_ID)
+        setup = await _setup_of(pilot, app, tui_server_setup.CUSTOM_SERVER_ID)
         parts = ("setup_name_row", "setup_slug_row", "setup_patcher_row", "setup_patcher_url_row",
                  "setup_patcher_exe_row", "server_choices", "setup_confirm")
         name, buttons = setup.query_one("#setup_name", Input), list(setup.query("#server_choices Button"))
-        slug = setup.query_one("#setup_slug_row", tui_servers.Choice)
+        slug = setup.query_one("#setup_slug_row", tui_server_setup.Choice)
         error = setup.query_one("#setup_error", Label)
         assert _shown(setup, *parts) == ["setup_name_row", "server_choices"]
         assert (setup.query_one("#setup_name_row").region.y, buttons[0].region.y) == (9, 11)
@@ -1513,7 +1514,7 @@ def test_a_custom_server_gets_its_patcher_and_a_folder(app, tmp_path):
     """Add opens the link and file-name boxes, which are checked when a button is pressed. The
     server is added and not switched to, so the highlight goes to its new row."""
     async def steps(pilot):
-        setup = await _setup_of(pilot, app, tui_servers.CUSTOM_SERVER_ID)
+        setup = await _setup_of(pilot, app, tui_server_setup.CUSTOM_SERVER_ID)
         setup.query_one("#setup_name", Input).value = "The Grind"
         await _until(pilot, lambda: setup.query_one("#setup_patcher_row").region)
         await _press(pilot, app, "#setup_patcher_add")
@@ -1548,7 +1549,7 @@ def test_a_custom_server_gets_its_patcher_and_a_folder(app, tmp_path):
         assert _text(app, "#server_title") == "THE GRIND"
 
         # The next custom server starts blank.
-        await _setup_of(pilot, app, tui_servers.CUSTOM_SERVER_ID)
+        await _setup_of(pilot, app, tui_server_setup.CUSTOM_SERVER_ID)
         assert _text(app, "#server_title") == "NEW SERVER"
         assert (setup.label, link.value, exe.value) == ("", "", "")
         assert not setup.has_class("-patcher") and not setup.has_class("-named")
@@ -1560,7 +1561,7 @@ def test_a_custom_server_made_from_the_copy_has_its_rows_in_order(app):
     """120x30 as drawn: the name and short name, the copy and the new folder, the patcher, then
     Create the folder. Its patcher rows stand in for the sentence about what follows."""
     async def steps(pilot):
-        setup = await _setup_of(pilot, app, tui_servers.CUSTOM_SERVER_ID)
+        setup = await _setup_of(pilot, app, tui_server_setup.CUSTOM_SERVER_ID)
         setup.query_one("#setup_name", Input).value = "The Grind"
         await _until(pilot, lambda: not setup.query_one("#server_make_folder", Button).disabled)
         await _press(pilot, app, "#server_make_folder")
@@ -1597,11 +1598,11 @@ def test_add_swaps_a_small_list_to_the_servers_to_add(app, tmp_path):
         await _until(pilot, lambda: _text(tab, ".servers_heading") == "ADD A SERVER")
         assert add.label.plain == "\u2039 Your servers" and add.region.right == 60
         assert [option.id for option in servers.options] == [
-            "ascendant", "clumsysworld", "eqmight", "lazarus", "profusion", tui_servers.CUSTOM_SERVER_ID]
+            "ascendant", "clumsysworld", "eqmight", "lazarus", "profusion", tui_server_setup.CUSTOM_SERVER_ID]
         assert servers.highlighted_option.id == "ascendant" and app.focused is servers
         assert (_text(app, "#server_title"), _text(app, "#server_chip")) == ("ASCENDANT", " Not set up ")
 
-        setup = tab.query_one(tui_servers.ServerSetup)
+        setup = tab.query_one(tui_server_setup.ServerSetup)
         (tmp_path / "RoF2.zip").write_bytes(b"PK")
         tui.provision.set_clean_source(str(tmp_path / "RoF2.zip"))
         setup.query_one("#server_make_folder", Button).press()
@@ -3108,7 +3109,7 @@ def test_a_wide_servers_tab_has_the_panel_beside_the_list(app):
         servers = tab.query_one("#server_list", OptionList)
         assert [option.id for option in servers.options] == [
             tui.BARE_SETUP_ID, "lazarus", "takp", None, "ascendant", "clumsysworld", "eqmight", "profusion",
-            tui_servers.CUSTOM_SERVER_ID]
+            tui_server_setup.CUSTOM_SERVER_ID]
         assert servers.options[3].disabled and servers.options[3].prompt == "\nADD A SERVER"
         assert servers.region.height == 10  # all of them, with rows to spare
         assert servers.get_option("lazarus").prompt.plain == "\u25cf Project Lazarus" + " " * 14 + " playing "

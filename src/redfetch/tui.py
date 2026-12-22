@@ -44,10 +44,11 @@ from redfetch.runtime_errors import display_fatal_error
 from redfetch.tui_fetch import FetchTab, fetch_layout
 from redfetch.tui_log import LogPanel, PrintCapturingLog
 from redfetch.tui_modals import EQFolderScreen, MapsScreen, UninstallScreen, _TuiPostUpdate
-from redfetch.tui_servers import BUSY_MESSAGE, ProvisionProgress, ServerSetup, ServersTab, TextButton
+from redfetch.tui_server_setup import ServerSetup
+from redfetch.tui_servers import ProvisionProgress, ServersTab
 from redfetch.tui_settings import SettingsTab
 from redfetch.tui_shortcuts import ShortcutsTab
-from redfetch.tui_widgets import BARE_SETUP_ID, ClientHeader, ItemHelpPanel
+from redfetch.tui_widgets import BARE_SETUP_ID, BUSY_MESSAGE, ClientHeader, ItemHelpPanel, TextButton
 
 # dev mode, from root dir: "hatch shell dev", then "textual run --dev .\src\redfetch\main.py"
 

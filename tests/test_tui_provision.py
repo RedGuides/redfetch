@@ -12,12 +12,13 @@ from types import SimpleNamespace
 import pytest
 
 from redfetch import tui
+from redfetch import tui_server_setup
 from redfetch import tui_servers
 
 from conftest import FakeInput, _eq_folder
 from test_tui_routing import FakeApp
 
-ServerSetup = tui_servers.ServerSetup
+ServerSetup = tui_server_setup.ServerSetup
 
 
 # --- the worker and its gates -------------------------------------------------
@@ -326,7 +327,7 @@ def _setup(monkeypatch, *, slug="lazarus", name="", short="", source="", destina
     monkeypatch.setattr(tui_servers.provision, "clean_source_conflicts", lambda path: [])
     setup = SimpleNamespace(
         app=FakeApp(),
-        slug=slug, custom=slug == tui_servers.CUSTOM_SERVER_ID, label=name,
+        slug=slug, custom=slug == tui_server_setup.CUSTOM_SERVER_ID, label=name,
         query_one=lambda selector, _type=None: widgets[selector],
         query=lambda selector: SimpleNamespace(set=lambda **changes: None),
         set_class=lambda add, name: None,
@@ -368,7 +369,7 @@ def test_the_new_folder_starts_from_the_server(monkeypatch):
 def test_a_custom_servers_new_folder_follows_its_short_name(monkeypatch):
     """The short name is worked out from the name, and the folder from the short name."""
     setup, rows, _posted, refused = _setup(
-        monkeypatch, slug=tui_servers.CUSTOM_SERVER_ID, name="The Grind")
+        monkeypatch, slug=tui_server_setup.CUSTOM_SERVER_ID, name="The Grind")
     monkeypatch.setattr(tui.servers, "list_servers", lambda env: {})
 
     ServerSetup._refresh(setup)
@@ -384,7 +385,7 @@ def test_a_custom_servers_new_folder_follows_its_short_name(monkeypatch):
 
 def test_a_typed_short_name_and_new_folder_are_left_alone(monkeypatch):
     """Once either is typed over, the name stops driving it."""
-    setup, rows, *_ = _setup(monkeypatch, slug=tui_servers.CUSTOM_SERVER_ID, name="The Grind")
+    setup, rows, *_ = _setup(monkeypatch, slug=tui_server_setup.CUSTOM_SERVER_ID, name="The Grind")
     monkeypatch.setattr(tui.servers, "list_servers", lambda env: {})
     ServerSetup._refresh(setup)
 
@@ -402,7 +403,7 @@ def test_a_typed_short_name_and_new_folder_are_left_alone(monkeypatch):
 def test_a_short_name_in_use_is_refused_as_its_typed(monkeypatch):
     """The two buttons wait on it, so the reason can't wait for a press."""
     setup, rows, _posted, refused = _setup(
-        monkeypatch, slug=tui_servers.CUSTOM_SERVER_ID, name="The Grind")
+        monkeypatch, slug=tui_server_setup.CUSTOM_SERVER_ID, name="The Grind")
     monkeypatch.setattr(tui.servers, "list_servers",
                         lambda env: {"thegrind": {}} if env == "LIVE" else {})
 
@@ -435,7 +436,7 @@ def test_a_custom_server_is_made_without_switching_to_it(monkeypatch, tmp_path):
     archive = tmp_path / "rof2.zip"
     archive.write_bytes(b"PK")
     setup, _rows, posted, refused = _setup(
-        monkeypatch, slug=tui_servers.CUSTOM_SERVER_ID, name="The Grind", short="thegrind",
+        monkeypatch, slug=tui_server_setup.CUSTOM_SERVER_ID, name="The Grind", short="thegrind",
         source=str(archive), destination=str(tmp_path / "new"))
     monkeypatch.setattr(tui.servers, "list_servers", lambda env: {})
 
@@ -465,7 +466,7 @@ def test_create_waits_while_server_files_are_busy(monkeypatch, tmp_path, flag):
 
 def test_create_refuses_a_custom_name_another_client_already_uses(monkeypatch):
     setup, rows, posted, refused = _setup(
-        monkeypatch, slug=tui_servers.CUSTOM_SERVER_ID, name="The Grind", short="thegrind")
+        monkeypatch, slug=tui_server_setup.CUSTOM_SERVER_ID, name="The Grind", short="thegrind")
     monkeypatch.setattr(tui.servers, "list_servers",
                         lambda env: {"thegrind": {}} if env == "LIVE" else {})
 

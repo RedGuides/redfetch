@@ -14,6 +14,7 @@ from textual.app import App, ComposeResult, RenderResult
 from textual.containers import HorizontalGroup
 from textual.content import Content
 from textual.events import Click
+from textual.geometry import Size
 from textual.reactive import reactive
 from textual.visual import VisualType
 from textual.widget import Widget
@@ -28,6 +29,7 @@ from redfetch.tui_modals import FolderPicker, SourceTypeScreen
 
 
 RESOURCE_LINK = "[The redfetch resource](https://www.redguides.com/community/resources/redfetch.3177/)"
+BUSY_MESSAGE = "redfetch is busy; try again when it finishes."
 
 
 def with_help[W: Widget](help_text: str, widget: W) -> W:
@@ -110,6 +112,17 @@ def path_tail(path: str, width: int) -> str:
     return f"…{path}"
 
 
+class TextButton(Button):
+    """A compact button no wider than its label, to read as a word in a line."""
+
+    def __init__(self, label: str, **kwargs) -> None:
+        super().__init__(label, compact=True, **kwargs)
+        self.styles.line_pad = 0  # the stylesheet takes no zero here
+
+    def get_content_width(self, container: Size, viewport: Size) -> int:
+        return super().get_content_width(container, viewport) - 2  # Button adds a cell either side
+
+
 class FolderValue(Widget):
     """A path on one line, cut from the left so its end shows, or a few words where there's none."""
 
@@ -167,6 +180,20 @@ class Setting(HorizontalGroup):
         for control in self._controls:
             control.disabled = bool(reason)
         self.query_one(".setting_about", Label).update(reason or self._about)
+
+
+class Check(Setting):
+    """A Setting on a checklist: ✓ before its name once it's done, ! while it's left to do."""
+
+    done: reactive[bool | None] = reactive(None, init=False)
+
+    def compose(self) -> ComposeResult:
+        yield Label(classes="check_mark")
+        yield from super().compose()
+
+    def watch_done(self, done: bool | None) -> None:
+        self.query_one(".check_mark", Label).update({True: "✓", False: "!"}.get(done, ""))
+        self.set_class(done is False, "-todo")
 
 
 def folder_setting(name: str, key: str, *buttons: Button, absent: str = "Not set",

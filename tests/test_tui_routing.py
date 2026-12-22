@@ -16,6 +16,7 @@ from textual.reactive import Reactive
 
 from redfetch import config
 from redfetch import tui
+from redfetch import tui_server_setup
 from redfetch import tui_servers
 from redfetch import tui_settings
 from redfetch import tui_shortcuts
@@ -155,15 +156,10 @@ class FakeButton:
 
 
 def _patcher_button(*, context, running=False, enabling=False, elsewhere=False):
-    """Drive ServersTab._refresh_patcher_button with stand-ins; real patcher gates."""
-    button = FakeButton()
-    tab = SimpleNamespace(
-        app=FakeApp(patcher_install_running=running, laa_enable_running=enabling,
-                    server_files_eqpath="D:/another" if elsewhere else context.eqpath),
-        query_one=lambda selector, _type=None: button,
-    )
-    tui_servers.ServersTab._refresh_patcher_button(tab, context)
-    return button
+    """What patcher_button gives Get, with a stand-in app; real patcher gates."""
+    app = FakeApp(patcher_install_running=running, laa_enable_running=enabling,
+                  server_files_eqpath="D:/another" if elsewhere else context.eqpath)
+    return tui_servers.patcher_button(context, tui.patcher.is_installed(context), app)
 
 
 def _context(tmp_path, **kwargs):
@@ -288,23 +284,23 @@ def _custom_setup(monkeypatch, *, url="", exe=""):
     }
     setup = SimpleNamespace(
         app=SimpleNamespace(push_screen=lambda screen, callback=None: pushed.append((screen, callback))),
-        slug=tui_servers.CUSTOM_SERVER_ID, custom=True, label="My Server",
+        slug=tui_server_setup.CUSTOM_SERVER_ID, custom=True, label="My Server",
         query_one=lambda selector, _type=None: widgets[selector],
         post_message=posted.append,
         _refuse=lambda message="", row=None: refused.append((message, row)) if message else None,
         _server=tui.servers.ServerContext(label="Custom server…", eqpath=""),
-        Ready=tui_servers.ServerSetup.Ready, BROWSE=tui_servers.ServerSetup.BROWSE,
+        Ready=tui_server_setup.ServerSetup.Ready, BROWSE=tui_server_setup.ServerSetup.BROWSE,
     )
-    setup._details = lambda: tui_servers.ServerSetup._details(setup)
+    setup._details = lambda: tui_server_setup.ServerSetup._details(setup)
     return setup, posted, refused, pushed
 
 
 def _use_folder(monkeypatch, folder, **patcher_pair):
     """Press "Use a folder I have" for the custom server and answer its picker with folder."""
     setup, posted, refused, pushed = _custom_setup(monkeypatch, **patcher_pair)
-    tui_servers.ServerSetup.handle_use_folder_pressed(setup, None)
+    tui_server_setup.ServerSetup.handle_use_folder_pressed(setup, None)
     for picker, picked in pushed:
-        assert isinstance(picker, tui_servers.FolderPicker)
+        assert isinstance(picker, tui_server_setup.FolderPicker)
         picked(folder)
     return posted, refused
 
@@ -315,7 +311,7 @@ def test_a_custom_setup_carries_the_patcher_pair(monkeypatch, tmp_path):
         url="https://myserver.example/patcher.zip", exe="MyPatcher.exe")
     assert refused == []
     assert posted[0].payload == {
-        "mode": tui_servers.ServerSetup.BROWSE, "slug": "myserver", "label": "My Server",
+        "mode": tui_server_setup.ServerSetup.BROWSE, "slug": "myserver", "label": "My Server",
         "eqpath": str(tmp_path / "EQ"),
         "patcher_url": "https://myserver.example/patcher.zip", "patcher_exe": "MyPatcher.exe"}
     assert posted[0].switch_after is False  # a custom server is added, and not switched to
@@ -332,7 +328,7 @@ def test_a_patcher_link_needs_its_file_name(monkeypatch, tmp_path):
     missing, before any folder is asked for."""
     setup, posted, refused, pushed = _custom_setup(
         monkeypatch, url="https://myserver.example/patcher.zip")
-    tui_servers.ServerSetup.handle_use_folder_pressed(setup, None)
+    tui_server_setup.ServerSetup.handle_use_folder_pressed(setup, None)
     assert not posted and not pushed
     assert "file name" in refused[0][0] and refused[0][1] == "the patcher file row"
 
@@ -348,7 +344,7 @@ def test_a_hostile_patcher_file_name_is_refused(monkeypatch, tmp_path):
     """Same gate as bootstrap and run, but the refusal lands where the user typed it."""
     setup, posted, refused, _pushed = _custom_setup(
         monkeypatch, url="https://myserver.example/patcher.zip", exe="..\\evil.exe")
-    assert tui_servers.ServerSetup._details(setup) is None
+    assert tui_server_setup.ServerSetup._details(setup) is None
     assert not posted
     assert "bare" in refused[0][0]  # validate_patcher_pair's own message
 
@@ -522,18 +518,12 @@ LAZ = "login.eqemulator.net:5999"
 
 
 def _run_patcher_button(monkeypatch, *, context, **flags):
-    """Drive ServersTab._refresh_run_patcher_button against the real shortcuts registry."""
-    button = FakeButton()
-    tab = SimpleNamespace(
-        app=FakeApp(**flags),
-        query_one=lambda selector, _type=None: button,
-    )
+    """What run_patcher_button gives Run on the server you're on, against the real shortcuts registry."""
     monkeypatch.setattr(config, "settings", SimpleNamespace(
         ENV="EMU", from_env=lambda env: {"EQPATH": context.eqpath},
     ))
     monkeypatch.setattr(tui.servers, "active_server_context", lambda env: context)
-    tui_servers.ServersTab._refresh_run_patcher_button(tab)
-    return button
+    return tui_servers.run_patcher_button(FakeApp(**flags), playing=True)
 
 
 def test_run_patcher_button_names_the_exe_in_its_tooltip(monkeypatch, tmp_path):
@@ -561,17 +551,11 @@ def test_run_patcher_button_waits_while_server_files_change(monkeypatch, tmp_pat
 
 
 def _eqhost_button(monkeypatch, *, eq_dir=None, provisioning=False):
-    """Drive ServersTab._refresh_eqhost_button against the real shortcuts registry."""
-    button = FakeButton()
-    tab = SimpleNamespace(
-        app=SimpleNamespace(provision_running=provisioning),
-        query_one=lambda selector, _type=None: button,
-    )
+    """What eqhost_button gives Open, against the real shortcuts registry."""
     # The registry captured _eq_dir at import, so the folder has to arrive through config.
     monkeypatch.setattr(tui_servers.shortcuts.config, "active_settings",
                         lambda: {"EQPATH": eq_dir or ""})
-    tui_servers.ServersTab._refresh_eqhost_button(tab)
-    return button
+    return tui_servers.eqhost_button(SimpleNamespace(provision_running=provisioning))
 
 
 def _with_eqhost(tmp_path, host=LAZ):
@@ -636,15 +620,10 @@ def _laa_folder(tmp_path, *, laa_on=False):
 
 
 def _laa_button(*, context, running=False, enabling=False):
-    """Drive ServersTab._refresh_laa_button with stand-ins; the real laa gates."""
-    button = FakeButton()
-    tab = SimpleNamespace(
-        app=FakeApp(patcher_install_running=running, laa_enable_running=enabling,
-                    server_files_eqpath=context.eqpath),
-        query_one=lambda selector, _type=None: button,
-    )
-    tui_servers.ServersTab._refresh_laa_button(tab, context)
-    return button
+    """What laa_button gives Allow, with a stand-in app; the real laa gates."""
+    app = FakeApp(patcher_install_running=running, laa_enable_running=enabling,
+                  server_files_eqpath=context.eqpath)
+    return tui_servers.laa_button(context, tui.laa.status(context.eqpath), app)
 
 
 def test_laa_button_waits_for_a_folder(tmp_path):
@@ -835,13 +814,13 @@ def _set_up(monkeypatch, payload, *, switch_after=True):
         _adding=True,
     )
     tui_servers.ServersTab.handle_setup_ready(
-        tab, tui_servers.ServerSetup.Ready(payload, switch_after=switch_after))
+        tab, tui_server_setup.ServerSetup.Ready(payload, switch_after=switch_after))
     return SimpleNamespace(added=added, switched=switched, notices=notices,
                            provisioned=provisioned, highlighted=highlighted, tab=tab)
 
 
 def _browse_payload(folder):
-    return {"mode": tui_servers.ServerSetup.BROWSE, "eqpath": str(folder),
+    return {"mode": tui_server_setup.ServerSetup.BROWSE, "eqpath": str(folder),
             "slug": "lazarus", "label": "", "patcher_url": "", "patcher_exe": ""}
 
 
@@ -1029,7 +1008,7 @@ def test_the_list_names_the_server_being_set_up(monkeypatch):
     assert (opening, stay) == ("newcomer", False)  # the highlight moves there, wherever it was
     assert {row.slug: row.state for row in rows} == {
         tui.BARE_SETUP_ID: "ready", "aporia": "ready", "lazarus": "active", "newcomer": "setup",
-        tui_servers.CUSTOM_SERVER_ID: "custom"}
+        tui_server_setup.CUSTOM_SERVER_ID: "custom"}
     line = tui_servers.row_prompt(rows[3], 60).plain
     assert line.startswith("\u25cb Newcomer ") and line.endswith(" setting up ")
 
@@ -1050,7 +1029,7 @@ def test_the_servers_to_add_come_after_yours(monkeypatch):
     rows, _opening, _stay = _rebuild(monkeypatch, active="lazarus")
     assert [(row.slug, row.state) for row in rows] == [
         (tui.BARE_SETUP_ID, "ready"), ("aporia", "ready"), ("lazarus", "active"),
-        ("newcomer", "available"), (tui_servers.CUSTOM_SERVER_ID, "custom")]
+        ("newcomer", "available"), (tui_server_setup.CUSTOM_SERVER_ID, "custom")]
 
     rows, _opening, _stay = _rebuild(monkeypatch, active="lazarus", stacked=True)
     assert [row.slug for row in rows] == [tui.BARE_SETUP_ID, "aporia", "lazarus"]
@@ -1061,7 +1040,7 @@ def test_add_swaps_the_small_list_to_the_servers_to_add(monkeypatch):
     A switch or a setup is among yours, so either swaps it back."""
     rows, _opening, _stay = _rebuild(
         monkeypatch, active="lazarus", opened_on="lazarus", stacked=True, adding=True)
-    assert [row.slug for row in rows] == ["newcomer", tui_servers.CUSTOM_SERVER_ID]
+    assert [row.slug for row in rows] == ["newcomer", tui_server_setup.CUSTOM_SERVER_ID]
 
     for change in ({"opened_on": "aporia"}, {"opened_on": "lazarus", "setting_up": "newcomer"}):
         rows, _opening, _stay = _rebuild(
@@ -1183,17 +1162,20 @@ def test_a_row_ends_in_its_chip_and_cuts_a_long_name():
 def test_a_server_counts_what_is_left_to_do(tmp_path):
     """Its folder, its patcher and 4GB memory: each is done, left to do, or neither. The count
     of what's left is the chip in the list and the sentence on the panel."""
+    def server_checks(context):
+        return tui_servers.server_checks(context, tui.laa.status(context.eqpath))
+
     folder = _laa_folder(tmp_path)
-    checks = tui_servers.server_checks(_context(tmp_path, eqpath=str(folder)))
+    checks = server_checks(_context(tmp_path, eqpath=str(folder)))
     assert checks == (True, False, False) and checks.count(False) == 2
 
     (folder / "LazarusPatcherCLI.exe").write_bytes(b"MZ")
     (folder / "eqgame.exe").write_bytes(_pe_bytes(laa_on=True))
-    assert tui_servers.server_checks(_context(tmp_path, eqpath=str(folder))) == (True, True, True)
+    assert server_checks(_context(tmp_path, eqpath=str(folder))) == (True, True, True)
 
     # No patcher to get, and a folder with no game in it to flag: neither is something to do.
     plain = tmp_path / "not-eq"
     plain.mkdir()
     bare = tui.servers.ServerContext(label="Any emu server", eqpath=str(plain))
-    assert tui_servers.server_checks(bare) == (True, None, None)
-    assert tui_servers.server_checks(tui.servers.ServerContext("Any emu server", "")) == (False, None, None)
+    assert server_checks(bare) == (True, None, None)
+    assert server_checks(tui.servers.ServerContext("Any emu server", "")) == (False, None, None)
