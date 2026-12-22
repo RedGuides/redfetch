@@ -836,7 +836,7 @@ Screen.-narrow {
 }
 
 /* A one-line button is a block with two cells either side of its label */
-#server_add, #server_rows Button, #server_foot Button {
+#server_add, #server_panel Check Button, #server_foot Button {
     min-width: 0;
     padding: 0 1;
     text-style: none;
@@ -908,8 +908,11 @@ Screen.-narrow {
     margin-bottom: 1;
 }
 
-#server_choices {
+#server_setup {
     display: none;
+}
+
+#server_choices {
     margin-bottom: 1;
     Button {
         width: 1fr;
@@ -930,7 +933,7 @@ Check.-todo .check_mark {
     color: $text-warning;
 }
 
-#server_rows .setting_name {
+#server_panel .setting_name {
     width: 16;
 }
 
@@ -940,7 +943,7 @@ Check.-todo .check_mark {
 }
 
 /* What a row can do is coloured text at its end */
-#server_rows Button {
+#server_panel Check Button {
     color: $text-accent;
     background: transparent;
     &:hover {
@@ -949,7 +952,7 @@ Check.-todo .check_mark {
 }
 
 /* What a row is waiting on is the one filled button among them */
-#server_rows #server_patcher, #server_rows #server_laa {
+#server_rows #server_patcher, #server_rows #server_laa, #server_setup Choice.-unchosen Button {
     color: $text-warning;
     background: $warning-muted;
     text-style: bold;
@@ -979,7 +982,7 @@ Check.-todo .check_mark {
     }
 }
 
-#servers_body #server_add:focus, #servers_body #server_rows Button:focus, #servers_body #server_foot Button:focus {
+#servers_body #server_add:focus, #servers_body #server_panel Check Button:focus, #servers_body #server_foot Button:focus {
     color: $block-cursor-foreground;
     background: $block-cursor-background;
     text-style: $block-cursor-text-style;
@@ -1009,9 +1012,106 @@ Check.-todo .check_mark {
     text-style: none;
 }
 
-#provision_steps, #add_provision_steps {
+#provision_steps {
     width: 100%;
     color: $text-muted;
+}
+
+/* Setting a server up: a custom one's name and patcher, and the copy and new folder in place of the two buttons */
+#setup_name_row, #setup_slug_row, #setup_source_row, #setup_destination_row,
+#setup_patcher_row, #setup_patcher_url_row, #setup_patcher_exe_row, #setup_note, #setup_confirm {
+    display: none;
+}
+
+#server_setup.-custom {
+    #setup_name_row {
+        display: block;
+    }
+    #setup_source_row {
+        margin-top: 1;
+    }
+    #setup_error, #server_choices {
+        margin: 1 0;
+    }
+}
+
+#server_setup.-named {
+    #setup_slug_row, #setup_patcher_row {
+        display: block;
+    }
+    &.-patcher #setup_patcher_row {
+        display: none;
+    }
+    &.-patcher #setup_patcher_url_row, &.-patcher #setup_patcher_exe_row {
+        display: block;
+    }
+}
+
+#server_setup.-making {
+    #setup_source_row, #setup_destination_row, #setup_note, #setup_confirm {
+        display: block;
+    }
+    #server_choices {
+        display: none;
+    }
+    #setup_patcher_row, #setup_patcher_url_row {
+        margin-top: 1;
+    }
+}
+
+/* Its patcher rows say what follows for a custom server */
+#server_setup.-custom #setup_note {
+    display: none;
+}
+
+#server_setup Input {
+    width: 1fr;
+}
+
+/* A row that's typed in is a box in place of its value and Change */
+Choice Input {
+    display: none;
+}
+
+Choice.-typing {
+    Input {
+        display: block;
+    }
+    FolderValue, Button {
+        display: none;
+    }
+}
+
+#setup_note {
+    width: 100%;
+    margin-top: 1;
+    color: $text-muted;
+}
+
+#setup_error {
+    width: 100%;
+    margin-bottom: 1;
+    color: $text-error;
+}
+
+/* Under the row it's about, it starts where the row's value does */
+#server_setup #setup_error.-under {
+    width: 1fr;
+    margin: 0 0 0 20;
+}
+
+#setup_confirm {
+    margin: 1 0;
+}
+
+#setup_create {
+    width: 34;
+}
+
+#setup_back {
+    width: 12;
+    min-width: 0;
+    margin-left: 2;
 }
 
 /* The big panel says what Enter does, so the line about it is for the small one */
@@ -1051,8 +1151,24 @@ Check.-todo .check_mark {
         layout: vertical;
         margin-bottom: 0;
     }
-    #server_rows .setting_name {
+    #server_panel .setting_name {
         margin-right: 1;
+    }
+    #server_setup #setup_note {
+        display: none;
+    }
+    #server_setup.-custom #server_choices {
+        margin: 1 0 0 0;
+    }
+    #setup_confirm Button {
+        width: auto;
+        min-width: 0;
+        height: 1;
+        padding: 0 1;
+        border: none;
+    }
+    #server_setup #setup_error.-under {
+        margin-left: 19;
     }
 }
 
@@ -1062,8 +1178,13 @@ Screen.-tiny #servers_scroll HintLine {
 }
 
 /* A narrow tab shortens the names */
-#servers_scroll.-snug #server_rows .setting_name {
-    width: 10;
+#servers_scroll.-snug {
+    #server_panel .setting_name {
+        width: 10;
+    }
+    #server_setup #setup_error.-under {
+        margin-left: 13;
+    }
 }
 
 /* What the panel shows goes by where its server stands */
@@ -1075,13 +1196,13 @@ Screen.-tiny #servers_scroll HintLine {
     #server_switch {
         display: none;
     }
-    #server_choices {
+    #server_setup {
         display: block;
     }
 }
 
 #server_panel.-setup {
-    #server_switch, #server_choices, #server_rows, #server_about {
+    #server_switch, #server_setup, #server_rows, #server_about {
         display: none;
     }
     #server_title_row {
@@ -1258,79 +1379,4 @@ QuestionScreen.-tiny {
     #question_note, #rename_slug {
         margin-top: 0;
     }
-}
-
-/* The Add form: its boxes scroll where the window is short, over buttons that stay put */
-
-AddServerScreen #question_body {
-    padding: 1 4 0 4;
-}
-
-AddServerScreen.-narrow #question_body {
-    padding: 1 2 0 2;
-}
-
-/* A custom server made from a clean copy has the most boxes */
-AddServerScreen.-long #question {
-    height: 23;
-}
-
-#add_known_row, #add_mode, #add_source_label, #add_folder_label, #add_patcher_url {
-    margin-top: 1;
-}
-
-AddServerScreen.-provision #add_folder_label {
-    margin-top: 0;
-}
-
-#add_known {
-    width: 26;
-}
-
-#add_known SelectCurrent {
-    padding: 0 1;
-    background: $panel-lighten-1;
-}
-
-#add_known SelectOverlay > .option-list--option {
-    padding: 0 1;
-}
-
-#add_mode {
-    width: 100%;
-    background: transparent;
-}
-
-/* Until the set has the focus, only the button that's on stands out */
-#add_mode:blur > RadioButton.-selected > .toggle--label {
-    background: transparent;
-}
-
-#add_source_label, #add_folder_label {
-    width: 100%;
-    color: $text-primary;
-}
-
-#add_source_row Input, #add_folder_row Input {
-    width: 1fr;
-}
-
-#add_source_row Button, #add_folder_row Button {
-    min-width: 0;
-    margin-left: 2;
-    text-style: none;
-}
-
-#form_foot {
-    padding: 0 4;
-}
-
-QuestionScreen.-narrow #form_foot {
-    padding: 0 2;
-}
-
-#form_buttons Button {
-    min-width: 0;
-    margin-right: 2;
-    padding: 0 2;
 }

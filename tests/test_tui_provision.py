@@ -1,4 +1,4 @@
-"""The provisioning UI: the worker, its lockdown, and the Add dialog's second mode.
+"""The provisioning UI: the worker, its lockdown, and the rows a folder is made from.
 
 Same posture as test_tui_routing.py -- no App is mounted, so every widget and
 every app reactive is a plain stand-in.
@@ -6,7 +6,6 @@ every app reactive is a plain stand-in.
 import asyncio
 import os
 import threading
-from contextlib import nullcontext
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -18,7 +17,7 @@ from redfetch import tui_servers
 from conftest import FakeInput, _eq_folder
 from test_tui_routing import FakeApp
 
-AddServerScreen = tui_servers.AddServerScreen
+ServerSetup = tui_servers.ServerSetup
 
 
 # --- the worker and its gates -------------------------------------------------
@@ -144,7 +143,7 @@ def test_worker_points_at_the_folder_when_registration_fails(monkeypatch):
     _run_worker(monkeypatch, app, ValueError("that name is taken"), switch_after=True)
 
     message, kwargs = log.notices[0]
-    assert "D:/EQ-Laz" in message and "Use an existing EverQuest folder" in message
+    assert "D:/EQ-Laz" in message and "Use a folder I have" in message
     assert kwargs == {"severity": "error", "markup": False}
     assert app.provision_running is False  # the finally still ran
     assert log.switched == []
@@ -293,250 +292,245 @@ def test_switching_servers_refuses_during_a_provision(monkeypatch):
     assert started == []
 
 
-# --- AddServerScreen: mode choice, prefill, and payloads ----------------------
+# --- ServerSetup: the rows a folder is made from, and what Create hands over ---
 
 
-class _RecordingPrevent:
-    """Stands in for Screen.prevent, recording what each call suppressed."""
+class FakeRow(SimpleNamespace):
+    """Stands in for a Choice: its value, and the mark it's given."""
 
-    def __init__(self):
-        self.suppressed = []
-
-    def __call__(self, *events):
-        self.suppressed.append(events)
-        return nullcontext()
+    value = ""
+    done = None
 
 
-def _dialog(monkeypatch, *, source="", provisioning=False, custom=False,
-            folder="", slug="lazarus", touched=False):
-    """An AddServerScreen stand-in carrying the widgets its handlers reach for."""
-    errors = []
-    dismissed = []
+def _setup(monkeypatch, *, slug="lazarus", name="", short="", source="", destination=""):
+    """A ServerSetup stand-in carrying the rows its handlers reach for. Returns it with its rows,
+    what it handed over, and what it refused as (message, row)."""
+    posted, refused = [], []
+    rows = {
+        "#setup_slug_row": FakeRow(value=short),
+        "#setup_source_row": FakeRow(value=source),
+        "#setup_destination_row": FakeRow(value=destination),
+        "#setup_patcher_exe_row": FakeRow(),
+    }
     widgets = {
-        "#server_dialog_error": SimpleNamespace(
-            update=lambda msg: errors.append(getattr(msg, "plain", None) or str(msg))),
-        "#add_folder": FakeInput(folder),
-        "#add_source": FakeInput(source),
-        "#add_slug": FakeInput(slug),
-        "#add_label": FakeInput(""),
-        "#add_patcher_url": FakeInput(""),
-        "#add_patcher_exe": FakeInput(""),
-        "#add_known": FakeInput(AddServerScreen.CUSTOM if custom else slug),
+        **rows,
+        "#setup_patcher_url": FakeInput(""),
+        "#setup_patcher_exe": FakeInput(""),
+        "#setup_create": SimpleNamespace(disabled=False),
+        "#setup_note": SimpleNamespace(update=lambda text: None),
     }
     monkeypatch.setattr(tui_servers.provision, "clean_source", lambda: source)
-    # No settings are loaded, so there are no server folders for a source to overlap.
-    monkeypatch.setattr(tui_servers.provision, "clean_source_conflicts", lambda path: [])
-    screen = SimpleNamespace(
-        app=FakeApp(),
-        query_one=lambda selector, _type=None: widgets[selector],
-        prevent=_RecordingPrevent(),
-        CUSTOM=AddServerScreen.CUSTOM,
-        _is_provision=lambda: provisioning,
-        _destination_touched=touched,
-        _remember_source=lambda path: None,
-        BROWSE=AddServerScreen.BROWSE,
-        PROVISION=AddServerScreen.PROVISION,
-        dismiss=lambda payload: dismissed.append(payload),
-    )
-    screen._is_custom = lambda: AddServerScreen._is_custom(screen)
-    screen._current_slug = lambda: AddServerScreen._current_slug(screen)
-    return screen, widgets, dismissed, errors
-
-
-def test_dialog_opens_in_provision_mode_once_a_source_is_remembered(monkeypatch, tmp_path):
-    archive = tmp_path / "rof2.zip"
-    archive.write_bytes(b"PK")
-    screen, *_ = _dialog(monkeypatch, source=str(archive))
-    assert AddServerScreen._default_mode(screen) == AddServerScreen.PROVISION
-
-
-def test_dialog_keeps_provision_mode_without_touching_the_source(monkeypatch, tmp_path):
-    """Opening never stats the source: on a sleeping drive that's a multi-second stall.
-    A path that's gone missing is reported on Confirm."""
-    def no_disk(_path):
-        raise AssertionError("dialog open must not touch the source on disk")
-    monkeypatch.setattr(os.path, "exists", no_disk)
-    screen, *_ = _dialog(monkeypatch, source=str(tmp_path / "moved.zip"))
-    assert AddServerScreen._default_mode(screen) == AddServerScreen.PROVISION
-
-
-def test_dialog_opens_in_browse_mode_without_a_source(monkeypatch):
-    screen, *_ = _dialog(monkeypatch, source="")
-    assert AddServerScreen._default_mode(screen) == AddServerScreen.BROWSE
-
-
-def test_dialog_prefills_the_destination_from_the_chosen_server(monkeypatch):
-    screen, widgets, *_ = _dialog(monkeypatch, provisioning=True)
     monkeypatch.setattr(tui_servers.provision, "default_destination",
                         lambda slug: f"D:/downloads/EverQuest_{slug}")
-
-    AddServerScreen._sync_destination(screen)
-
-    assert widgets["#add_folder"].value == "D:/downloads/EverQuest_lazarus"
-
-
-def test_the_prefill_suppresses_its_own_change_event(monkeypatch):
-    """Textual raises Input.Changed for programmatic writes too. Without prevent(),
-    the very first prefill marks the field hand-edited and the live update dies."""
-    screen, _widgets, *_ = _dialog(monkeypatch, provisioning=True)
-    monkeypatch.setattr(tui_servers.provision, "default_destination", lambda slug: "D:/x")
-
-    AddServerScreen._sync_destination(screen)
-
-    assert screen.prevent.suppressed == [(tui_servers.Input.Changed,)]
-    assert screen._destination_touched is False
-
-
-def test_typing_in_the_destination_marks_it_hand_edited(monkeypatch):
-    screen, _widgets, *_ = _dialog(monkeypatch, provisioning=True)
-
-    AddServerScreen.handle_folder_changed(screen, event=None)
-
-    assert screen._destination_touched is True
+    # No settings are loaded, so there are no server folders for a source to overlap.
+    monkeypatch.setattr(tui_servers.provision, "clean_source_conflicts", lambda path: [])
+    setup = SimpleNamespace(
+        app=FakeApp(),
+        slug=slug, custom=slug == tui_servers.CUSTOM_SERVER_ID, label=name,
+        query_one=lambda selector, _type=None: widgets[selector],
+        query=lambda selector: SimpleNamespace(set=lambda **changes: None),
+        set_class=lambda add, name: None,
+        post_message=posted.append,
+        _mark=lambda: None,
+        _refuse=lambda message="", row=None: refused.append((message, row)) if message else None,
+        _server=tui.servers.ServerContext(label="Project Lazarus", eqpath=""),
+        _refused=None, _worked_out="", _default_destination="",
+        Ready=ServerSetup.Ready, CLEAN=ServerSetup.CLEAN,
+        BROWSE=ServerSetup.BROWSE, PROVISION=ServerSetup.PROVISION,
+    )
+    setup._details = lambda: ServerSetup._details(setup)
+    return setup, rows, posted, refused
 
 
-def test_choosing_the_clean_copy_mode_frees_the_destination_again(monkeypatch):
-    """A folder typed to answer the other question shouldn't suppress the prefill."""
-    screen, widgets, *_ = _dialog(
-        monkeypatch, provisioning=True, folder="E:/typed for browse", touched=True)
-    monkeypatch.setattr(tui_servers.provision, "default_destination",
-                        lambda slug: "D:/downloads/EverQuest_lazarus")
-    screen._sync_mode = lambda: None
-    screen._sync_destination = lambda: AddServerScreen._sync_destination(screen)
+def test_showing_the_rows_never_touches_the_copy_on_disk(monkeypatch, tmp_path):
+    """On a sleeping drive that's a stall of seconds. A copy that has gone missing is reported
+    when Create is pressed."""
+    def no_disk(_path):
+        raise AssertionError("showing the rows must not touch the copy on disk")
+    monkeypatch.setattr(os.path, "exists", no_disk)
+    monkeypatch.setattr(os.path, "isdir", no_disk)
+    setup, rows, *_ = _setup(monkeypatch)
+    monkeypatch.setattr(tui_servers.provision, "clean_source", lambda: str(tmp_path / "moved.zip"))
 
-    AddServerScreen.handle_mode_changed(screen, event=None)
+    ServerSetup._refresh(setup)
 
-    assert screen._destination_touched is False
-    assert widgets["#add_folder"].value == "D:/downloads/EverQuest_lazarus"
-
-
-def test_dialog_leaves_a_hand_edited_destination_alone(monkeypatch):
-    screen, widgets, *_ = _dialog(
-        monkeypatch, provisioning=True, folder="E:/my own folder", touched=True)
-
-    AddServerScreen._sync_destination(screen)
-
-    assert widgets["#add_folder"].value == "E:/my own folder"
+    assert rows["#setup_source_row"].value == str(tmp_path / "moved.zip")
 
 
-def test_dialog_carries_the_source_and_destination_in_the_payload(monkeypatch, tmp_path):
-    """The worker never re-reads the saved source: a typed one may not be saved yet."""
-    archive = tmp_path / "rof2.zip"
-    archive.write_bytes(b"PK")
-    destination = tmp_path / "new"
-    screen, _widgets, dismissed, errors = _dialog(
-        monkeypatch, provisioning=True, source=str(archive), folder=str(destination))
+def test_the_new_folder_starts_from_the_server(monkeypatch):
+    setup, rows, *_ = _setup(monkeypatch)
 
-    AddServerScreen._confirm(screen)
+    ServerSetup._refresh(setup)
 
-    assert errors == []
-    assert dismissed[0]["mode"] == AddServerScreen.PROVISION
-    assert dismissed[0]["source"] == str(archive)
-    assert dismissed[0]["destination"] == str(destination)
+    assert rows["#setup_destination_row"].value == "D:/downloads/EverQuest_lazarus"
 
 
-@pytest.mark.parametrize("flag", ["patcher_install_running", "laa_enable_running"])
-def test_dialog_stays_open_while_server_files_are_busy(monkeypatch, tmp_path, flag):
-    archive = tmp_path / "rof2.zip"
-    archive.touch()
-    screen, _, dismissed, errors = _dialog(
-        monkeypatch, provisioning=True, source=str(archive), folder=str(tmp_path / "new"))
-    setattr(screen.app, flag, True)
+def test_a_custom_servers_new_folder_follows_its_short_name(monkeypatch):
+    """The short name is worked out from the name, and the folder from the short name."""
+    setup, rows, _posted, refused = _setup(
+        monkeypatch, slug=tui_servers.CUSTOM_SERVER_ID, name="The Grind")
+    monkeypatch.setattr(tui.servers, "list_servers", lambda env: {})
 
-    AddServerScreen._confirm(screen)
+    ServerSetup._refresh(setup)
+    assert rows["#setup_slug_row"].value == "thegrind"
+    assert rows["#setup_destination_row"].value == "D:/downloads/EverQuest_thegrind"
 
-    assert not dismissed
-    assert "busy" in errors[0]
-    setattr(screen.app, flag, False)
-    AddServerScreen._confirm(screen)
-    assert dismissed[0]["destination"] == str(tmp_path / "new")
+    setup.label = "The Grind Two"
+    ServerSetup._refresh(setup)
+    assert rows["#setup_slug_row"].value == "thegrindtwo"
+    assert rows["#setup_destination_row"].value == "D:/downloads/EverQuest_thegrindtwo"
+    assert not refused
 
 
-def test_dialog_refuses_a_custom_name_another_client_already_uses(monkeypatch):
-    screen, _, dismissed, errors = _dialog(
-        monkeypatch, provisioning=True, custom=True, slug="thegrind")
+def test_a_typed_short_name_and_new_folder_are_left_alone(monkeypatch):
+    """Once either is typed over, the name stops driving it."""
+    setup, rows, *_ = _setup(monkeypatch, slug=tui_servers.CUSTOM_SERVER_ID, name="The Grind")
+    monkeypatch.setattr(tui.servers, "list_servers", lambda env: {})
+    ServerSetup._refresh(setup)
+
+    rows["#setup_slug_row"].value = "grind"
+    ServerSetup._refresh(setup)
+    assert rows["#setup_destination_row"].value == "D:/downloads/EverQuest_grind"
+
+    rows["#setup_destination_row"].value = "E:/my own folder"
+    setup.label = "The Grind Two"
+    ServerSetup._refresh(setup)
+    assert rows["#setup_slug_row"].value == "grind"
+    assert rows["#setup_destination_row"].value == "E:/my own folder"
+
+
+def test_a_short_name_in_use_is_refused_as_its_typed(monkeypatch):
+    """The two buttons wait on it, so the reason can't wait for a press."""
+    setup, rows, _posted, refused = _setup(
+        monkeypatch, slug=tui_servers.CUSTOM_SERVER_ID, name="The Grind")
     monkeypatch.setattr(tui.servers, "list_servers",
                         lambda env: {"thegrind": {}} if env == "LIVE" else {})
 
-    AddServerScreen._confirm(screen)
+    ServerSetup._refresh(setup)
 
-    assert not dismissed
-    assert "already in use" in errors[0]
+    message, row = refused[0]
+    assert "already in use" in message and row is rows["#setup_slug_row"]
+    assert setup.query_one("#setup_create").disabled is True
 
 
-def test_dialog_refuses_a_source_that_isnt_a_rof2_copy(monkeypatch, tmp_path):
+def test_create_carries_the_source_and_destination_in_the_payload(monkeypatch, tmp_path):
+    """The worker never re-reads the saved source: the one picked may not have been saved."""
+    archive = tmp_path / "rof2.zip"
+    archive.write_bytes(b"PK")
+    destination = tmp_path / "new"
+    setup, _rows, posted, refused = _setup(
+        monkeypatch, source=str(archive), destination=str(destination))
+
+    ServerSetup.handle_create_pressed(setup)
+
+    assert refused == []
+    assert posted[0].payload == {
+        "mode": ServerSetup.PROVISION, "slug": "lazarus", "label": "",
+        "source": str(archive), "destination": str(destination),
+        "patcher_url": "", "patcher_exe": ""}
+    assert posted[0].switch_after is True  # the row it was made from becomes the server you're on
+
+
+def test_a_custom_server_is_made_without_switching_to_it(monkeypatch, tmp_path):
+    archive = tmp_path / "rof2.zip"
+    archive.write_bytes(b"PK")
+    setup, _rows, posted, refused = _setup(
+        monkeypatch, slug=tui_servers.CUSTOM_SERVER_ID, name="The Grind", short="thegrind",
+        source=str(archive), destination=str(tmp_path / "new"))
+    monkeypatch.setattr(tui.servers, "list_servers", lambda env: {})
+
+    ServerSetup.handle_create_pressed(setup)
+
+    assert refused == []
+    assert (posted[0].payload["slug"], posted[0].payload["label"]) == ("thegrind", "The Grind")
+    assert posted[0].switch_after is False
+
+
+@pytest.mark.parametrize("flag", ["patcher_install_running", "laa_enable_running"])
+def test_create_waits_while_server_files_are_busy(monkeypatch, tmp_path, flag):
+    archive = tmp_path / "rof2.zip"
+    archive.touch()
+    setup, _rows, posted, refused = _setup(
+        monkeypatch, source=str(archive), destination=str(tmp_path / "new"))
+    setattr(setup.app, flag, True)
+
+    ServerSetup.handle_create_pressed(setup)
+
+    assert not posted
+    assert "busy" in refused[0][0]
+    setattr(setup.app, flag, False)
+    ServerSetup.handle_create_pressed(setup)
+    assert posted[0].payload["destination"] == str(tmp_path / "new")
+
+
+def test_create_refuses_a_custom_name_another_client_already_uses(monkeypatch):
+    setup, rows, posted, refused = _setup(
+        monkeypatch, slug=tui_servers.CUSTOM_SERVER_ID, name="The Grind", short="thegrind")
+    monkeypatch.setattr(tui.servers, "list_servers",
+                        lambda env: {"thegrind": {}} if env == "LIVE" else {})
+
+    ServerSetup.handle_create_pressed(setup)
+
+    assert not posted
+    assert "already in use" in refused[0][0] and refused[0][1] is rows["#setup_slug_row"]
+
+
+def test_create_refuses_a_source_that_isnt_a_rof2_copy(monkeypatch, tmp_path):
     junk = tmp_path / "notes.txt"
     junk.write_text("hi")
-    screen, _widgets, dismissed, errors = _dialog(
-        monkeypatch, provisioning=True, source=str(junk), folder=str(tmp_path / "new"))
+    setup, rows, posted, refused = _setup(
+        monkeypatch, source=str(junk), destination=str(tmp_path / "new"))
 
-    AddServerScreen._confirm(screen)
+    ServerSetup.handle_create_pressed(setup)
 
-    assert not dismissed
-    assert ".zip" in errors[0]
+    assert not posted
+    assert ".zip" in refused[0][0] and refused[0][1] is rows["#setup_source_row"]
 
 
-def test_dialog_refuses_a_source_that_is_a_servers_folder(monkeypatch, tmp_path):
-    """Even with another source remembered, which is when nothing else checks a typed one."""
+def test_create_refuses_a_source_that_is_a_servers_folder(monkeypatch, tmp_path):
+    """Even with another source remembered, which is when nothing else checks the one picked."""
     served = _eq_folder(tmp_path)
-    screen, _widgets, dismissed, errors = _dialog(
-        monkeypatch, provisioning=True, source=str(served), folder=str(tmp_path / "new"))
+    setup, rows, posted, refused = _setup(
+        monkeypatch, source=str(served), destination=str(tmp_path / "new"))
     monkeypatch.setattr(tui_servers.provision, "clean_source", lambda: str(tmp_path / "rof2.zip"))
     monkeypatch.setattr(
         tui_servers.provision, "clean_source_conflicts",
         lambda path: ["the EverQuest folder for Project Lazarus"] if path == str(served) else [])
 
-    AddServerScreen._confirm(screen)
+    ServerSetup.handle_create_pressed(setup)
 
-    assert not dismissed
-    assert "isn't a clean copy" in errors[0]
+    assert not posted
+    assert "isn't a clean copy" in refused[0][0] and refused[0][1] is rows["#setup_source_row"]
 
 
-def test_dialog_refuses_a_destination_that_already_holds_an_install(monkeypatch, tmp_path):
+def test_create_refuses_a_destination_that_already_holds_an_install(monkeypatch, tmp_path):
     archive = tmp_path / "rof2.zip"
     archive.write_bytes(b"PK")
     occupied = _eq_folder(tmp_path)
-    screen, _widgets, dismissed, errors = _dialog(
-        monkeypatch, provisioning=True, source=str(archive), folder=str(occupied))
+    setup, rows, posted, refused = _setup(
+        monkeypatch, source=str(archive), destination=str(occupied))
 
-    AddServerScreen._confirm(screen)
+    ServerSetup.handle_create_pressed(setup)
 
-    assert not dismissed
-    assert "use an existing folder" in errors[0]
+    assert not posted
+    assert "use it as it is" in refused[0][0] and refused[0][1] is rows["#setup_destination_row"]
 
 
-def test_dialog_asks_for_a_destination_before_anything_else(monkeypatch, tmp_path):
+def test_create_asks_for_a_destination_before_anything_else(monkeypatch, tmp_path):
     archive = tmp_path / "rof2.zip"
     archive.write_bytes(b"PK")
-    screen, _widgets, dismissed, errors = _dialog(
-        monkeypatch, provisioning=True, source=str(archive), folder="")
+    setup, rows, posted, refused = _setup(monkeypatch, source=str(archive), destination="")
 
-    AddServerScreen._confirm(screen)
+    ServerSetup.handle_create_pressed(setup)
 
-    assert not dismissed
-    assert errors[0] == "Choose where to create the new EverQuest folder."
-
-
-def test_browse_mode_payload_is_unchanged_apart_from_its_mode(monkeypatch, tmp_path):
-    """The existing add flow has to keep behaving exactly as it did."""
-    folder = _eq_folder(tmp_path)
-    screen, _widgets, dismissed, errors = _dialog(monkeypatch, folder=str(folder))
-
-    AddServerScreen._confirm(screen)
-
-    assert errors == []
-    assert dismissed[0]["mode"] == AddServerScreen.BROWSE
-    assert dismissed[0]["eqpath"] == str(folder)
-    assert "source" not in dismissed[0]
+    assert not posted
+    assert refused[0] == ("Choose where to create the new EverQuest folder.", rows["#setup_destination_row"])
 
 
-def test_an_existing_slug_skips_the_must_be_new_check(monkeypatch, tmp_path):
-    """The row you clicked already exists; only its folder is missing."""
-    folder = _eq_folder(tmp_path)
-    screen, _widgets, dismissed, errors = _dialog(
-        monkeypatch, folder=str(folder), slug="thegrind")
+def test_a_row_of_the_list_skips_the_must_be_new_check(monkeypatch):
+    """The row you're on already has an entry; only its folder is missing."""
+    setup, _rows, _posted, refused = _setup(monkeypatch, slug="thegrind")
+    monkeypatch.setattr(tui.servers, "list_servers", lambda env: {"thegrind": {}})
 
-    AddServerScreen._confirm(screen)
-
-    assert errors == []
-    assert dismissed[0]["slug"] == "thegrind"
+    assert ServerSetup._details(setup)["slug"] == "thegrind"
+    assert refused == []

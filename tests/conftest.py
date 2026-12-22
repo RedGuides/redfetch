@@ -8,6 +8,7 @@ from rich.text import Text
 
 from redfetch import config
 from redfetch import detecteq
+from redfetch import runtime_errors
 from redfetch.sync_types import ExecutionPlan, PlannedAction
 
 
@@ -60,6 +61,13 @@ def no_real_everquest(monkeypatch):
     monkeypatch.setattr(detecteq, "reg", None)
     monkeypatch.setattr(detecteq, "_usual_folders", list)
     monkeypatch.setattr(detecteq, "_running_folders", list)
+
+
+@pytest.fixture(autouse=True)
+def no_error_dialog(monkeypatch):
+    """Keep a crash in the test's own output: hatch.exe is a PyApp binary, so under `hatch test`
+    redfetch takes itself for redfetch.exe and opens a message box that waits for a click."""
+    monkeypatch.setattr(runtime_errors, "_show_windows_error_dialog", lambda message: None)
 
 
 @pytest.fixture

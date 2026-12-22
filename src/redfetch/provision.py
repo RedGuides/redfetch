@@ -356,8 +356,8 @@ def validate_destination(destination: Path, source: Path) -> None:
         raise ProvisionError(f"Couldn't read {destination}: {exc}") from exc
     if occupied:
         raise ProvisionError(
-            f"{destination} already has files in it. If that's an EverQuest install, add "
-            'it with "use an existing folder" instead.'
+            f"{destination} already has files in it. If it's an EverQuest folder, use it "
+            "as it is instead."
         )
 
 

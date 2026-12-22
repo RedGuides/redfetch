@@ -317,7 +317,7 @@ def test_non_empty_destination_is_refused_with_the_redirect(tmp_path):
     (occupied / "eqgame.exe").write_bytes(EQGAME)
     with pytest.raises(provision.ProvisionError) as caught:
         provision.validate_destination(occupied, source)
-    assert "use an existing folder" in str(caught.value)
+    assert "use it as it is" in str(caught.value)
 
 
 def test_destination_that_is_a_file_is_refused(tmp_path):
@@ -767,7 +767,7 @@ def test_provision_refuses_an_occupied_destination(tmp_path, chain):
     destination = tmp_path / "occupied"
     destination.mkdir()
     (destination / "eqgame.exe").write_bytes(EQGAME)
-    with pytest.raises(provision.ProvisionError, match="use an existing folder"):
+    with pytest.raises(provision.ProvisionError, match="use it as it is"):
         _provision(tmp_path, destination=destination)
     assert chain == []
 

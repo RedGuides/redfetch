@@ -276,71 +276,85 @@ def test_install_patcher_starts_and_latches(tmp_path):
     assert started == ["Project Lazarus"]
 
 
-# --- AddServerScreen: the custom patcher pair --------------------------------
+# --- ServerSetup: a custom server's patcher pair, and the folder it's given ---
 
-def _confirm_custom(monkeypatch, tmp_path, *, url="", exe="", folder=None):
-    """Drive AddServerScreen._confirm as a custom add with stand-ins; real patcher and
-    eqgame.exe gates. The default folder is a real EverQuest folder, so it passes."""
+def _custom_setup(monkeypatch, *, url="", exe=""):
+    """A ServerSetup stand-in for a custom server named My Server, with real patcher gates.
+    Returns it with what it handed over, what it refused, and the pickers it opened."""
     monkeypatch.setattr(tui.servers, "validate_server_slug",
                         lambda slug, must_be_new=False: slug)
-    errors = []
-    dismissed = []
+    posted, refused, pushed = [], [], []
     widgets = {
-        "#server_dialog_error": SimpleNamespace(
-            update=lambda msg: errors.append(getattr(msg, "plain", None) or str(msg))),
-        "#add_folder": FakeInput(str(_eq_folder(tmp_path)) if folder is None else folder),
-        "#add_slug": FakeInput("myserver"),
-        "#add_label": FakeInput("My Server"),
-        "#add_patcher_url": FakeInput(url),
-        "#add_patcher_exe": FakeInput(exe),
+        "#setup_slug_row": SimpleNamespace(value="myserver"),
+        "#setup_patcher_url": FakeInput(url),
+        "#setup_patcher_exe": FakeInput(exe),
+        "#setup_patcher_exe_row": "the patcher file row",
     }
-    screen = SimpleNamespace(
+    setup = SimpleNamespace(
+        app=SimpleNamespace(push_screen=lambda screen, callback=None: pushed.append((screen, callback))),
+        slug=tui_servers.CUSTOM_SERVER_ID, custom=True, label="My Server",
         query_one=lambda selector, _type=None: widgets[selector],
-        _is_custom=lambda: True,
-        _is_provision=lambda: False,
-        _current_slug=lambda: widgets["#add_slug"].value,
-        BROWSE=tui_servers.AddServerScreen.BROWSE,
-        dismiss=lambda payload: dismissed.append(payload),
+        post_message=posted.append,
+        _refuse=lambda message="", row=None: refused.append((message, row)) if message else None,
+        _server=tui.servers.ServerContext(label="Custom server…", eqpath=""),
+        Ready=tui_servers.ServerSetup.Ready, BROWSE=tui_servers.ServerSetup.BROWSE,
     )
-    tui_servers.AddServerScreen._confirm(screen)
-    return dismissed, errors
+    setup._details = lambda: tui_servers.ServerSetup._details(setup)
+    return setup, posted, refused, pushed
 
 
-def test_add_dialog_carries_the_patcher_pair(monkeypatch, tmp_path):
-    dismissed, errors = _confirm_custom(
-        monkeypatch, tmp_path, url="https://myserver.example/patcher.zip", exe="MyPatcher.exe")
-    assert errors == []
-    assert dismissed[0]["patcher_url"] == "https://myserver.example/patcher.zip"
-    assert dismissed[0]["patcher_exe"] == "MyPatcher.exe"
+def _use_folder(monkeypatch, folder, **patcher_pair):
+    """Press "Use a folder I have" for the custom server and answer its picker with folder."""
+    setup, posted, refused, pushed = _custom_setup(monkeypatch, **patcher_pair)
+    tui_servers.ServerSetup.handle_use_folder_pressed(setup, None)
+    for picker, picked in pushed:
+        assert isinstance(picker, tui_servers.FolderPicker)
+        picked(folder)
+    return posted, refused
 
 
-def test_add_dialog_without_a_patcher_still_adds(monkeypatch, tmp_path):
-    dismissed, errors = _confirm_custom(monkeypatch, tmp_path)
-    assert errors == []
-    assert (dismissed[0]["patcher_url"], dismissed[0]["patcher_exe"]) == ("", "")
+def test_a_custom_setup_carries_the_patcher_pair(monkeypatch, tmp_path):
+    posted, refused = _use_folder(
+        monkeypatch, _eq_folder(tmp_path),
+        url="https://myserver.example/patcher.zip", exe="MyPatcher.exe")
+    assert refused == []
+    assert posted[0].payload == {
+        "mode": tui_servers.ServerSetup.BROWSE, "slug": "myserver", "label": "My Server",
+        "eqpath": str(tmp_path / "EQ"),
+        "patcher_url": "https://myserver.example/patcher.zip", "patcher_exe": "MyPatcher.exe"}
+    assert posted[0].switch_after is False  # a custom server is added, and not switched to
 
 
-def test_add_dialog_requires_the_file_name_with_a_link(monkeypatch, tmp_path):
-    """A URL alone has nothing to save the download as — refuse it where the user can fix it."""
-    dismissed, errors = _confirm_custom(
-        monkeypatch, tmp_path, url="https://myserver.example/patcher.zip")
-    assert not dismissed
-    assert "file name" in errors[0]
+def test_a_custom_setup_without_a_patcher_still_adds(monkeypatch, tmp_path):
+    posted, refused = _use_folder(monkeypatch, _eq_folder(tmp_path))
+    assert refused == []
+    assert (posted[0].payload["patcher_url"], posted[0].payload["patcher_exe"]) == ("", "")
 
 
-def test_add_dialog_accepts_a_file_name_without_a_link(monkeypatch, tmp_path):
+def test_a_patcher_link_needs_its_file_name(monkeypatch, tmp_path):
+    """A URL alone has nothing to save the download as. It's refused under the box that's
+    missing, before any folder is asked for."""
+    setup, posted, refused, pushed = _custom_setup(
+        monkeypatch, url="https://myserver.example/patcher.zip")
+    tui_servers.ServerSetup.handle_use_folder_pressed(setup, None)
+    assert not posted and not pushed
+    assert "file name" in refused[0][0] and refused[0][1] == "the patcher file row"
+
+
+def test_a_patcher_file_name_needs_no_link(monkeypatch, tmp_path):
     """A patcher the user already has: nothing to fetch, still something to run."""
-    dismissed, errors = _confirm_custom(monkeypatch, tmp_path, exe="MyPatcher.exe")
-    assert errors == []
-    assert (dismissed[0]["patcher_url"], dismissed[0]["patcher_exe"]) == ("", "MyPatcher.exe")
+    posted, refused = _use_folder(monkeypatch, _eq_folder(tmp_path), exe="MyPatcher.exe")
+    assert refused == []
+    assert (posted[0].payload["patcher_url"], posted[0].payload["patcher_exe"]) == ("", "MyPatcher.exe")
 
 
-def test_add_dialog_rejects_a_hostile_exe_name(monkeypatch, tmp_path):
-    """Same gate as bootstrap and run, but the error lands where the user typed it."""
-    dismissed, errors = _confirm_custom(
-        monkeypatch, tmp_path, url="https://myserver.example/patcher.zip", exe="..\\evil.exe")
-    assert not dismissed
-    assert "bare" in errors[0]  # validate_patcher_pair's own message
+def test_a_hostile_patcher_file_name_is_refused(monkeypatch, tmp_path):
+    """Same gate as bootstrap and run, but the refusal lands where the user typed it."""
+    setup, posted, refused, _pushed = _custom_setup(
+        monkeypatch, url="https://myserver.example/patcher.zip", exe="..\\evil.exe")
+    assert tui_servers.ServerSetup._details(setup) is None
+    assert not posted
+    assert "bare" in refused[0][0]  # validate_patcher_pair's own message
 
 
 # --- Shortcuts tab: the per-server patcher entry -----------------------------
@@ -789,32 +803,25 @@ def test_laa_worker_reports_failure_and_still_resets(monkeypatch, tmp_path):
 # --- the Servers tab's folder box, and the eqgame.exe gate on add (P7) ---------
 
 
-def test_add_dialog_refuses_a_folder_that_isnt_everquest(monkeypatch, tmp_path):
+def test_a_picked_folder_that_isnt_everquest_is_refused(monkeypatch, tmp_path):
     """Nothing else catches it: the entry saves, then maps, the patcher bootstrap and
     every shortcut quietly resolve against a folder with no game in it."""
     plain = tmp_path / "not-eq"
     plain.mkdir()
-    dismissed, errors = _confirm_custom(monkeypatch, tmp_path, folder=str(plain))
-    assert not dismissed
-    assert "eqgame.exe" in errors[0]
+    posted, refused = _use_folder(monkeypatch, plain)
+    assert not posted
+    assert refused == [(f"No eqgame.exe in {plain}, so it isn't an EverQuest folder.", None)]
 
 
-def test_add_dialog_still_asks_for_a_folder_first(monkeypatch, tmp_path):
-    """An empty box keeps its own message; the eqgame.exe check can't shadow it."""
-    dismissed, errors = _confirm_custom(monkeypatch, tmp_path, folder="")
-    assert not dismissed
-    assert errors[0] == "Choose the EverQuest folder for this server."
+def test_a_cancelled_folder_picker_changes_nothing(monkeypatch):
+    posted, refused = _use_folder(monkeypatch, None)
+    assert not posted and not refused
 
 
-def _configure(monkeypatch, result_payload, *, slug="lazarus"):
-    """Drive ServersTab._configure_server's dialog callback.
-
-    The dialog itself is stood in for -- a real AddServerScreen wants a running app,
-    and the callback is the whole subject here.
-    """
-    added, switched, notices, callbacks = [], [], [], []
+def _set_up(monkeypatch, payload, *, switch_after=True):
+    """Drive ServersTab.handle_setup_ready with what a ServerSetup hands over."""
+    added, switched, notices, highlighted = [], [], [], []
     provisioned = []
-    # The real dialog is only constructed here, never mounted; push_screen is the seam.
     monkeypatch.setattr(tui.servers, "server_label", lambda slug, env: "Project Lazarus")
     monkeypatch.setattr(tui.servers, "add_server",
                         lambda slug, **kwargs: added.append((slug, kwargs)))
@@ -822,63 +829,61 @@ def _configure(monkeypatch, result_payload, *, slug="lazarus"):
         app=SimpleNamespace(
             current_env="EMU",
             notify=lambda msg, **kw: notices.append((str(msg), kw)),
-            push_screen=lambda screen, callback=None: callbacks.append(callback),
             load_env_state=lambda: None,
             switch_active_server=lambda slug: switched.append(slug),
             provision_server=lambda payload, switch_after=False: provisioned.append(
                 (payload, switch_after)),
         ),
         _busy=lambda: False,
+        _highlight=highlighted.append,
+        _adding=True,
     )
-    tui_servers.ServersTab._configure_server(tab, slug)
-    callbacks[0](result_payload)
-    return SimpleNamespace(added=added, switched=switched,
-                           notices=notices, provisioned=provisioned)
+    tui_servers.ServersTab.handle_setup_ready(
+        tab, tui_servers.ServerSetup.Ready(payload, switch_after=switch_after))
+    return SimpleNamespace(added=added, switched=switched, notices=notices,
+                           provisioned=provisioned, highlighted=highlighted, tab=tab)
 
 
 def _browse_payload(folder):
-    return {"mode": tui_servers.AddServerScreen.BROWSE, "eqpath": str(folder),
+    return {"mode": tui_servers.ServerSetup.BROWSE, "eqpath": str(folder),
             "slug": "lazarus", "label": "", "patcher_url": "", "patcher_exe": ""}
 
 
-def test_configure_server_adds_the_folder_the_dialog_returned(monkeypatch, tmp_path):
-    """Clicking an unconfigured row opens the same dialog as Add."""
+def test_a_set_up_adds_the_folder_that_was_picked(monkeypatch, tmp_path):
+    """A row of the list is set up, then switched to."""
     folder = _eq_folder(tmp_path)
-    result = _configure(monkeypatch, _browse_payload(folder))
+    result = _set_up(monkeypatch, _browse_payload(folder))
     assert result.added == [("lazarus", {"env": "EMU", "eqpath": str(folder),
                                         "label": "", "patcher_url": "", "patcher_exe": ""})]
-    assert result.switched == ["lazarus"]
+    assert result.switched == ["lazarus"] and not result.highlighted
+    assert result.tab._adding is False  # it's one of yours now, so the small list shows yours
 
 
-def test_add_button_saves_custom_details_without_switching(monkeypatch, tmp_path):
+def test_a_custom_server_is_added_without_switching(monkeypatch, tmp_path):
+    """The highlight goes to its new row instead, whose panel has the switch."""
     payload = _browse_payload(tmp_path)
     payload.update(slug="custom", label="Custom", patcher_exe="custom.exe")
-    result = _configure(monkeypatch, payload, slug=None)
+    result = _set_up(monkeypatch, payload, switch_after=False)
     assert result.added == [("custom", {"env": "EMU", "eqpath": str(tmp_path),
                                        "label": "Custom", "patcher_url": "",
                                        "patcher_exe": "custom.exe"})]
-    assert not result.switched
+    assert not result.switched and result.highlighted == ["custom"]
 
 
-def test_configure_server_routes_a_provision_to_the_worker(monkeypatch, tmp_path):
+def test_a_set_up_routes_a_provision_to_the_worker(monkeypatch, tmp_path):
     """Provision mode registers at the end of its own chain, never here."""
     payload = {"mode": "provision", "slug": "lazarus",
                "source": "D:/rof2.zip", "destination": str(tmp_path / "new")}
-    result = _configure(monkeypatch, payload)
+    result = _set_up(monkeypatch, payload)
     assert result.added == [] and result.switched == []
-    # switch_after rides through, so the row you clicked still becomes active.
+    # switch_after rides through, so the row it was made from still becomes active.
     assert result.provisioned == [(payload, True)]
 
 
-def test_the_add_button_provisions_without_switching(monkeypatch, tmp_path):
+def test_a_custom_server_provisions_without_switching(monkeypatch, tmp_path):
     payload = {"mode": "provision", "slug": "custom",
                "source": "D:/rof2.zip", "destination": str(tmp_path / "new")}
-    assert _configure(monkeypatch, payload, slug=None).provisioned == [(payload, False)]
-
-
-def test_configure_server_ignores_a_cancelled_dialog(monkeypatch):
-    result = _configure(monkeypatch, None)
-    assert result.added == [] and result.provisioned == []
+    assert _set_up(monkeypatch, payload, switch_after=False).provisioned == [(payload, False)]
 
 
 def _folder_input_app(monkeypatch, updates, notices):
@@ -970,7 +975,8 @@ def test_cancel_greys_once_the_folder_has_landed(monkeypatch):
 # --- the server list: its rows, and which one it opens on ---
 
 
-def _rebuild(monkeypatch, *, active, aporia="Aporia", setting_up="", opened_on="", stacked=False):
+def _rebuild(monkeypatch, *, active, aporia="Aporia", setting_up="", opened_on="", stacked=False,
+             adding=False, label=""):
     """Drive ServersTab._rebuild_list, and return the rows it lists, the one it opens on and
     whether the highlight may stay where it is."""
     listed = {
@@ -987,11 +993,12 @@ def _rebuild(monkeypatch, *, active, aporia="Aporia", setting_up="", opened_on="
         show=lambda yours, addable, opening, stay: shown.append((yours + addable, opening, stay)))
     tab = SimpleNamespace(
         app=SimpleNamespace(current_env="EMU", eq_path="D:/EQ-Laz",
-                            provision_running=bool(setting_up), provision_slug=setting_up),
+                            provision_running=bool(setting_up), provision_slug=setting_up,
+                            provision_label=label),
         query_one=lambda selector, _type=None: server_list,
         has_class=lambda name: stacked,
         prevent=lambda *messages: nullcontext(),
-        _playing=opened_on,
+        _playing=opened_on, _adding=adding,
     )
     tui_servers.ServersTab._rebuild_list(tab)
     return shown[0]
@@ -1026,9 +1033,19 @@ def test_the_list_names_the_server_being_set_up(monkeypatch):
     assert (opening, stay) == ("newcomer", False)  # the highlight moves there, wherever it was
     assert {row.slug: row.state for row in rows} == {
         tui.BARE_SETUP_ID: "ready", "aporia": "ready", "lazarus": "active", "newcomer": "setup",
-        tui_servers.AddServerScreen.CUSTOM: "custom"}
+        tui_servers.CUSTOM_SERVER_ID: "custom"}
     line = tui_servers.row_prompt(rows[3], 60).plain
     assert line.startswith("\u25cb Newcomer ") and line.endswith(" setting up ")
+
+
+def test_a_custom_server_being_set_up_is_listed_before_it_has_an_entry(monkeypatch):
+    """Its entry is written when the setup ends. Until then the list has it under the name it
+    was given, so the highlight is on it and stays there once it's one of yours."""
+    rows, opening, stay = _rebuild(
+        monkeypatch, active="lazarus", setting_up="thegrind", label="The Grind", opened_on="lazarus")
+
+    assert (opening, stay) == ("thegrind", False)
+    assert tui_servers.ServerRow("thegrind", "The Grind", "setup") in rows
 
 
 def test_the_servers_to_add_come_after_yours(monkeypatch):
@@ -1037,10 +1054,23 @@ def test_the_servers_to_add_come_after_yours(monkeypatch):
     rows, _opening, _stay = _rebuild(monkeypatch, active="lazarus")
     assert [(row.slug, row.state) for row in rows] == [
         (tui.BARE_SETUP_ID, "ready"), ("aporia", "ready"), ("lazarus", "active"),
-        ("newcomer", "available"), (tui_servers.AddServerScreen.CUSTOM, "custom")]
+        ("newcomer", "available"), (tui_servers.CUSTOM_SERVER_ID, "custom")]
 
     rows, _opening, _stay = _rebuild(monkeypatch, active="lazarus", stacked=True)
     assert [row.slug for row in rows] == [tui.BARE_SETUP_ID, "aporia", "lazarus"]
+
+
+def test_add_swaps_the_small_list_to_the_servers_to_add(monkeypatch):
+    """Under its own column the list has no room for both groups, so Add shows the other one.
+    A switch or a setup is among yours, so either swaps it back."""
+    rows, _opening, _stay = _rebuild(
+        monkeypatch, active="lazarus", opened_on="lazarus", stacked=True, adding=True)
+    assert [row.slug for row in rows] == ["newcomer", tui_servers.CUSTOM_SERVER_ID]
+
+    for change in ({"opened_on": "aporia"}, {"opened_on": "lazarus", "setting_up": "newcomer"}):
+        rows, _opening, _stay = _rebuild(
+            monkeypatch, active="lazarus", stacked=True, adding=True, **change)
+        assert rows[0].slug == tui.BARE_SETUP_ID, change
 
 
 def test_settings_recompute_waits_out_a_recompose():

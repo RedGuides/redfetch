@@ -44,7 +44,7 @@ from redfetch.runtime_errors import display_fatal_error
 from redfetch.tui_fetch import FetchTab, fetch_layout
 from redfetch.tui_log import LogPanel, PrintCapturingLog
 from redfetch.tui_modals import EQFolderScreen, MapsScreen, UninstallScreen, _TuiPostUpdate
-from redfetch.tui_servers import BUSY_MESSAGE, ProvisionProgress, ServersTab, TextButton
+from redfetch.tui_servers import BUSY_MESSAGE, ProvisionProgress, ServerSetup, ServersTab, TextButton
 from redfetch.tui_settings import SettingsTab, get_staff_pick_ids_for_env
 from redfetch.tui_shortcuts import ShortcutsTab
 from redfetch.tui_widgets import BARE_SETUP_ID, ClientHeader, ItemHelpPanel
@@ -56,6 +56,7 @@ MEDIUM, WIDE, HUGE = 64, 108, 160
 # The narrowest window whose footer has room to list each key.
 FOOTER_ROOM = {
     "start_interface": MEDIUM, "stop_interface": MEDIUM, "cycle_theme": MEDIUM, "focus_search": 100,
+    "back": 68,
 }
 # The startup line names this many of what's waiting, then counts the rest.
 LOGGED_NAMES = 10
@@ -90,10 +91,19 @@ def _startup_update_summary(execution_plan: ExecutionPlan) -> tuple[int, str]:
 
 
 class AppTabs(TabbedContent):
-    """The tabs, which tell the app what a tab has room for."""
+    """The tabs, which tell the app what a tab has room for and carry the open tab's help."""
 
     def on_resize(self) -> None:
         self.app.fetch_layout = fetch_layout(self.get_child_by_type(ContentSwitcher).size)
+
+    def on_tabbed_content_tab_activated(self, event: TabbedContent.TabActivated) -> None:
+        """Show the new tab's help, even while the tab bar has the focus."""
+        # Heard here while the panes are whole; the app can hear it after a test's exit has emptied them.
+        self.HELP = event.pane.children[0].HELP
+        for panel in self.screen.query(ItemHelpPanel):
+            panel.refresh_help()
+        if self.app.making_server_folder:
+            self.app.refresh_bindings()  # Back is only for the Servers tab
 
 
 class TerminalNotice(VerticalGroup):
@@ -150,6 +160,8 @@ class Redfetch(App):
     provision_running: reactive[bool] = reactive(False, bindings=True)
     provision_cancellable: reactive[bool] = reactive(False)
     provision_label = provision_slug = ""  # the server being set up, for Fetch and Servers to name
+    # True while the Servers tab asks for the RoF2 copy and the new folder, which Esc backs out of
+    making_server_folder: reactive[bool] = reactive(False, bindings=True)
     server_files_eqpath = ""  # the folder a patcher download or a 4GB change is working in
     _provision_cancel: threading.Event
 
@@ -169,11 +181,13 @@ class Redfetch(App):
         Binding("ctrl+r", "stop_interface", "Stop Interface", tooltip="Other buttons are disabled until you stop the interface"),
         ("ctrl+f", "focus_search", "Search Log"),
         ("ctrl+t", "cycle_theme", "Theme"),
+        ("escape", "back", "Back"),
         # The same keys again, for a window whose footer has no room to list them.
         Binding("ctrl+r", "unlisted('start_interface')", show=False),
         Binding("ctrl+r", "unlisted('stop_interface')", show=False),
         Binding("ctrl+f", "unlisted('focus_search')", show=False),
         Binding("ctrl+t", "unlisted('cycle_theme')", show=False),
+        Binding("escape", "unlisted('back')", show=False),
     ]
 
     def __init__(self) -> None:
@@ -361,12 +375,6 @@ class Redfetch(App):
                 tabbed.active = "fetch"
             tabbed.hide_tab(tab)
 
-    def on_tabbed_content_tab_activated(self, event: TabbedContent.TabActivated) -> None:
-        """Show the new tab's help, even while the tab bar has the focus."""
-        event.tabbed_content.HELP = event.pane.children[0].HELP
-        for panel in self.query(ItemHelpPanel):
-            panel.refresh_help()
-
     _footer_listed: tuple[bool, ...] = ()
 
     def on_resize(self, event: events.Resize) -> None:
@@ -414,6 +422,10 @@ class Redfetch(App):
         self.query_one(TabbedContent).active = "fetch" if on_fetch else "log"
         self.query_one("#log_band" if on_fetch else "#log_panel", LogPanel).focus_search()
 
+    def action_back(self) -> None:
+        """Leave the rows a server's folder is made from, for the two ways to set it up."""
+        self.query_one(ServerSetup).making = False
+
     def action_cycle_theme(self) -> None:
         """Cycle to the next theme."""
         themes = list(self.available_themes)
@@ -430,6 +442,9 @@ class Redfetch(App):
             return False
         if action == "stop_interface" and not self.interface_running:
             return False  # Hide when not running
+        if action == "back" and not (
+                self.making_server_folder and self.query_one(TabbedContent).active == "servers"):
+            return False
         # In a narrower window the key's unlisted twin takes it.
         return not listed or self.size.width >= FOOTER_ROOM.get(action, 0)
 
@@ -812,7 +827,7 @@ class Redfetch(App):
         except ValueError as exc:
             self.notify(
                 f"{payload['destination']} was created, but adding the server failed: "
-                f'{exc} Add it with "Use an existing EverQuest folder".',
+                f'{exc} Add it with "Use a folder I have".',
                 severity="error", markup=False,
             )
             return
