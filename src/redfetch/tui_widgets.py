@@ -45,7 +45,7 @@ def level_words(app) -> str:
 
 
 def item_text(item: Widget | None, *attrs: str) -> "VisualType | None":
-    """What the item has under the first of attrs it sets, or else what the nearest widget around it has."""
+    """The item's hint or tooltip, or that of the nearest widget around it."""
     for node in item.ancestors_with_self if item else ():
         for attr in attrs:
             if text := getattr(node, attr, None):
@@ -79,7 +79,7 @@ class ItemHelpPanel(HelpPanel):
 
 
 class HintLine(Static):
-    """One line about the focused item of the tab it's in: its `hint`, or else its tooltip."""
+    """A line describing the tab's focused item: its hint, or its tooltip."""
 
     def on_mount(self) -> None:
         self.watch(self.screen, "focused", self.describe)
@@ -89,7 +89,7 @@ class HintLine(Static):
 
     def describe(self) -> None:
         """Describe whatever has the focus now."""
-        if not self.is_attached:  # a tab that rebuilt itself has a new line
+        if not self.is_attached:  # the tab may have rebuilt itself since
             return
         focused = self.screen.focused
         inside = focused is not None and self.parent in focused.ancestors
@@ -102,7 +102,7 @@ def first_fit[T: (str, Content)](wordings: tuple[T, ...], width: int) -> T:
 
 
 def path_tail(path: str, width: int) -> str:
-    """The end of path that fits in width, from a folder's name where one does."""
+    """The end of path that fits in width, cut between folders if possible."""
     if cell_len(path) <= width:
         return path
     for start, character in enumerate(path):
@@ -161,7 +161,7 @@ class FolderValue(Widget):
 
 
 class StatusValue(Widget):
-    """A state on one line, in the first of its wordings to fit."""
+    """A one-line status, worded shorter when space is tight."""
 
     wordings: reactive[tuple[str, ...]] = reactive(("",))
 
@@ -192,12 +192,12 @@ class Setting(HorizontalGroup):
         yield Label(self._about, classes="setting_about")
 
     def shorten(self, snug: bool) -> None:
-        """Go by the short name where the tab is narrow."""
+        """Use the short name when the tab is narrow."""
         for name in self.query(".setting_name").results(Label):
             name.update(self._short if snug else self._title)
 
     def needs(self, reason: str) -> None:
-        """Dim the row and say what it's waiting on in place of what it's for; "" puts it back."""
+        """Dim the row and show why it's unavailable. "" restores it."""
         self.set_class(bool(reason), "-unavailable")
         for control in self._controls:
             control.disabled = bool(reason)
@@ -271,7 +271,7 @@ class ServerSelect(Select[str]):
         self.server_rows = options
 
     def sync(self) -> None:
-        """Show the current client's servers and the one in use, without emitting ``Changed``."""
+        """Show the current client's servers and the one in use."""
         show = servers.is_multi_server(self.app.current_env)
         self.set_class(not show, "-unused")  # the stylesheet hides it, as it does in a narrow window
         if not show:
@@ -316,10 +316,10 @@ def server_select_state(app) -> tuple[list[tuple[str | Text, str]], str]:
 
 
 class HeaderControls(HorizontalGroup):
-    """The header's client buttons and server dropdown. A click that left them would toggle the header's height."""
+    """The header's client buttons and server dropdown."""
 
     def on_click(self, event: Click) -> None:
-        event.stop()
+        event.stop()  # Header toggles its height on a click
 
 
 class ClientHeader(Header):

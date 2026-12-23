@@ -1,4 +1,4 @@
-"""The Settings tab: folders, what to download, what starts with MacroQuest, and the account links."""
+"""The Settings tab."""
 # standard
 import sys
 from pathlib import Path
@@ -63,12 +63,12 @@ RESET_HELP = """
 Your next update will re-download everything for this client.
 """
 
-# The width from which each row has a column for its description.
+# The tab width from which rows get a description column.
 DESCRIBED = 100
 # The cells a row loses to its section's sides, and the gap between a row's parts.
 SECTION_SIDES, GAP = 3, 2
 LAUNCH_NAME = "Also start"
-# What locks the settings, first match first, and the banner's line for each.
+# What locks the settings, and the banner for it. The first match wins.
 LOCKED = (
     ("provision_running", "Locked while a server is set up."),
     ("is_updating", "Locked while an update runs."),
@@ -86,7 +86,7 @@ ACCOUNT_LINKS = (
 
 
 def get_staff_pick_ids_for_env(env: str) -> list[str]:
-    """Return resource IDs marked as staff_pick in SPECIAL_RESOURCES for the given env."""
+    """The IDs of this client's staff picks."""
     specials = config.settings.from_env(env).SPECIAL_RESOURCES
     return [
         rid
@@ -96,7 +96,7 @@ def get_staff_pick_ids_for_env(env: str) -> list[str]:
 
 
 def staff_picks_enabled(env: str) -> bool:
-    """True when every staff pick for the env is opted in; drives the bundle switch."""
+    """True when every staff pick for this client is on."""
     staff_ids = get_staff_pick_ids_for_env(env)
     specials = config.settings.from_env(env).SPECIAL_RESOURCES
     return bool(staff_ids) and all(specials.get(rid, {}).get("opt_in", False) for rid in staff_ids)
@@ -117,7 +117,7 @@ class SettingsTab(VerticalScroll):
     For more, open `settings.local.toml` with its shortcut, under *Open a file*. {RESOURCE_LINK} explains it.
     """
 
-    server_scoped = False  # whether the layout on screen has a section for the active server
+    has_server_section = False
     _rebuilding = False
 
     def _eq_folder(self) -> Setting:
@@ -158,8 +158,8 @@ class SettingsTab(VerticalScroll):
     def compose(self) -> ComposeResult:
         env = self.app.current_env
         env_settings = config.settings.from_env(env)
-        # EQPATH and maps are per server (servers.SERVER_SLOT_PATHS), so they get the server's own section.
-        server_scoped = self.server_scoped = self.app.active_server is not None
+        # The EverQuest folder and maps are saved per server.
+        server_scoped = self.has_server_section = self.app.active_server is not None
 
         yield Label("", id="settings_locked")
         if server_scoped:
@@ -301,10 +301,10 @@ class SettingsTab(VerticalScroll):
         self._fit()
 
     def watch_show_vertical_scrollbar(self, scrolling: bool) -> None:
-        self.set_class(scrolling, "-scrolling")  # the rows end short of the bar
+        self.set_class(scrolling, "-scrolling")
 
     def _fit(self) -> None:
-        """Shorten the names, and stack what starts with MacroQuest, where a row has no room."""
+        """Shorten names and stack the launch checkboxes when the tab is narrow."""
         for row in self.query(Setting):
             row.shorten(self.has_class("-snug"))
         # What a row can count on, whether or not the tab is scrolling.
@@ -325,19 +325,19 @@ class SettingsTab(VerticalScroll):
             return
 
         server_scoped = app.active_server is not None
-        if server_scoped != self.server_scoped:
-            self._rebuilding = True  # until it runs, these are the old layout's widgets
+        if server_scoped != self.has_server_section:
+            self._rebuilding = True  # the new rows aren't in until the rebuild is done
             self.refresh(recompose=True)
             return
 
         env = app.current_env
         env_settings = config.settings.from_env(env)
 
-        # The account's links work whatever else is going on.
         locked = next((line for busy, line in LOCKED if getattr(app, busy)), "")
         banner = self.query_one("#settings_locked", Label)
         banner.display = bool(locked)
         banner.update(locked)
+        # Account links always work.
         self.query(".settings_section").exclude("#account_settings").set(disabled=bool(locked))
 
         if server_scoped:
@@ -354,7 +354,7 @@ class SettingsTab(VerticalScroll):
         self.query_one("#clean_source", FolderValue).path = provision.clean_source()
         self.query_one("#select_vvmq_path", Button).disabled = not app.download_folder
 
-        # Only emu servers are made from a clean copy, and only they have patchers.
+        # Only emu servers need a clean copy or a patcher.
         multi_server = servers.is_multi_server(env)
         self.query_one("#clean_source_row").display = multi_server
         self.query_one("#launch_patcher", Checkbox).display = multi_server
@@ -363,13 +363,12 @@ class SettingsTab(VerticalScroll):
         self.query_one("#maps_row", Setting).needs("" if app.eq_path else "Needs an EverQuest folder")
         self.query_one("#myseq_row", Setting).needs("" if myseq_id else "Not for this client")
 
-        # Keep the per-env launch toggles from writing back during app sync.
         launching = set(shortcuts.get_post_update_targets(env))
+        # prevent() keeps these refreshes from saving the settings.
         with self.prevent(Checkbox.Changed):
             for value in shortcuts.POST_UPDATE_LABELS:
                 self.query_one(f"#launch_{value}", Checkbox).value = value in launching
 
-        # Setting a switch's value here saves it. prevent() keeps this a display-only refresh.
         with self.prevent(Switch.Changed):
             self.query_one("#navmesh", Switch).value = navmesh.is_navmesh_enabled()
             self.query_one("#ui_downloads", Switch).value = env_settings.get("UI_DOWNLOADS")
@@ -395,7 +394,7 @@ class SettingsTab(VerticalScroll):
             self._recompute()
 
     def _refresh_desktop_shortcut(self) -> None:
-        """Sync the Desktop-shortcut switch to the filesystem (win32; no reactive source)."""
+        """Match the switch to whether the shortcut is on the Desktop."""
         if sys.platform != "win32":
             return
         try:
@@ -418,7 +417,7 @@ class SettingsTab(VerticalScroll):
 
         def picked(path: Path | None) -> None:
             self.app.update_selected_directory(path, getattr(self.app, f"set_{key}"))
-            self._recompute()  # no app state follows where Very Vanilla MQ lives
+            self._recompute()  # the VVMQ folder isn't a reactive
 
         self.app.push_screen(FolderPicker(location=start), callback=picked)
 
@@ -470,14 +469,13 @@ class SettingsTab(VerticalScroll):
 
     @on(Switch.Changed, "#desktop_shortcut")
     def handle_desktop_shortcut_changed(self, event: Switch.Changed) -> None:
-        """Create or remove the Desktop shortcut; the switch only exists on Windows."""
+        """Create or remove the Desktop shortcut."""
         if event.value:
             shortcut_path = desktop_shortcut.create_shortcut()
             self.app.notify(f"Desktop shortcut created: {shortcut_path}", markup=False)
         else:
             desktop_shortcut.remove_shortcut()
             self.app.notify("Desktop shortcut removed.")
-        # The switch already reflects the user's toggle; on_show re-probes the fs.
 
     @on(Select.Changed, "#eq_maps")
     def handle_eq_maps_changed(self, event: Select.Changed) -> None:
@@ -496,7 +494,7 @@ class SettingsTab(VerticalScroll):
             return  # already in desired state
 
         config.update_setting(["POST_UPDATE_LAUNCH", "targets"], targets, env=env)
-        # Drop the superseded legacy single-target key if it lingers in config.
+        # Older configs had a single "target".
         if config.settings.from_env(env).get("POST_UPDATE_LAUNCH", {}).get("target"):
             config.update_setting(["POST_UPDATE_LAUNCH", "target"], None, env=env)
 

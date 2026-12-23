@@ -8,7 +8,6 @@ Header {
     color: $error-lighten-1;
 }
 
-/* The name, the clients and the server dropdown sit in the middle of the window */
 ClientHeader {
     layout: horizontal;
     align-horizontal: center;
@@ -34,7 +33,6 @@ ClientHeader HeaderTitle {
     margin-right: 2;
 }
 
-/* A client is a one-line block, and the one in use is the big button's colour */
 #client_switch Button {
     padding: 0 1;
     color: $text-muted;
@@ -53,17 +51,26 @@ ClientHeader HeaderTitle {
     }
 }
 
-#server_select {
+#server_select, #eq_maps {
     width: 20;
+    SelectCurrent {
+        padding: 0 1;
+        background: $panel-lighten-1;
+    }
+    SelectOverlay > .option-list--option {
+        padding: 0 1;
+    }
 }
 
-#server_select SelectCurrent {
-    padding: 0 1;
-    background: $panel-lighten-1;
+#server_select.-unused {
+    display: none;
 }
 
-#server_select SelectOverlay > .option-list--option {
-    padding: 0 1;
+/* Server rows need more width than the dropdown itself, and the list keeps inside the window.
+   SelectOverlay is a private Textual widget  */
+ServerSelect > SelectOverlay {
+    width: 34;
+    constrain: inside inside;
 }
 
 TabbedContent {
@@ -76,11 +83,10 @@ TabbedContent > ContentSwitcher {
 }
 
 TabPane {
-    padding: 0;
     height: 1fr;
 }
 
-/* A window under 64 wide gives up margin, and the server dropdown, for content */
+/* Narrow windows trade margin and the server dropdown for content */
 Screen.-narrow {
     TabbedContent, #terminal_notice {
         padding: 0 2;
@@ -90,7 +96,7 @@ Screen.-narrow {
     }
 }
 
-/* Under 108 wide the clients and the server need the name's room */
+/* Until the window is wide, the clients and the server dropdown need the title's room */
 Screen.-narrow, Screen.-medium {
     ClientHeader HeaderTitle {
         display: none;
@@ -119,7 +125,7 @@ Notice Button {
     }
 }
 
-/* The win10 terminal banner under the tabs, one row from 108 wide */
+/* The win10 terminal banner under the tabs, one row in a wide window */
 #terminal_notice {
     padding: 0 4;
 }
@@ -128,7 +134,7 @@ Notice Button {
     width: 100%;
 }
 
-Screen.-wide, Screen.-huge {
+Screen.-wide {
     #terminal_notice {
         layout: horizontal;
     }
@@ -136,10 +142,6 @@ Screen.-wide, Screen.-huge {
         width: auto;
         margin-right: 2;
     }
-}
-
-#server_select.-unused {
-    display: none;
 }
 
 /* Each label sits flush over its content, with the underline exactly as wide */
@@ -154,16 +156,15 @@ Tab {
 Tabs:focus Tab.-active {
     color: $foreground;
     background: $foreground 15%;
-    text-style: bold;
 }
 
 Underline > .underline--bar {
     color: $error-lighten-1;
 }
 
-/* From 108 wide the tabs fit, in a strip as wide as a page and centred like one.
+/* In a wide window the tabs fit, in a strip as wide as a page and centred like one.
    #tabs-scroll and #tabs-list-bar are Textual's own ids. */
-Screen.-wide, Screen.-huge {
+Screen.-wide {
     Tabs #tabs-scroll {
         align-horizontal: center;
     }
@@ -189,7 +190,7 @@ ProgressBar {
     pointer: progress;
 }
 
-/* A one-line button is no wider than it needs, and not bold. -textual-compact is Textual's own class. */
+/* -textual-compact is Textual's own class */
 Button.-textual-compact {
     min-width: 0;
     text-style: none;
@@ -213,7 +214,6 @@ Screen.-tiny, Screen.-short {
 /* Fetch: the card */
 
 #fetch_card {
-    width: 100%;
     max-width: $card;
 }
 
@@ -239,7 +239,7 @@ Screen.-tiny, Screen.-short {
     }
 }
 
-/* Under the big count, the sentence takes the detail line's row, which is blank there */
+/* With the big count showing, the detail line is blank, so its row goes */
 #fetch_card.-count {
     #fetch_sentence {
         margin-top: 0;
@@ -304,7 +304,7 @@ UpdateButton > .update-button--fill {
     width: 1fr;
 }
 
-/* A window under 18 rows keeps the card to six */
+/* A tiny window keeps the card to six rows */
 Screen.-tiny {
     #fetch_sentence, #update_watched, #fetch_options {
         margin-top: 0;
@@ -324,7 +324,6 @@ Screen.-tiny {
 }
 
 #fetch_more {
-    width: 100%;
     max-width: $card;
     margin-top: 1;
 }
@@ -343,7 +342,6 @@ Screen.-tiny {
         width: $card;
     }
     #fetch_more {
-        width: 1fr;
         max-width: 34;
         margin: 2 0 0 4;
     }
@@ -355,10 +353,9 @@ Screen.-tiny {
     margin: 1 0;
 }
 
-/* Shortcuts as rows: each column is as wide as its longest name, or wider */
+/* Shortcut rows. The min-widths fit the longest name. */
 
 .shortcut_column {
-    width: 1fr;
     &.-run {
         min-width: 20;
         margin-right: 2;
@@ -398,8 +395,7 @@ ShortcutRows.-stacked {
     margin-right: 2;
 }
 
-/* A shortcut is a filled row in its group's colour, solid when pointed at, as Textual's flat
-   buttons are. One that redfetch can't find yet has no fill. */
+/* The colours of Textual's flat buttons */
 .shortcut_column Button {
     width: 100%;
     padding: 0 1;
@@ -438,10 +434,6 @@ ShortcutRows.-stacked {
 
 /* Log: one panel on its own tab, another as the band on Fetch */
 
-LogPanel {
-    height: 1fr;
-}
-
 #log_heading {
     margin-right: 2;
     color: $text-muted;
@@ -458,7 +450,6 @@ LogPanel {
 }
 
 #fetch_log {
-    height: 1fr;
     padding-left: 1;
     overflow: auto;
     color: $text-muted;
@@ -469,7 +460,7 @@ LogPanel {
     padding: 1 0 1 2;
 }
 
-/* A window under 64 wide keeps the search and its arrows */
+/* A narrow window keeps only the search and its arrows */
 Screen.-narrow {
     #log_heading, #copy_log, #clear_log {
         display: none;
@@ -482,22 +473,9 @@ Screen.-narrow {
     }
 }
 
-Screen.-narrow, Screen.-medium {
-    #fetch_log {
-        scrollbar-size-vertical: 1;
-    }
-}
-
 /* A tall window leaves a row free over the footer */
 Screen.-tall LogPanel {
     margin-bottom: 1;
-}
-
-/* Server rows need more width than the dropdown itself, and the list keeps inside the window.
-   SelectOverlay is a private Textual widget  */
-ServerSelect > SelectOverlay {
-    width: 34;
-    constrain: inside inside;
 }
 
 /* Shortcuts tab: the same rows as Fetch, over a line about the focused one */
@@ -507,7 +485,7 @@ ServerSelect > SelectOverlay {
 }
 
 Screen.-narrow, Screen.-medium {
-    #shortcuts_scroll, #settings_scroll, #servers_scroll {
+    #fetch_log, #shortcuts_scroll, #settings_scroll, #servers_scroll {
         scrollbar-size-vertical: 1;
     }
 }
@@ -525,8 +503,7 @@ Screen.-narrow, Screen.-medium {
     padding: 0 1;
 }
 
-/* Each section's title sits in a line across its top. The blank sides give the line its corners,
-   and Textual spaces a title only between corners. */
+/* Textual only pads a border title between corners, hence the blank sides */
 .settings_section {
     max-width: $page;
     margin-bottom: 1;
@@ -537,12 +514,12 @@ Screen.-narrow, Screen.-medium {
     border-title-style: bold;
 }
 
-/* Short of the scrollbar, while there is one: with the blank side, the rows end two cells short */
+/* Keep the rows off the scrollbar */
 #settings_scroll.-scrolling .settings_section {
     margin: 0 1 1 0;
 }
 
-.settings_heading, .setting_about, #settings_level {
+.setting_about, #settings_level {
     color: $text-muted;
 }
 
@@ -587,22 +564,6 @@ Setting.-unavailable {
 #settings_scroll Switch {
     padding: 0;
     border: none;
-    &:focus {
-        border: none;
-    }
-}
-
-#eq_maps {
-    width: 20;
-}
-
-#eq_maps SelectCurrent {
-    padding: 0 1;
-    background: $panel-lighten-1;
-}
-
-#eq_maps SelectOverlay > .option-list--option {
-    padding: 0 1;
 }
 
 #post_update_launch Checkbox {
@@ -613,12 +574,9 @@ Setting.-unavailable {
     }
 }
 
-/* Under its name where it doesn't fit beside it, and in two columns where it doesn't fit on a line */
+/* As the tab narrows, the checkboxes drop under the name, then into two columns */
 #post_update_launch.-stacked {
     layout: vertical;
-    .setting_name {
-        width: 100%;
-    }
 }
 
 #post_update_launch.-wrapped .setting_control {
@@ -632,7 +590,7 @@ Setting.-unavailable {
     }
 }
 
-/* A row whose control starts with a value: a folder's path, or where something stands */
+/* Rows that show a path or a status before their buttons */
 Setting.-folder, Setting.-status {
     .setting_control {
         width: 1fr;
@@ -678,7 +636,7 @@ FolderValue, StatusValue {
     display: block;
 }
 
-/* A narrow tab leaves Detect and Default to a wider one */
+/* No room for Detect or Default */
 #settings_scroll.-snug {
     #detect_eq_path, #default_vvmq_path {
         display: none;
@@ -691,7 +649,7 @@ FolderValue, StatusValue {
     }
 }
 
-/* A wide tab has a column for what each control is for, in place of the line about the focused one */
+/* Wide tabs have a description column, so no hint line */
 #settings_scroll.-described {
     .setting_control {
         width: 20;
@@ -717,7 +675,7 @@ FolderValue, StatusValue {
     #account_rows {
         layout: horizontal;
     }
-    #account_who, #settings_level {
+    #settings_level {
         width: 1fr;
     }
     #account_links {
@@ -734,12 +692,12 @@ HintLine {
     text-overflow: ellipsis;
 }
 
-/* A window under 18 rows keeps the row for content */
-Screen.-tiny HintLine {
+/* A tiny window keeps the row for content */
+Screen.-tiny HintLine, Screen.-tiny #servers_scroll HintLine {
     display: none;
 }
 
-/* The name column: how wide a row's name is in Settings, the Servers panel and its set-up form */
+/* The name column in Settings and Servers rows */
 
 .setting_name {
     width: 1fr;
@@ -747,28 +705,27 @@ Screen.-tiny HintLine {
     text-overflow: ellipsis;
 }
 
-/* No wider than the longest name, so each control stays beside its name until the tab is thin */
+/* No wider than the longest name */
 #settings_scroll .setting_name {
     max-width: 18;
     margin-right: 2;
 }
 
-/* Before a value, and where a wide tab says what each control is for, every name is that wide */
-Setting.-folder .setting_name, Setting.-status .setting_name, #settings_scroll.-described .setting_name {
+/* Fixed, so values and descriptions line up */
+Setting.-folder .setting_name, #settings_scroll.-described .setting_name {
     width: 18;
-    margin-right: 2;
 }
 
 #server_panel .setting_name {
     width: 16;
+    margin-right: 2;
 }
 
-/* Under the list, the panel's values start a cell sooner */
 #servers_scroll.-stacked #server_panel .setting_name {
     margin-right: 1;
 }
 
-/* A narrow tab goes by each row's short name */
+/* Fits the short names */
 #settings_scroll.-snug Setting.-folder .setting_name, #servers_scroll.-snug #server_panel .setting_name {
     width: 10;
 }
@@ -789,7 +746,7 @@ Setting.-folder .setting_name, Setting.-status .setting_name, #settings_scroll.-
     padding: 0 1;
 }
 
-/* A window under 64 wide scrolls this tab, and its rows end short of the bar */
+/* A narrow window scrolls this tab, so keep its rows off the scrollbar */
 Screen.-narrow {
     #dx9_notice {
         margin: 0 2 1 0;
@@ -797,10 +754,6 @@ Screen.-narrow {
     #servers_body {
         margin-right: 2;
     }
-}
-
-#servers_body {
-    layout: horizontal;
 }
 
 #server_browser {
@@ -822,7 +775,7 @@ Screen.-narrow {
     padding: 0 1;
 }
 
-/* Beside the panel the list has the servers to add in it, so Add is for where it hasn't */
+/* Only when stacked, where the list leaves out the servers to add */
 #server_add {
     display: none;
     color: $text-primary;
@@ -834,8 +787,6 @@ Screen.-narrow {
 }
 
 #server_list {
-    height: auto;
-    max-height: 6;
     background: transparent;
     scrollbar-size-vertical: 1;
     text-wrap: nowrap;
@@ -843,13 +794,12 @@ Screen.-narrow {
     & > .option-list--option {
         padding: 0 1;
     }
-    /* The highlighted row is the panel's colour, so beside the panel it runs into it */
+    /* The panel's colour, so the row joins onto it */
     & > .option-list--option-highlighted {
         color: $foreground;
         background: $panel;
         text-style: bold;
     }
-    /* A shade lighter while the list has the focus */
     &:focus > .option-list--option-highlighted {
         background: $panel-lighten-1;
     }
@@ -861,7 +811,6 @@ Screen.-narrow {
 }
 
 #server_panel {
-    width: 1fr;
     margin-top: 1;
     padding: 1 3;
     background: $panel;
@@ -880,7 +829,6 @@ Screen.-narrow {
     color: $text-muted;
 }
 
-/* The one loud thing on a panel: switching to the server, or the two ways to set it up */
 #server_switch {
     width: 34;
     margin-bottom: 1;
@@ -917,7 +865,6 @@ Check.-todo .check_mark {
     background: $panel-lighten-1;
 }
 
-/* What a row can do is coloured text at its end */
 #server_panel Check Button {
     color: $text-accent;
     background: transparent;
@@ -926,7 +873,7 @@ Check.-todo .check_mark {
     }
 }
 
-/* What a row is waiting on is the one filled button among them */
+/* Buttons for what's left to do are filled */
 #server_rows #server_patcher, #server_rows #server_laa, #server_setup Choice.-unchosen Button {
     color: $text-warning;
     background: $warning-muted;
@@ -984,7 +931,7 @@ Check.-todo .check_mark {
     color: $text-muted;
 }
 
-/* Setting a server up: a custom one's name and patcher, and the copy and new folder in place of the two buttons */
+/* The setup form. Its classes decide which rows show. */
 #setup_name_row, #setup_slug_row, #setup_source_row, #setup_destination_row,
 #setup_patcher_row, #setup_patcher_url_row, #setup_patcher_exe_row, #setup_note, #setup_confirm {
     display: none;
@@ -1035,7 +982,7 @@ Check.-todo .check_mark {
     width: 1fr;
 }
 
-/* A row that's typed in is a box in place of its value and Change */
+/* While typing, the box replaces the value and its button */
 Choice Input {
     display: none;
 }
@@ -1055,13 +1002,13 @@ Choice.-typing {
     color: $text-muted;
 }
 
-/* The line in red is a row with no name, so under the row it's about it starts where that row's value does */
+/* In a row with an empty name, so it lines up with the values */
 #setup_error {
     width: 1fr;
     color: $text-error;
 }
 
-/* Over the two buttons it's about no row, and starts where they do */
+/* Above the buttons, no indent */
 #setup_error_row.-over {
     margin-bottom: 1;
     .check_mark, .setting_name {
@@ -1083,12 +1030,12 @@ Choice.-typing {
     margin-left: 2;
 }
 
-/* The big panel says what Enter does, so the line about it is for the small one */
+/* Only when stacked. The full panel already says what Enter does. */
 #servers_scroll HintLine {
     display: none;
 }
 
-/* Too narrow for two columns, the panel goes under the list, and its big buttons are a line each */
+/* Too narrow for two columns, so the panel goes under the list */
 #servers_scroll.-stacked {
     #servers_body {
         layout: vertical;
@@ -1101,20 +1048,21 @@ Choice.-typing {
         display: block;
     }
     #server_panel {
-        width: 100%;
         margin: 0;
         padding: 0 1;
     }
     #server_about {
         display: none;
     }
-    #server_switch, #server_choices Button {
+    #server_switch, #server_choices Button, #setup_confirm Button {
         width: auto;
         min-width: 0;
         height: 1;
-        margin: 0 0 1 0;
         padding: 0 1;
         border: none;
+    }
+    #server_choices Button {
+        margin: 0 0 1 0;
     }
     #server_choices {
         layout: vertical;
@@ -1126,21 +1074,9 @@ Choice.-typing {
     #server_setup.-custom #server_choices {
         margin: 1 0 0 0;
     }
-    #setup_confirm Button {
-        width: auto;
-        min-width: 0;
-        height: 1;
-        padding: 0 1;
-        border: none;
-    }
 }
 
-/* A window under 18 rows keeps the row for content */
-Screen.-tiny #servers_scroll HintLine {
-    display: none;
-}
-
-/* What the panel shows goes by where its server stands */
+/* The panel by server state */
 #server_panel.-playing #server_switch {
     display: none;
 }
@@ -1181,7 +1117,6 @@ QuestionScreen {
     background: $background;
 }
 
-/* Scrolls where a window is too small for the question */
 #question_body {
     padding: 2 4 0 4;
     overflow-y: auto;
@@ -1226,7 +1161,7 @@ QuestionScreen {
         width: 100%;
         height: 100%;
         min-width: 0;
-        /* Focused, the whole button brightens, with no reversed strip behind its label */
+        /* Brighten the whole button, not just its label */
         &:focus {
             text-style: bold;
             background-tint: $foreground 15%;
@@ -1246,13 +1181,12 @@ QuestionScreen {
     }
 }
 
-/* A question with one row of answers has room for them to match the big button on Fetch */
+/* As tall as Update on Fetch */
 #yesmq, #nomq {
     min-height: 5;
 }
 
 #eq_folder_list {
-    height: auto;
     max-height: 8;
     margin-top: 1;
     background: transparent;
@@ -1262,7 +1196,7 @@ QuestionScreen {
     }
 }
 
-/* A window under 64 wide gives up margin, and three answers in a row */
+/* Narrow windows give up margin, and three answers in a row */
 QuestionScreen.-narrow {
     #question_body {
         padding: 2 2 0 2;
@@ -1278,7 +1212,7 @@ QuestionScreen.-narrow {
     }
 }
 
-/* A window under 18 rows gives up the blank rows and the hint */
+/* Tiny windows give up the blank rows and the hint */
 QuestionScreen.-tiny {
     #question_body {
         padding: 0 4;
@@ -1297,13 +1231,16 @@ QuestionScreen.-tiny {
         max-height: 5;
         margin-top: 0;
     }
+    #question_note, #rename_slug {
+        margin-top: 0;
+    }
 }
 
 QuestionScreen.-tiny.-narrow #question_body {
     padding: 0 2;
 }
 
-/* Questions with something to say back, or a box to answer in */
+/* Questions: rename and remove a server */
 
 #question_note {
     width: 100%;
@@ -1317,18 +1254,10 @@ QuestionScreen.-tiny.-narrow #question_body {
 
 #server_dialog_error {
     width: 100%;
-    min-height: 1;
     color: $text-error;
 }
 
-QuestionScreen.-tiny {
-    #question_note, #rename_slug {
-        margin-top: 0;
-    }
-}
-
-/* The focus: a one-line button or a link that has it looks like the block cursor.
-   Last, so it wins over a hover rule of the same weight. */
+/* Focused like the block cursor. Last, to beat hover rules of the same weight. */
 
 Notice Button:focus, Notice Link:focus,
 .shortcut_column Button:focus, #account_links Link:focus, #question_about Link:focus,

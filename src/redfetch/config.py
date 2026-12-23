@@ -110,8 +110,7 @@ def cache_dir() -> str:
 
 
 def data_dir_for(config_dir: str) -> str:
-    """Where downloads go unless you pick a folder: ~/.local/share/redfetch for Linux's default
-    config folder, the config folder itself everywhere else."""
+    """The default download folder: the config folder, or ~/.local/share/redfetch on a default Linux setup."""
     if platform.system() == "Linux" and config_dir == DEFAULT_CONFIG_DIR:
         return user_data_dir("redfetch", "RedGuides")
     return config_dir

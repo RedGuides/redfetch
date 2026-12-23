@@ -46,7 +46,7 @@ class _TuiPostUpdate:
 
 
 class QuestionScreen(ModalScreen[ScreenResultType]):
-    """A question: a sentence, a line about it, big buttons, and a hint along the bottom."""
+    """A dialog that asks a question, with big buttons for the answers."""
 
     AUTO_FOCUS = "#answers Button"  # past a link in the line above them
     HINT = ""
@@ -169,7 +169,7 @@ class EQFolderScreen(QuestionScreen[str | None]):
 
 
 class FolderPicker(SelectDirectory):
-    """Select also takes a typed path; fspicker only reads one on Enter."""
+    """A folder picker whose Select button also takes a typed path."""
 
     @on(Button.Pressed, "#select")
     def _select_typed_path(self, event: Button.Pressed) -> None:

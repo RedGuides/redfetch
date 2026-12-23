@@ -14,14 +14,14 @@ class PrintCapturingLog(Log):
 
     def on_mount(self) -> None:
         self.begin_capture_print()
-        self.anchor()  # what's written while the log is out of sight doesn't scroll it
+        self.anchor()  # stay at the end even when written to while hidden
 
     def on_print(self, event: Print) -> None:
         self.write(event.text)
 
 
 class LogPanel(Vertical):
-    """The log and its toolbar. Every panel holds the same lines."""
+    """The log and its toolbar, on the Log tab and again on Fetch."""
 
     HELP = """
     What redfetch has done since it started.

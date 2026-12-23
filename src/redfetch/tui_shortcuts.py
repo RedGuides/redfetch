@@ -1,4 +1,4 @@
-"""Rows for the runnables and folders we know about: the Shortcuts tab, and again on Fetch."""
+"""The shortcut buttons on the Shortcuts and Fetch tabs."""
 # textual framework
 from textual import events, on
 from textual.app import ComposeResult
@@ -17,12 +17,11 @@ If a button is dimmed, redfetch can't find it yet.
 These work from the command line too, e.g. `redfetch run vvmq`
 """
 
-# App state that changes what a shortcut can reach; active_server matters even when eq_path doesn't change.
+# App state that can change which shortcuts work
 WATCHED = ("is_updating", "download_folder", "eq_path", "current_env",
            "active_server", "provision_running", "patcher_install_running")
 
-# The room two columns need side by side; in less, one goes under the other.
-TWO_COLUMNS = 46
+TWO_COLUMN_WIDTH = 46
 
 
 def icon_first(label: str) -> Content:
@@ -32,7 +31,7 @@ def icon_first(label: str) -> Content:
 
 
 class ShortcutRows(HorizontalGroup):
-    """The shortcuts as filled one-line rows under coloured headings, in two columns where they fit."""
+    """The shortcut buttons, in two columns where they fit."""
 
     HELP = HELP
 
@@ -64,19 +63,18 @@ class ShortcutRows(HorizontalGroup):
         self._recompute()
 
     def on_show(self) -> None:
-        self._recompute()  # external installs/deletes fire no reactive; re-probe fs on show
+        self._recompute()  # files may have come or gone since
 
     def on_resize(self, event: events.Resize) -> None:
-        self.set_class(event.size.width < TWO_COLUMNS, "-stacked")
+        self.set_class(event.size.width < TWO_COLUMN_WIDTH, "-stacked")
 
     def _recompute(self) -> None:
-        """Enable each shortcut only when its target resolves on disk."""
+        """Bring each shortcut up to date: its tooltip, and whether it's shown and enabled."""
         self.disabled = self.app.updates_busy
         for runnable in shortcuts.RUNNABLES:
             button = self.query_one(f"#run_{runnable.key}", Button)
             button.tooltip = Content(shortcuts.runnable_tooltip(runnable))
             button.hint = Content(runnable.tooltip)  # the row already names the exe
-            # Entries this client or server has no use for hide instead of erroring.
             button.display = shortcuts.runnable_visible(runnable)
             button.disabled = not shortcuts.runnable_available(runnable)
         for openable in shortcuts.OPENABLES:

@@ -1,4 +1,4 @@
-"""The Fetch tab: the card, then what joins it in a bigger window."""
+"""The Fetch tab."""
 # standard
 import sys
 from math import cos, pi
@@ -43,7 +43,7 @@ UPDATE_TOOLTIP = (
 AUTO_RUN_LABEL = "Start Very Vanilla MQ when it's done"
 AUTO_RUN_LABEL_NARROW = "Start VV MQ when it's done"
 CARD_WIDTH = 56  # $card in tui.tcss
-# The room the shortcuts need to join the card: beside it in one column, or under it in two.
+# Room the shortcuts need: beside the card, or under it.
 COLUMN_WIDTH, COLUMN_HEIGHT, STACK_HEIGHT = 30, 21, 36
 # The height the card needs to keep "Update just one".
 SINGLE_HEIGHT = 16
@@ -52,7 +52,7 @@ FULL_WIDTH, FULL_HEIGHT = 150, 36
 
 VVMQ = shortcuts.find_runnable("vvmq")
 
-# Where a line has two wordings, the second is for a card too narrow for the first.
+# Pairs are (wide, narrow) wordings.
 PATCH = ("Very Vanilla MQ is down for the patch 💔", "VV MQ is down for the patch 💔")
 PATCH_DETAIL = Content.from_markup(
     f"Check [@click=app.link('{utils.COMMUNITY_URL}')]redguides.com[/] for news."
@@ -94,11 +94,11 @@ class CardState(NamedTuple):
     press: str = "update"   # what the big button does: "update", "stop" or "start"
     percent: str = ""
     count: str = ""         # the number the sentence starts with, drawn big where there's room
-    progress: float | None = None  # how far an update is, from 0 to 1, while the button shows it
+    progress: float | None = None  # 0 to 1 while the button is a progress bar
 
 
 def fetch_layout(room: Size) -> str:
-    """What Fetch shows in a room this size: the "card" alone, more in a "stack" or in "columns", or the "full" set."""
+    """Pick the Fetch layout that fits: "card", "stack", "columns" or "full"."""
     if room.width >= FULL_WIDTH and room.height >= FULL_HEIGHT:
         return "full"
     if room.width >= CARD_WIDTH + COLUMN_WIDTH and room.height >= COLUMN_HEIGHT:
@@ -122,7 +122,7 @@ def also_starts_line(env: str) -> str:
 
 
 class UpdateButton(Button):
-    """The big button. During an update it is the progress bar too, filling from the left."""
+    """The big button, which doubles as the progress bar during an update."""
 
     COMPONENT_CLASSES = {"update-button--fill"}
     HELP = EASY_UPDATE_HELP
@@ -133,7 +133,7 @@ class UpdateButton(Button):
         self.set_class(progress is not None, "-progress")
 
     def render_line(self, y: int) -> Strip:
-        # Textual's styles colour a whole widget or none of it, so the fill is painted over the button's own lines.
+        # CSS can't colour part of a widget, so paint the fill here.
         line = super().render_line(y)
         if not self.progress:
             return line
@@ -212,7 +212,7 @@ class FetchTab(ScrollableContainer):
         self._refresh_account()
 
     def on_resize(self) -> None:
-        self._recompute()  # the names that fit depend on the width, and the box for one on the height
+        self._recompute()  # the wording depends on the width, and "Update just one" on the height
 
     _glow_step = 0
 
@@ -227,7 +227,7 @@ class FetchTab(ScrollableContainer):
             return
         self._glow_step += 1
         glow = (1 - cos(2 * pi * self._glow_step / 50)) / 8  # up to 25%, every 5 seconds
-        # Toward the text's color, the text would flip between black and white.
+        # Tint away from the text color, or the text flips between black and white.
         away = button.styles.background.get_contrast_text().inverse
         button.styles.background_tint = away.with_alpha(glow)
 
@@ -238,7 +238,7 @@ class FetchTab(ScrollableContainer):
         if level_1:
             text = LEVEL_1
         elif not app.username:
-            return  # blank, or what the startup check said, until the name arrives
+            return  # keep what the startup check said
         else:
             text = Content.from_markup(
                 "[italic]Hail, [bold]$name![/][/] · $level", name=app.username, level=level_words(app))
@@ -268,7 +268,7 @@ class FetchTab(ScrollableContainer):
         room = self.query_one("#fetch_card").size.width or CARD_WIDTH
         if app.is_updating:
             if app._offer_active:
-                # The update is past its cancellable phase.
+                # Too late to cancel.
                 return CardState("Finishing update… 🏁", Content(""), "Stop", "Finishing the update.")
             return self._progress_state()
         if app.mq_down is None:
@@ -280,7 +280,7 @@ class FetchTab(ScrollableContainer):
                 tone="-warning",
             )
         if app.provision_running:
-            # Not a cancel toggle: this button doesn't own the work that's running.
+            # Setup is cancelled from the Servers tab.
             return CardState(
                 f"Setting up {app.provision_label}", first_fit(SETUP_DETAIL, room), "Update",
                 "Wait for the server setup to finish.",
@@ -374,7 +374,6 @@ class FetchTab(ScrollableContainer):
 
     @on(Button.Pressed, "#update_watched")
     def handle_update_watched_pressed(self, event: Button.Pressed) -> None:
-        """Update, stop or start, whichever the button offers."""
         if self._press == "stop":
             self.app.cancel_update()
         elif self._press == "start":

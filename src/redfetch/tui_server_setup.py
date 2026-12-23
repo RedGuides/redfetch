@@ -1,4 +1,4 @@
-"""The set-up form in the Servers tab's panel, and its row for something you choose."""
+"""The setup form in the Servers tab's panel."""
 # standard
 from pathlib import Path
 
@@ -24,13 +24,13 @@ CUSTOM_SERVER_ID = "__custom__"
 
 
 class Choice(Check):
-    """A Check for something you choose: what it is and Change, or "Not chosen" and Choose.
+    """A Check for something you choose, with a picker or by typing it.
 
-    One that's typed is a box after Change. What's in the box is the value, Enter closes it, and Esc puts the value back.
+    A typed one shows a box after Change. Enter closes the box, and Esc puts the old value back.
     """
 
     class Changed(Message):
-        """The value was typed over."""
+        """The value was edited, or put back with Esc."""
 
     value: reactive[str] = reactive("", init=False)
     typing: reactive[bool] = reactive(False, toggle_class="-typing", init=False)
@@ -70,7 +70,7 @@ class Choice(Check):
 
     @on(Button.Pressed)
     def _change(self, event: Button.Pressed) -> None:
-        if self.query(Input):  # with no box, Change is for whoever has a picker to open
+        if self.query(Input):  # without a box, the form opens a picker
             event.stop()
             self.typing = True
 
@@ -92,12 +92,12 @@ def short_name(name: str) -> str:
 
 
 class ServerSetup(VerticalGroup):
-    """Setting up the highlighted server: a custom one's name and patcher, then a folder you have or one made from the RoF2 copy."""
+    """The form that sets up the highlighted server."""
 
     CLEAN = "A clean RoF2 copy is a zip, an iso, a DVD drive or a folder that no server has patched."
 
     class Changed(Message):
-        """The server's name or the way it's being set up changed, which the panel's title and sentence follow."""
+        """The server's name, or the way it's being set up, changed."""
 
     class Ready(Message):
         """A folder was picked for the server. The payload is what servers.add_server takes."""
@@ -110,9 +110,8 @@ class ServerSetup(VerticalGroup):
 
     slug = ""  # the row this is about: a server's short name, or CUSTOM_SERVER_ID
     _server = servers.ServerContext(label="", eqpath="")
-    _refused: Check | None = None  # the row the line in red is under
-    # What a short name, a new folder and the RoF2 copy start as, until typed over or chosen
-    _worked_out = _default_destination = _saved_source = ""
+    _refused: Check | None = None  # the row with the error
+    _default_slug = _default_destination = _saved_source = ""
 
     def compose(self) -> ComposeResult:
         def box(key: str, placeholder: str) -> Input:
@@ -131,7 +130,7 @@ class ServerSetup(VerticalGroup):
                     short="Link", id="setup_patcher_url_row", classes="-folder")
         yield Check("Patcher file", box("setup_patcher_exe", "e.g. ThePatcher.exe"),
                     short="File", id="setup_patcher_exe_row", classes="-folder")
-        # markup=False: what's refused quotes paths and what was typed. _refuse moves it under the row it's about.
+        # markup=False: errors quote paths and typed text.
         yield Check("", Label("", id="setup_error", markup=False), id="setup_error_row", classes="-status")
         with HorizontalGroup(id="server_choices"):
             yield Button("Use a folder I have", id="server_use_folder", variant="primary")
@@ -155,7 +154,7 @@ class ServerSetup(VerticalGroup):
         return self.query_one("#setup_name", Input).value.strip()
 
     def offer(self, slug: str, context: servers.ServerContext) -> None:
-        """Be about this server's set-up. Another server's starts from the two buttons, with nothing filled in."""
+        """Point the form at this server, clearing it if it was on another."""
         self._server = context
         if slug != self.slug:
             self.slug = slug
@@ -165,12 +164,12 @@ class ServerSetup(VerticalGroup):
                 row.value, row.typing = "", False
             for field in self.query("#setup_name, #setup_patcher_url, #setup_patcher_exe").results(Input):
                 field.value = ""
-            self._worked_out = self._default_destination = self._saved_source = ""
+            self._default_slug = self._default_destination = self._saved_source = ""
             self._clear_refusal()
         self._refresh()
 
     def take_focus(self) -> None:
-        """Put the focus on the first thing to do here: Create or the copy it waits on, the Name box, or the first button."""
+        """Focus the first thing to do here."""
         if self.making:
             waiting = self.query_one("#setup_create", Button).disabled
             self.query_one("#setup_source_change" if waiting else "#setup_create").focus()
@@ -180,7 +179,7 @@ class ServerSetup(VerticalGroup):
             self.query_one("#server_use_folder").focus()
 
     def _refresh(self) -> None:
-        """Show the rows this server has, and let the buttons wait on what's missing."""
+        """Show the rows this server needs, and disable the buttons until they're filled in."""
         name = self.label
         slug_row = self.query_one("#setup_slug_row", Choice)
         source = self.query_one("#setup_source_row", Choice)
@@ -190,10 +189,10 @@ class ServerSetup(VerticalGroup):
 
         slug, problem = self.slug, ""
         if self.custom:
-            worked_out = short_name(name)
-            if slug_row.value == self._worked_out:
-                slug_row.value = worked_out
-            self._worked_out = worked_out
+            default_slug = short_name(name)
+            if slug_row.value == self._default_slug:
+                slug_row.value = default_slug
+            self._default_slug = default_slug
             slug = slug_row.value
             try:
                 if slug:  # with none, the row's own "Not chosen" says so
@@ -234,7 +233,7 @@ class ServerSetup(VerticalGroup):
         self._mark()
 
     def _refuse(self, message: str, row: Check | None = None) -> None:
-        """Say why not, under the row it's about or over the buttons."""
+        """Show an error under its row, or above the buttons."""
         line = self.query_one("#setup_error_row", Check)
         self._refused = row
         self.query_one("#setup_error", Label).update(message)
@@ -247,7 +246,7 @@ class ServerSetup(VerticalGroup):
         self._mark()
 
     def _details(self) -> dict | None:
-        """The server's short name, name and patcher as a payload has them, or None once it has said what's wrong."""
+        """The server's part of the payload, or None after showing an error."""
         if not self.custom:
             return {"slug": self.slug, "label": "", "patcher_url": "", "patcher_exe": ""}
         try:

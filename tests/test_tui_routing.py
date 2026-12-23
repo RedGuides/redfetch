@@ -976,7 +976,7 @@ def test_settings_recompute_waits_out_a_recompose():
     tab = SimpleNamespace(
         app=SimpleNamespace(active_server=None),
         query_one=lambda selector, _type=None: reached.append(selector),
-        server_scoped=True,
+        has_server_section=True,
         _rebuilding=True,
     )
 
@@ -992,7 +992,7 @@ def test_settings_recompute_latches_until_the_rebuild():
     tab = SimpleNamespace(
         app=SimpleNamespace(active_server="myserver"),
         query_one=lambda selector, _type=None: reached.append(selector),
-        server_scoped=False,
+        has_server_section=False,
         _rebuilding=False,
         refresh=lambda **kwargs: rebuilds.append(kwargs),
     )

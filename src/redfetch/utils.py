@@ -211,14 +211,14 @@ WINDOWS_TERMINAL_GUIDE_URL = "https://www.redguides.com/community/threads/redfet
 
 def in_old_console() -> bool:
     """True in the win 10 cmd prompt before Windows Terminal."""
-    # Windows Terminal marks what it starts,
+    # Windows Terminal sets WT_SESSION
     if sys.platform != "win32" or os.environ.get("WT_SESSION"):
         return False
     import win32console  # pywin32; Windows-only
     import win32gui
 
     window = win32console.GetConsoleWindow()
-    # A terminal's own console is another class, or this one kept hidden.
+    # Other terminals use another window class, or keep this one hidden.
     return (
         bool(window)
         and win32gui.GetClassName(window) == "ConsoleWindowClass"

@@ -51,8 +51,8 @@ from redfetch.tui_widgets import BARE_SETUP_ID, BUSY_MESSAGE, ClientHeader, Item
 
 # dev mode, from root dir: "hatch shell dev", then "textual run --dev .\src\redfetch\main.py"
 
-# Window widths where the layout changes, named for the size each was drawn at.
-MEDIUM, WIDE, HUGE = 64, 108, 160
+# Window widths where the layout changes.
+MEDIUM, WIDE = 64, 108
 # The narrowest window whose footer has room to list each key.
 FOOTER_ROOM = {
     "start_interface": MEDIUM, "stop_interface": MEDIUM, "cycle_theme": MEDIUM, "focus_search": 100,
@@ -63,7 +63,7 @@ LOGGED_NAMES = 10
 
 
 def _startup_update_summary(execution_plan: ExecutionPlan) -> tuple[int, str]:
-    """Badge count and startup lines, counting every download so both match what Update fetches."""
+    """How many downloads are waiting, and the log lines that list them."""
     downloads = [a for a in execution_plan.actions.values() if a.action == "download"]
     count = len(downloads)
     if not count:
@@ -82,14 +82,13 @@ def _startup_update_summary(execution_plan: ExecutionPlan) -> tuple[int, str]:
 
 
 class AppTabs(TabbedContent):
-    """The tabs, which tell the app what a tab has room for and carry the open tab's help."""
+    """The tabs. They set Fetch's layout and show the open tab's help."""
 
     def on_resize(self) -> None:
         self.app.fetch_layout = fetch_layout(self.get_child_by_type(ContentSwitcher).size)
 
     def on_tabbed_content_tab_activated(self, event: TabbedContent.TabActivated) -> None:
         """Show the new tab's help, even while the tab bar has the focus."""
-        # Heard here while the panes are whole; the app can hear it after a test's exit has emptied them.
         self.HELP = event.pane.children[0].HELP
         for panel in self.screen.query(ItemHelpPanel):
             panel.refresh_help()
@@ -120,7 +119,7 @@ class Redfetch(App):
     # Reactive state: neutral defaults here, real values from __init__ and the startup workers
     interface_running: reactive[bool] = reactive(False, bindings=True)
     is_updating: reactive[bool] = reactive(False)
-    # An update's downloads, as the sync reports them
+    # An update's progress, as the sync reports it
     progress_total: reactive[int] = reactive(0)
     progress_done: reactive[int] = reactive(0)
     progress_title: reactive[str] = reactive("")
@@ -130,7 +129,7 @@ class Redfetch(App):
     current_env: reactive[str] = reactive("")
     # Active server slug on a multi-server env, else None. Setting it always refreshes the tabs.
     active_server: reactive[str | None] = reactive(None, always_update=True)
-    # Who's logged in and at what level: set by background workers, shown on Fetch and Settings
+    # The login, and its level: None until known
     username: reactive[str] = reactive("")
     is_level_2: reactive[bool | None] = reactive(None)
     # Startup update check: None = unknown, int = resources to be fetched
@@ -149,7 +148,7 @@ class Redfetch(App):
     provision_running: reactive[bool] = reactive(False, bindings=True)
     provision_cancellable: reactive[bool] = reactive(False)
     provision_label = provision_slug = ""  # the server being set up, for Fetch and Servers to name
-    # True while the Servers tab asks for the RoF2 copy and the new folder, which Esc backs out of
+    # True while the Servers tab is asking where to make a server's folder
     making_server_folder: reactive[bool] = reactive(False, bindings=True)
     server_files_eqpath = ""  # the folder a patcher download or a 4GB change is working in
     _provision_cancel: threading.Event
@@ -159,8 +158,7 @@ class Redfetch(App):
 
     TITLE = "redfetch"
     CSS_PATH = "tui.tcss"
-    # Drawn at 40, 64, 120 and 160 wide, and at 10, 18 and 40 tall.
-    HORIZONTAL_BREAKPOINTS = [(0, "-narrow"), (MEDIUM, "-medium"), (WIDE, "-wide"), (HUGE, "-huge")]
+    HORIZONTAL_BREAKPOINTS = [(0, "-narrow"), (MEDIUM, "-medium"), (WIDE, "-wide")]
     VERTICAL_BREAKPOINTS = [(0, "-tiny"), (18, "-short"), (40, "-tall")]
 
     BINDINGS = [
@@ -311,17 +309,14 @@ class Redfetch(App):
     #
     # Watchers
     #
-    # Only current_env and theme are watched here; the tabs watch the rest.
 
     def watch_current_env(self, new: str) -> None:
-        """Handle changes to the current environment."""
-        # Update configuration for the new environment
+        """Load the new client's settings, server and theme."""
         config.switch_environment(new)
 
         self.load_env_state()
         self.apply_servers_tab_visibility()
 
-        # Apply theme for new environment
         self.theme = config.settings.from_env(new).THEME
 
         self.check_mq_status_worker()
@@ -336,7 +331,7 @@ class Redfetch(App):
                 self.notify(f"Failed to save theme preference: {e}", severity="error", markup=False)
 
     def watch_fetch_layout(self, layout: str) -> None:
-        """A tab has no purpose once Fetch shows its content."""
+        """Hide the Log and Shortcuts tabs while Fetch shows their content."""
         tabbed = self.query_one(TabbedContent)
         for tab, on_fetch in (("shortcuts", layout != "card"), ("log", layout == "full")):
             if not on_fetch:
@@ -372,13 +367,13 @@ class Redfetch(App):
         self.current_env = order[(order.index(self.current_env) + 1) % len(order)]
 
     def action_focus_search(self) -> None:
-        """Focus the log search input, on Fetch where the log is there."""
+        """Focus the log search, wherever the log is showing."""
         on_fetch = self.fetch_layout == "full"
         self.query_one(TabbedContent).active = "fetch" if on_fetch else "log"
         self.query_one("#log_band" if on_fetch else "#log_panel", LogPanel).focus_search()
 
     def action_back(self) -> None:
-        """Leave the rows a server's folder is made from, for the two ways to set it up."""
+        """Go back to the two setup buttons."""
         self.query_one(ServerSetup).making = False
 
     def action_cycle_theme(self) -> None:
@@ -388,12 +383,11 @@ class Redfetch(App):
         self.notify(f"Theme changed to: {self.theme}")
 
     def check_action(self, action: str, parameters: tuple[object, ...]) -> bool | None:
-        """Check if an action may run (dynamic actions)."""
-        # Hide when running, and while a provision owns the app
+        """Hide keys that don't apply."""
         if action == "start_interface" and (self.interface_running or self.provision_running):
             return False
         if action == "stop_interface" and not self.interface_running:
-            return False  # Hide when not running
+            return False
         if action == "back" and not (
                 self.making_server_folder and self.query_one(TabbedContent).active == "servers"):
             return False
@@ -518,7 +512,7 @@ class Redfetch(App):
             self.set_eq_path(folder)
 
     def update_selected_directory(self, selected_path: Path | None, setter: Callable[[str], None]) -> None:
-        """Hand the folder a picker closed with to one of the setters above."""
+        """Save the folder the user picked, if any."""
         if selected_path:
             setter(str(selected_path))
 
@@ -739,7 +733,7 @@ class Redfetch(App):
         self.query_one(ServersTab).show_provision_progress(message.label, message.fraction)
 
     def handle_server_selected(self, value: str) -> None:
-        """Switch to the server the user picked from the dropdown, or leave the current server if they picked the bare setup."""
+        """Switch to the server, or the bare setup, picked in the dropdown."""
         env = self.current_env
         if value == BARE_SETUP_ID:
             active = servers.get_active_server(env)
@@ -865,12 +859,10 @@ class Redfetch(App):
 
     @work(exclusive=True, group="mq_status_group")
     async def check_mq_status_worker(self):
-        """Background worker to check MQ status."""
         mq_down = await net.is_mq_down()
         self.mq_down = mq_down
 
     def handle_update_watched(self) -> None:
-        """Handle the update process for watched resources."""
         if self.updates_busy:
             return
         if self.mq_down:
@@ -892,7 +884,7 @@ class Redfetch(App):
                 self.update_count = 0
             self.watched_flash = self._report_outcome(outcome)
             offering = pending.decision is not post_update.Decision.NONE
-            # The checkbox on Fetch answers for a cold start; only a restart is a question.
+            # The checkbox on Fetch decides whether MQ starts, so only ask about restarts.
             if pending.decision is post_update.Decision.COLD_START and self.auto_run_vvmq() != "always":
                 offering = False
             if offering:
@@ -1055,7 +1047,7 @@ class Redfetch(App):
 
     @work
     async def load_startup_status(self):
-        """Set the account level and what's waiting, print an update summary, then offer maps."""
+        """Check the account and count what's waiting."""
         self.counting = True
         try:
             await self._load_startup_status()
@@ -1075,7 +1067,7 @@ class Redfetch(App):
         try:
             headers = await auth.get_api_headers()
         except RuntimeError:
-            # Token expired mid-session — unknown, not "level 1": keep identity, leave is_level_2.
+            # The login expired, so the level is unknown, not 1.
             self.username = username
             return
 
@@ -1107,7 +1099,6 @@ class Redfetch(App):
 
     @work(exclusive=True, group="ding_check_group")
     async def _check_ding_level_worker(self) -> None:
-        """Worker to check level 2 status and update UI or redirect."""
         # Dev-only crash injection to verify pyapp crash dialog behavior.
         if os.environ.get("REDFETCH_CRASH_TEST") == "ding":
             raise RuntimeError("Intentional crash test from _check_ding_level_worker.")
@@ -1130,12 +1121,10 @@ class Redfetch(App):
             return
 
         if sync_info.is_level_2:
-            # User is now level 2! Fetch and Settings react to this.
             self.is_level_2 = True
             self.notify("🎉 DING! Welcome to level 2!", severity="information")
             self.load_startup_status()  # the big button counts what just unlocked
         else:
-            # Still level 1, send them to the signup page
             self.notify("You're still level 1. Opening the upgrade page…", severity="warning")
             self.action_link(utils.SIGNUP_URL)
 
