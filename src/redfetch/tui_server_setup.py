@@ -112,7 +112,8 @@ class ServerSetup(VerticalGroup):
     slug = ""  # the row this is about: a server's short name, or CUSTOM_SERVER_ID
     _server = servers.ServerContext(label="", eqpath="")
     _refused: Check | None = None  # the row the line in red is under
-    _worked_out = _default_destination = ""  # what a short name and a new folder start as, until typed over
+    # What a short name, a new folder and the RoF2 copy start as, until typed over or chosen
+    _worked_out = _default_destination = _saved_source = ""
 
     def compose(self) -> ComposeResult:
         def box(key: str, placeholder: str) -> Input:
@@ -165,7 +166,7 @@ class ServerSetup(VerticalGroup):
                 row.value, row.typing = "", False
             for field in self.query("#setup_name, #setup_patcher_url, #setup_patcher_exe").results(Input):
                 field.value = ""
-            self._worked_out = self._default_destination = ""
+            self._worked_out = self._default_destination = self._saved_source = ""
             self._refuse()
         self._refresh()
 
@@ -205,7 +206,10 @@ class ServerSetup(VerticalGroup):
         elif self._refused is slug_row:
             self._refuse()
 
-        source.value = source.value or provision.clean_source()
+        saved = provision.clean_source()
+        if source.value == self._saved_source:
+            source.value = saved
+        self._saved_source = saved
         default = provision.default_destination(slug) if servers.SERVER_SLUG_RE.fullmatch(slug) else ""
         if destination.value == self._default_destination:
             destination.value = default
@@ -295,13 +299,13 @@ class ServerSetup(VerticalGroup):
         def picked(path: str) -> None:
             self._refuse()
             source.value = path
-            self._refresh()
             # Save the first copy they name, so the next server needs no choosing.
             if not provision.clean_source():
                 try:
                     provision.set_clean_source(path)
                 except provision.ProvisionError as exc:
                     self._refuse(str(exc), source)
+            self._refresh()
 
         pick_clean_source(self.app, source.value, picked)
 

@@ -45,6 +45,8 @@ AUTO_RUN_LABEL_NARROW = "Start VV MQ when it's done"
 CARD_WIDTH = 56  # $card in tui.tcss
 # The room the shortcuts need to join the card: beside it in one column, or under it in two.
 COLUMN_WIDTH, COLUMN_HEIGHT, STACK_HEIGHT = 30, 21, 36
+# The height the card needs to keep "Update just one".
+SINGLE_HEIGHT = 16
 # The room the log needs for a band under the card and shortcuts.
 FULL_WIDTH, FULL_HEIGHT = 150, 36
 
@@ -67,7 +69,7 @@ INTERFACE_DETAIL = (
 NO_FOLDER_DETAIL = Content.from_markup(
     "It's in [@click=app.show_tab('settings')]Settings[/], under Folders."
 )
-FAILED_DETAIL = Content.from_markup("The [@click=app.show_tab('log')]Log[/] tab says which.")
+FAILED_DETAIL = Content.from_markup("The [@click=app.focus_search]log[/] says which.")
 NOTHING_DETAIL = (
     Content.from_markup(
         "Turn on maps in [@click=app.show_tab('settings')]Settings[/], or "
@@ -213,7 +215,7 @@ class FetchTab(ScrollableContainer):
         self._refresh_account()
 
     def on_resize(self) -> None:
-        self._recompute()  # the names that fit depend on the width
+        self._recompute()  # the names that fit depend on the width, and the box for one on the height
 
     _glow_step = 0
 
@@ -269,6 +271,14 @@ class FetchTab(ScrollableContainer):
         """Derive the card from app state."""
         app = self.app
         room = self.query_one("#fetch_card").size.width or CARD_WIDTH
+        if app.is_updating:
+            if app._offer_active:
+                # The update is past its cancellable phase.
+                return CardState(
+                    "Finishing update… 🏁", Content("Waiting on a question."), "Stop",
+                    "Waiting on the post-update prompts.",
+                )
+            return self._progress_state()
         if app.mq_down is None:
             return CardState(
                 "Checking MQ status… 📞", Content("One moment."), "Update",
@@ -286,14 +296,6 @@ class FetchTab(ScrollableContainer):
                 f"Setting up {app.provision_label or 'a server'}", first_fit(SETUP_DETAIL, room), "Update",
                 "Wait for the server setup to finish.",
             )
-        if app.is_updating:
-            if app._offer_active:
-                # The update is past its cancellable phase.
-                return CardState(
-                    "Finishing update… 🏁", Content("Waiting on a question."), "Stop",
-                    "Waiting on the post-update prompts.",
-                )
-            return self._progress_state()
         if app.interface_running:
             return CardState(
                 "The RedGuides interface is running", first_fit(INTERFACE_DETAIL, room), "Update",
@@ -373,6 +375,7 @@ class FetchTab(ScrollableContainer):
         if checkbox.label.plain != label:
             checkbox.label = label
 
+        self.query_one("#fetch_single").display = self.size.height >= SINGLE_HEIGHT
         self.query_one("#resource_id_input", Input).disabled = (
             app.settings_busy or not app.download_folder
         )

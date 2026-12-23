@@ -305,7 +305,7 @@ class Redfetch(App):
             self.action_stop_interface,
             discover=self.interface_running,
         )
-        if self.fetch_layout != "card":  # its box is on Fetch only where there's room
+        if self.query_one("#fetch_single").display:  # its box is on Fetch only where there's room
             yield SystemCommand(
                 "Update Single Resource",
                 "Update a single resource by its ID or URL",
@@ -458,6 +458,7 @@ class Redfetch(App):
         try:
             config.update_setting(['DOWNLOAD_FOLDER'], path, env=self.current_env)
             self.download_folder = path
+            self.forget_update_count()
             self.notify("Download folder updated")
             if detecteq.is_valid_eq_dir(path):
                 self.notify(
@@ -475,6 +476,7 @@ class Redfetch(App):
             try:
                 config.update_setting(['EQPATH'], folder, env=self.current_env)
                 self.eq_path = folder
+                self.forget_update_count()
                 self.notify("EverQuest folder updated")
                 other = detecteq.other_client(folder, self.current_env)
                 if other:
@@ -508,7 +510,9 @@ class Redfetch(App):
         if vvmq_id:
             try:
                 config.update_setting(['SPECIAL_RESOURCES', vvmq_id, 'custom_path'], path, env=self.current_env)
-                self.notify("Very Vanilla MQ folder updated" if path else "Very Vanilla MQ folder cleared")
+                self.forget_update_count()
+                self.notify(
+                    "Very Vanilla MQ folder updated" if path else "Very Vanilla MQ folder back to the default")
                 if detecteq.is_valid_eq_dir(path):
                     self.notify(
                         "Heads up: eqgame.exe is in this folder, which looks like your EverQuest directory. MacroQuest shouldn't live inside EverQuest.",
@@ -591,6 +595,7 @@ class Redfetch(App):
 
     def update_eq_maps_settings(self, selected_value) -> None:
         utils.set_eq_maps(selected_value)
+        self.forget_update_count()
 
         labels = {value: label for label, value in config.MAPS_CHOICES}
         if selected_value in labels:
@@ -622,12 +627,16 @@ class Redfetch(App):
         self.eq_path = settings_for_env.EQPATH or ""
         self.download_folder = settings_for_env.DOWNLOAD_FOLDER or ""
         # These were about the last client or server.
-        self.update_count = None
-        self.nothing_installed = False
+        self.forget_update_count()
         self.watched_flash = None
         active = servers.get_active_server(env) if servers.is_multi_server(env) else None
         # Last, so the tabs it refreshes see the rest.
         self.active_server = active
+
+    def forget_update_count(self) -> None:
+        """Drop the count of waiting updates, for when a folder or a setting like maps changes what there is to fetch."""
+        self.update_count = None
+        self.nothing_installed = False
 
     def switch_active_server(self, slug: str) -> None:
         if slug == servers.get_active_server(self.current_env):
@@ -956,7 +965,7 @@ class Redfetch(App):
             if offering:
                 self._offer_active = True
                 await post_update.execute(pending, _TuiPostUpdate(self))
-            if outcome or offering:
+            if outcome:
                 self.set_timer(6, self._clear_watched_flash)
         finally:
             self.progress_visible = False
@@ -1009,8 +1018,9 @@ class Redfetch(App):
             return SyncOutcome(success=False)
 
     def _clear_watched_flash(self) -> None:
-        """Drop the post-sync flash."""
-        self.watched_flash = None
+        """Drop the green of an update that worked. One that failed stays red until the next."""
+        if self.watched_flash == "success":
+            self.watched_flash = None
 
     def _report_outcome(self, outcome: SyncOutcome) -> str | None:
         """Toast how an update went, and return the variant for its button."""
@@ -1073,6 +1083,7 @@ class Redfetch(App):
             db_name = store.db_name(self.current_env)
             db_path = store.get_db_path(db_name)
             await store.reset_download_dates_async(db_path)
+            self.forget_update_count()
             self.notify("All download dates have been reset successfully.")
         except Exception as e:
             print(f"Error in _reset_downloads_worker: {e}")
@@ -1137,6 +1148,7 @@ class Redfetch(App):
             self.username = username
             return
 
+        counted = (self.current_env, self.active_server)
         try:
             db_name = store.db_name(self.current_env)
             await asyncio.to_thread(store.initialize_db, db_name)
@@ -1149,12 +1161,12 @@ class Redfetch(App):
         # is_level_2 first so the username-triggered recompute sees the resolved level.
         self.is_level_2 = prepared.sync_info.is_level_2
         self.username = username
-
-        plan = prepared.execution_plan
-        count, summary = _startup_update_summary(plan)
-        self.nothing_installed = not count and plan.nothing_installed()
-        self.update_count = count
-        print(summary)
+        if counted == (self.current_env, self.active_server):  # or the count is for one they've since left
+            plan = prepared.execution_plan
+            count, summary = _startup_update_summary(plan)
+            self.nothing_installed = not count and plan.nothing_installed()
+            self.update_count = count
+            print(summary)
         self._offer_maps()
 
     def action_ding_check(self) -> None:

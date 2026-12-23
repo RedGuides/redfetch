@@ -868,6 +868,7 @@ def _folder_input_app(monkeypatch, updates, notices):
     return SimpleNamespace(
         current_env="EMU", eq_path="",
         notify=lambda msg, **kw: notices.append(str(msg)),
+        forget_update_count=lambda: None,
         _notify_next_sync=lambda: None,
         _offer_maps=lambda: None,
     )
@@ -965,6 +966,7 @@ def _rebuild(monkeypatch, *, active, aporia="Aporia", setting_up="", opened_on="
     monkeypatch.setattr(tui.servers, "generic_eqpath", lambda env: "D:/EQ")
     shown = []
     server_list = SimpleNamespace(
+        highlighted_row=None,
         show=lambda yours, addable, opening, stay: shown.append((yours + addable, opening, stay)))
     tab = SimpleNamespace(
         app=SimpleNamespace(current_env="EMU", eq_path="D:/EQ-Laz",

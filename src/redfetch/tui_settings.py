@@ -165,6 +165,10 @@ class SettingsTab(ScrollableContainer):
                 yield self._eq_folder()
             yield folder_setting(
                 "Very Vanilla MQ", "vvmq_path",
+                Button(
+                    "Default", id="default_vvmq_path", compact=True,
+                    tooltip="Go back to the default folder. Nothing is moved or deleted.",
+                ),
                 short="VV MQ",
                 absent="Not found for this client",
                 about="Your MacroQuest folder.",
@@ -292,8 +296,8 @@ class SettingsTab(ScrollableContainer):
         self._recompute()
 
     def on_show(self) -> None:
-        # Only the shortcut switch needs an fs re-probe
-        self._refresh_desktop_shortcut()
+        self._recompute()  # the RoF2 copy may have been chosen on Servers
+        self._refresh_desktop_shortcut()  # and the shortcut deleted from the Desktop
 
     def on_resize(self, event: events.Resize) -> None:
         self.set_class(event.size.width >= DESCRIBED, "-described")
@@ -345,6 +349,8 @@ class SettingsTab(ScrollableContainer):
 
         self.query_one("#eq_path", FolderValue).path = env_settings.EQPATH or ""
         self.query_one("#vvmq_path", FolderValue).path = utils.get_vvmq_path() or ""
+        vvmq = env_settings.SPECIAL_RESOURCES[utils.get_current_vvmq_id()]
+        self.query_one("#vvmq_path_row").set_class(bool(vvmq.get("custom_path")), "-custom")
         self.query_one("#dl_path", FolderValue).path = (
             utils.get_current_download_folder() if app.download_folder else ""
         )
@@ -426,6 +432,12 @@ class SettingsTab(ScrollableContainer):
 
         self.app.push_screen(FolderPicker(location=start), callback=picked)
 
+    @on(Button.Pressed, "#default_vvmq_path")
+    def handle_default_pressed(self, event: Button.Pressed) -> None:
+        self.app.set_vvmq_path("")
+        self._recompute()
+        self.query_one("#select_vvmq_path").focus()  # Default goes, and would take the focus with it
+
     @on(Button.Pressed, "#select_clean_source")
     def handle_change_source_pressed(self, event: Button.Pressed) -> None:
         def picked(path: str) -> None:
@@ -439,6 +451,7 @@ class SettingsTab(ScrollableContainer):
         env = self.app.current_env
         myseq_id = utils.get_current_myseq_id()
         config.update_setting(['SPECIAL_RESOURCES', myseq_id, 'opt_in'], event.value, env=env)
+        self.app.forget_update_count()
         state = "enabled" if event.value else "disabled"
         self.app.notify(f"MySEQ for {config.ENVS[env]} is now {state}")
 
@@ -461,6 +474,7 @@ class SettingsTab(ScrollableContainer):
                 changed = True
 
         if changed:
+            self.app.forget_update_count()
             state = "enabled" if event.value else "disabled"
             self.app.notify(f"Staff Picks for {config.ENVS[env]} are now {state}")
 
@@ -469,6 +483,8 @@ class SettingsTab(ScrollableContainer):
         setting, name = SWITCH_SETTINGS[event.switch.id]
         env = self.app.current_env
         config.update_setting([setting], event.value, env=env)
+        if setting != "AUTO_UPDATE":  # which changes when updates run, not what there is to fetch
+            self.app.forget_update_count()
         state = "enabled" if event.value else "disabled"
         self.app.notify(f"{name} for {config.ENVS[env]} are now {state}")
 

@@ -409,6 +409,24 @@ def test_patch_day_stops_the_button_but_not_the_palette(app, monkeypatch):
     _drive(app, steps)
 
 
+def test_patch_day_still_shows_an_update_and_its_stop(app, monkeypatch):
+    """One started from the palette, or the box for one resource, ran behind "down for the
+    patch" with no progress and nothing to stop it with."""
+    finish = _sync_returns(monkeypatch, UPDATED)
+
+    async def steps(pilot):
+        app.mq_down = True
+        app.handle_update_watched()
+        await _until(pilot, lambda: app.progress_visible)
+        assert _card(app) == ("Updating 2 of 2", "", "50%", "Stop 🛑")
+        assert not app.query_one("#update_watched", Button).disabled
+        finish.set()
+        await _until(pilot, lambda: not app.is_updating)
+        assert _card(app)[0].endswith("is down for the patch 💔")
+
+    _drive(app, steps)
+
+
 def _offer(monkeypatch, decision):
     """Finish the update with this post-update decision pending; returns what got executed."""
     _sync_returns(monkeypatch, UPDATED).set()
@@ -731,6 +749,25 @@ def test_the_maps_offer_waits_for_an_update(app, monkeypatch):
         await _no_dialog_after_startup(app, pilot)
         finish.set()
         await _maps_offer(app, pilot)
+
+    _drive(app, steps)
+
+
+def test_a_count_for_the_client_you_left_is_dropped(app, monkeypatch):
+    """Switching client while "Checking for updates…" showed gave the new one the old one's
+    count: "2 updates ready for Live"."""
+    tui.utils.set_eq_maps("all")  # two to fetch on RoF2
+    gate = asyncio.Event()
+    checks = _startup_finds(monkeypatch, level_2=True, gate=gate)
+
+    async def steps(pilot):
+        await _until(pilot, lambda: checks)
+        await pilot.press("ctrl+s")
+        assert app.current_env == "LIVE"
+        gate.set()
+        await _until(pilot, lambda: app.username and not app.counting)
+        assert (app.is_level_2, app.update_count) == (True, None)  # the account is the same on both
+        assert _card(app)[0] == "Ready to update"
 
     _drive(app, steps)
 
@@ -1647,6 +1684,105 @@ def test_the_switch_button_switches_to_the_highlighted_server(app):
     _drive(app, steps)
 
 
+def test_renaming_a_server_keeps_the_panel_on_it(app):
+    """One you aren't playing used to hand the panel to the one you are."""
+    async def steps(pilot):
+        app.query_one(TabbedContent).active = "servers"
+        servers = app.query_one("#server_list", OptionList)
+        servers.highlighted = servers.get_option_index("takp")
+        await pilot.pause()
+        await _press(pilot, app, "#server_rename")
+        await _until(pilot, lambda: app.screen.query("#rename_confirm"))  # the dialog, with its buttons in
+        app.screen.query_one("#rename_slug", Input).value = "takp2"
+        app.screen.query_one("#rename_confirm", Button).press()
+        await _until(pilot, lambda: "Server 'takp' renamed to 'takp2'." in app.toasts)
+        await pilot.pause()
+        assert servers.highlighted_option.id == "takp2"
+        assert _text(app, "#server_title") == "PEQ [TAKP]"
+
+    _drive(app, steps)
+
+
+def test_shrinking_the_window_keeps_a_half_filled_setup(app):
+    """Under the panel the list has your servers or the ones to add. A window dragged narrower
+    went back to yours, and the form for a new one was emptied."""
+    async def steps(pilot):
+        setup = await _setup_of(pilot, app, tui_server_setup.CUSTOM_SERVER_ID)
+        setup.query_one("#setup_name", Input).value = "The Grind"
+        tab = app.query_one(tui.ServersTab)
+        servers = tab.query_one("#server_list", OptionList)
+        for size, stacked, heading in (((64, 30), True, "ADD A SERVER"), ((120, 30), False, "YOUR SERVERS")):
+            await pilot.resize_terminal(*size)
+            await _until(pilot, lambda: tab.has_class("-stacked") is stacked)
+            await pilot.pause()
+            assert servers.highlighted_option.id == tui_server_setup.CUSTOM_SERVER_ID
+            assert (setup.label, _text(tab, ".servers_heading")) == ("The Grind", heading)
+
+    _drive(app, steps)
+
+
+@pytest.mark.parametrize("size", [(120, 30), (64, 30)])
+def test_a_setup_that_fails_goes_back_to_its_form(app, tmp_path, monkeypatch, size):
+    """A custom server isn't in the list until it's made, so when its setup failed or was
+    cancelled the highlight went to the server you're on, and what was typed went with it."""
+    async def fail(slug, **kwargs):
+        raise tui.provision.ProvisionError("The copy has no eqgame.exe.")
+
+    monkeypatch.setattr(tui.provision, "provision", fail)
+    (tmp_path / "RoF2.zip").write_bytes(b"PK")
+
+    async def steps(pilot):
+        tui.provision.set_clean_source(str(tmp_path / "RoF2.zip"))
+        app.query_one(TabbedContent).active = "servers"
+        tab = app.query_one(tui.ServersTab)
+        await pilot.pause()
+        if tab.has_class("-stacked"):
+            await _press(pilot, app, "#server_add")
+        setup = await _setup_of(pilot, app, tui_server_setup.CUSTOM_SERVER_ID)
+        setup.query_one("#setup_name", Input).value = "The Grind"
+        await _until(pilot, lambda: not setup.query_one("#server_make_folder", Button).disabled)
+        await _press(pilot, app, "#server_make_folder")
+        await _until(pilot, lambda: setup.query_one("#setup_create").region)
+        await _press(pilot, app, "#setup_create")
+        await _until(pilot, lambda: "The copy has no eqgame.exe." in app.toasts)
+        await pilot.pause()
+        assert tab.query_one("#server_list", OptionList).highlighted_option.id == tui_server_setup.CUSTOM_SERVER_ID
+        assert (setup.label, setup.making) == ("The Grind", True)
+        assert setup.query_one("#setup_slug_row", tui_server_setup.Choice).value == "thegrind"
+        assert setup.query_one("#setup_create").region
+
+    _drive(app, steps, size=size)
+
+
+def test_the_rof2_copy_is_the_same_on_servers_and_settings(app, tmp_path, monkeypatch):
+    """Each tab kept the copy it first showed after the other one changed it."""
+    first, second = tmp_path / "RoF2.zip", tmp_path / "Other.zip"
+    for archive in (first, second):
+        archive.write_bytes(b"PK")
+    monkeypatch.setattr(tui_server_setup, "pick_clean_source", lambda app, start, picked: picked(str(first)))
+
+    async def steps(pilot):
+        tabs = app.query_one(TabbedContent)
+        tabs.active = "settings"
+        await pilot.pause()
+        on_settings = app.query_one("#clean_source", FolderValue)
+        assert on_settings.path == ""
+
+        setup = await _setup_of(pilot, app, "ascendant")
+        await _press(pilot, app, "#server_make_folder")
+        on_servers = setup.query_one("#setup_source", FolderValue)
+        await _press(pilot, app, "#setup_source_change")
+        assert on_servers.path == str(first)
+        tabs.active = "settings"
+        await _until(pilot, lambda: on_settings.path == str(first))
+
+        app.set_clean_source(str(second))
+        tabs.active = "servers"
+        await _until(pilot, lambda: on_servers.path == str(second))
+
+    _drive(app, steps)
+
+
 # --- the old console ----------------------------------------------------------
 
 LOOKS_BETTER = "redfetch looks better in Windows Terminal"
@@ -1907,7 +2043,7 @@ def test_a_bigger_window_adds_to_fetch(app, size, layout, tabs):
         assert (app.fetch_layout, _tabs(app)) == (layout, tabs)
         assert _card(app)[0] == "3 updates ready for RoF2"
         assert app.query_one("#fetch_digits").display is more
-        assert app.query_one("#fetch_single").display is more
+        assert app.query_one("#fetch_single").display is (size[1] >= 20)  # by the height alone
         assert app.query_one("#fetch_more").display is more
         fetch = app.query_one("#fetch_scroll")
         assert (fetch.max_scroll_x, fetch.max_scroll_y) == (0, 0)
@@ -2048,7 +2184,8 @@ def test_resizing_keeps_a_server_setup_in_view(app):
 
 def test_the_help_panel_takes_the_room_back(app):
     """It's the room a tab has that counts, not the window: with the panel open beside the tabs,
-    the shortcuts go back to their own."""
+    the shortcuts go back to their own. The box for one resource stays, since the card still has
+    the height for it."""
     async def steps(pilot):
         assert (app.fetch_layout, "Shortcuts" in _tabs(app)) == ("columns", False)
         app.action_show_help_panel()
@@ -2056,19 +2193,77 @@ def test_the_help_panel_takes_the_room_back(app):
         await pilot.pause()
         assert "Shortcuts" in _tabs(app)
         assert not app.query_one("#fetch_more").display
-        assert app.query_one("#fetch_scroll").max_scroll_x == 0
+        assert app.query_one("#fetch_single").region
+        fetch = app.query_one("#fetch_scroll")
+        assert (fetch.max_scroll_x, fetch.max_scroll_y) == (0, 0)
 
     _drive(app, steps, size=(120, 30))
 
 
-@pytest.mark.parametrize("size, offered", [((64, 18), False), ((120, 30), True)])
+@pytest.mark.parametrize("size, offered", [
+    ((64, 18), False), ((64, 19), False), ((64, 20), True), ((40, 20), True), ((120, 30), True)])
 def test_the_palette_updates_one_resource_only_where_its_box_shows(app, size, offered):
+    """The box is on the card from a 20-row window, at any width. A row shorter and the tab
+    would scroll to fit it."""
     async def steps(pilot):
+        app.update_count = 3
+        await _until(pilot, lambda: bool(app.query_one("#fetch_single").region) is offered)
         commands = [command.title for command in app.get_system_commands(app.screen)]
         assert ("Update Single Resource" in commands) is offered
-        assert app.query_one("#fetch_single").display is offered
+        assert app.query_one("#fetch_scroll").max_scroll_y == 0
 
     _drive(app, steps, size=size)
+
+
+@pytest.mark.parametrize("size, log", [((120, 30), "#log_panel"), ((160, 45), "#log_band")])
+def test_the_failure_line_goes_to_the_log_thats_showing(app, size, log):
+    """Where the log is under the card its tab is hidden, and the line still sent you there."""
+    async def steps(pilot):
+        app.watched_flash = "error"
+        await pilot.pause()
+        assert _card(app)[1] == "The log says which."
+        await pilot.click("#fetch_detail", offset=(5, 0))  # on "log"
+        await _until(pilot, lambda: app.focused is app.query_one(f"{log} #log_search"))
+        assert app.query_one(TabbedContent).active == ("fetch" if log == "#log_band" else "log")
+
+    _drive(app, steps, size=size)
+
+
+def test_changing_what_there_is_to_fetch_forgets_the_count(app, tmp_path, monkeypatch):
+    """With maps just turned on, a folder changed or the download cache cleared, the card went
+    on saying "Everything is up to date" and the big button started MacroQuest."""
+    async def reset(db_path):
+        pass
+
+    monkeypatch.setattr(tui.store, "reset_download_dates_async", reset)
+
+    async def steps(pilot):
+        app.query_one(TabbedContent).active = "settings"
+        await pilot.pause()
+        changes = [app.query_one(f"#{switch}", Switch).toggle
+                   for switch in ("navmesh", "ui_downloads", "staff_picks")]
+        changes.append(lambda: setattr(app.query_one("#eq_maps", Select), "value", "all"))
+        changes.append(app.action_reset_downloads)
+        changes.append(lambda: app.set_vvmq_path(str(tmp_path)))
+        changes.append(lambda: app.set_vvmq_path(""))  # what Default does
+        changes.append(lambda: app.set_dl_path(str(tmp_path / "EQ")))
+        changes.append(lambda: app.set_eq_path(app.eq_path))
+        changes.append(lambda: setattr(app, "current_env", "LIVE"))  # where MySEQ is
+        changes.append(app.query_one("#myseq", Switch).toggle)
+        for change in changes:
+            app.update_count, app.nothing_installed = 0, True
+            change()
+            await _until(pilot, lambda: app.update_count is None and not app.is_updating)
+            assert not app.nothing_installed, change
+        assert _card(app)[0] == "Ready to update"
+
+        # Background updates change when an update runs, not what it fetches.
+        app.update_count = 0
+        app.query_one("#auto_update", Switch).toggle()
+        await pilot.pause()
+        assert app.update_count == 0
+
+    _drive(app, steps)
 
 
 @pytest.mark.skipif(sys.platform != "win32", reason="redfetch only starts MacroQuest on Windows")
@@ -2151,6 +2346,13 @@ def test_the_help_panel_shows_the_focused_items_tooltip(app):
         await pilot.pause()
         assert box.display and "3 resources ready" in box.content
         assert box.content == button.tooltip
+
+        app.is_updating = True  # an update starting and ending changes it too
+        await pilot.pause()
+        assert box.content == button.tooltip == "Update in progress. Click to cancel."
+        app.is_updating = False
+        await pilot.pause()
+        assert box.content == button.tooltip and "3 resources ready" in box.content
 
         app.query_one(TabbedContent).active = "settings"
         tab_help = dedent(app.query_one(tui.SettingsTab).HELP.rstrip())
@@ -2281,6 +2483,8 @@ def test_the_sentence_takes_the_colour_of_how_the_update_went(app):
         app.watched_flash = "error"
         await pilot.pause()
         assert _card(app)[0] == "Some resources failed to update" and sentence.has_class("-error")
+        app._clear_watched_flash()  # a timer left over from an update that worked
+        assert app.watched_flash == "error"
 
     _drive(app, steps)
 
@@ -2854,7 +3058,8 @@ def test_a_long_path_shows_its_end():
 def test_change_opens_the_picker_where_the_folder_is(app, tmp_path):
     """There's no box to type a path in any more. The picker opens at the folder in use and
     takes a typed path; what it returns is saved and shown, and a folder that's refused
-    leaves the row as it was."""
+    leaves the row as it was. The picker can't empty a setting, so while Very Vanilla MQ has a
+    folder that was picked, Default puts it back."""
     async def pick(pilot, change, typed):
         await pilot.click(change)
         await _until(pilot, lambda: isinstance(app.screen, tui_modals.FolderPicker))
@@ -2869,7 +3074,9 @@ def test_change_opens_the_picker_where_the_folder_is(app, tmp_path):
         tab = await _settings(pilot, app, 60)
         macroquest = tmp_path / "a folder with quite a long name" / "MacroQuest"
         macroquest.mkdir(parents=True)
-        shown = tab.query_one("#vvmq_path", FolderValue)
+        shown, default = tab.query_one("#vvmq_path", FolderValue), tab.query_one("#default_vvmq_path", Button)
+        usual = shown.path
+        assert not default.region
 
         opened_at = await pick(pilot, "#select_vvmq_path", macroquest)
         assert opened_at.samefile(tmp_path)  # its default folder isn't made yet, so the one above
@@ -2879,6 +3086,12 @@ def test_change_opens_the_picker_where_the_folder_is(app, tmp_path):
         cut = str(shown.render())
         assert cut.startswith("…") and cut.endswith("MacroQuest") and len(cut) <= shown.size.width
         assert shown.tooltip.plain == shown.path
+
+        await _press(pilot, tab, "#default_vvmq_path")
+        await _until(pilot, lambda: not default.region)
+        assert shown.path == usual == tui.utils.get_vvmq_path()
+        assert "Very Vanilla MQ folder back to the default" in app.toasts
+        assert app.focused is tab.query_one("#select_vvmq_path")
 
         opened_at = await pick(pilot, "#select_eq_path", macroquest)  # no eqgame.exe in it
         assert opened_at.samefile(app.eq_path)
@@ -3201,6 +3414,8 @@ def test_setting_up_a_server_shows_how_far_it_is(app):
     the step it's on, a bar, Cancel and what the setup does."""
     async def steps(pilot):
         tab = await _servers(pilot, app, 60)
+        await _press(pilot, app, "#server_add")
+        await _setup_of(pilot, app, "ascendant")  # the form a setup starts from
         app.provision_label, app.provision_slug = "Ascendant", "ascendant"
         app.provision_cancellable = app.provision_running = True
         tab.show_provision_progress("Installing the Ascendant patcher", None)
@@ -3220,10 +3435,11 @@ def test_setting_up_a_server_shows_how_far_it_is(app):
         assert tab.query_one("#provision_cancel", Button).disabled is False
         assert (tab.max_scroll_x, tab.max_scroll_y) == (0, 0)
 
+        # Nothing was made, so it's back on the form.
         app.provision_cancellable = app.provision_running = False
         await pilot.pause()
-        assert tab.query_one("#server_rows").region and not tab.query_one("#server_provision").region
-        assert _text(app, "#server_title") == "PROJECT LAZARUS"
+        assert tab.query_one("#server_choices").region and not tab.query_one("#server_provision").region
+        assert (_text(app, "#server_title"), _text(tab, ".servers_heading")) == ("ASCENDANT", "ADD A SERVER")
 
     _drive(app, steps, size=(64, 18))
 
@@ -3242,6 +3458,22 @@ def test_a_custom_server_being_set_up_has_the_panel_too(app):
         assert servers.highlighted_option.prompt.plain.startswith("\u25cb Somewhere [New] ")
 
     _drive(app, steps, size=(64, 18))
+
+
+def test_a_finished_4gb_change_reaches_the_list(app):
+    """The panel said "Ready to play." while the list still had the server at "1 to do"."""
+    async def steps(pilot):
+        tab = await _servers(pilot, app, 46)
+        servers = tab.query_one("#server_list", OptionList)
+        servers.highlighted = servers.get_option_index("takp")
+        await pilot.pause()
+        assert servers.get_option("takp").prompt.plain.endswith(" 1 to do ")
+        await _press(pilot, app, "#server_laa")
+        await _until(pilot, lambda: _text(app, "#server_about") == "Ready to play.")
+        assert "to do" not in servers.get_option("takp").prompt.plain
+        assert servers.highlighted_option.id == "takp"
+
+    _drive(app, steps, size=(120, 30))
 
 
 def test_the_directx_notice_can_be_dismissed(app, monkeypatch):

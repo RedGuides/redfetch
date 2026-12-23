@@ -412,10 +412,9 @@ class ServersTab(ScrollableContainer):
 
     def on_mount(self) -> None:
         for attr in ("is_updating", "interface_running", "current_env", "active_server",
-                     "eq_path", "provision_running", "provision_cancellable"):
+                     "eq_path", "provision_running", "provision_cancellable",
+                     "patcher_install_running", "laa_enable_running"):
             self.watch(self.app, attr, self._recompute, init=False)
-        for attr in ("patcher_install_running", "laa_enable_running"):
-            self.watch(self.app, attr, self._refresh_panel, init=False)
         self._recompute()
 
     def on_show(self) -> None:
@@ -432,7 +431,9 @@ class ServersTab(ScrollableContainer):
         fewest, rest = (5, 3) if columns else (3, 10)
         self.query_one(ServerList).styles.max_height = max(fewest, min(20, event.size.height - rest))
         if moved:
-            self._adding = False
+            # Under the panel the list has your servers or the ones to add, so it stays with the highlighted one.
+            row = self.query_one(ServerList).highlighted_row
+            self._adding = not columns and row is not None and row.state in ("available", "custom")
             self._recompute()  # with a column of its own, the list has the servers to add too
 
     def _recompute(self) -> None:
@@ -465,13 +466,19 @@ class ServersTab(ScrollableContainer):
         self._playing = playing
         self._adding = self._adding and stay  # either of those is one of yours
         yours, addable = server_rows(env, app.eq_path, setting_up, app.provision_label)
+        opening = setting_up or playing
+        server_list = self.query_one(ServerList)
+        was = server_list.highlighted_row
+        if stay and was and was.state == "setup" and all(row.slug != was.slug for row in yours):
+            # A setup that made nothing goes back to the form it came from, among the servers to add.
+            opening, self._adding = self.query_one(ServerSetup).slug, self.has_class("-stacked")
         if self._adding:
             yours, addable = addable, []
         elif self.has_class("-stacked"):
             addable = []
         # _recompute redraws the panel itself, for whichever row this lands on.
         with self.prevent(OptionList.OptionHighlighted):
-            self.query_one(ServerList).show(yours, addable, setting_up or playing, stay=stay)
+            server_list.show(yours, addable, opening, stay=stay)
 
     def _refresh_panel(self) -> None:
         """Make the panel about the highlighted server: its name, where it stands, and the rows it has."""
@@ -498,9 +505,12 @@ class ServersTab(ScrollableContainer):
         panel.set_class(offered, "-offer")
         panel.set_class(app.provision_running, "-setup")
         setup = self.query_one(ServerSetup)
-        setup.offer(row.slug, context)
+        if not app.provision_running:  # a setup may yet fail, and its form is what there is to try again
+            setup.offer(row.slug, context)
         app.making_server_folder = offered and setup.making and not app.provision_running
-        title = (setup.label or "New server") if setup.custom else context.label
+        # One being set up is in the list under its name, and the form still has what was typed.
+        naming = setup.custom and not app.provision_running
+        title = (setup.label or "New server") if naming else context.label
         self.query_one("#server_title", Label).update(Content(title.upper()))
         self.query_one("#server_chip", Label).update(chip(row, panel=True))
         self.query_one("#server_switch", Button).label = Content(f"Switch to {context.label}")
@@ -665,7 +675,7 @@ class ServersTab(ScrollableContainer):
     def handle_laa_pressed(self, event: Button.Pressed) -> None:
         if not self.app.enable_laa(self._shown()):
             # An external file change can invalidate the button without starting a worker.
-            self._refresh_panel()
+            self._recompute()
 
     @on(Button.Pressed, "#server_guide")
     def handle_guide_pressed(self, event: Button.Pressed) -> None:
@@ -690,6 +700,7 @@ class ServersTab(ScrollableContainer):
                 return
             self.app.notify(f"Server '{slug}' renamed to '{new_slug}'.")
             self.app.load_env_state()
+            self._highlight(new_slug)
 
         self.app.push_screen(RenameServerScreen(slug), done)
 

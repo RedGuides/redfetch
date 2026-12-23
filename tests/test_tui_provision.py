@@ -256,7 +256,8 @@ def test_clearing_the_download_cache_unlocks_the_app_again(monkeypatch):
 
     monkeypatch.setattr(tui.store, "get_db_path", lambda name: name)
     monkeypatch.setattr(tui.store, "reset_download_dates_async", reset)
-    app = SimpleNamespace(current_env="EMU", is_updating=True, notify=lambda *a, **k: None)
+    app = SimpleNamespace(current_env="EMU", is_updating=True, notify=lambda *a, **k: None,
+                          forget_update_count=lambda: None)
     asyncio.run(tui.Redfetch._reset_downloads_worker.__wrapped__(app))
     assert app.is_updating is False
 
@@ -335,7 +336,7 @@ def _setup(monkeypatch, *, slug="lazarus", name="", short="", source="", destina
         _mark=lambda: None,
         _refuse=lambda message="", row=None: refused.append((message, row)) if message else None,
         _server=tui.servers.ServerContext(label="Project Lazarus", eqpath=""),
-        _refused=None, _worked_out="", _default_destination="",
+        _refused=None, _worked_out="", _default_destination="", _saved_source="",
         Ready=ServerSetup.Ready, CLEAN=ServerSetup.CLEAN,
         BROWSE=ServerSetup.BROWSE, PROVISION=ServerSetup.PROVISION,
     )

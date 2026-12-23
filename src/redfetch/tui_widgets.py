@@ -56,7 +56,7 @@ class ItemHelpPanel(HelpPanel):
 
     def on_mount(self) -> None:
         # These change tooltips while their item keeps the focus.
-        for attr in ("update_count", "current_env", "active_server"):
+        for attr in ("update_count", "is_updating", "current_env", "active_server"):
             self.watch(self.app, attr, self.refresh_help, init=False)
 
     def refresh_help(self) -> None:

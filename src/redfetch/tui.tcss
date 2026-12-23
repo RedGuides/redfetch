@@ -297,7 +297,7 @@ Screen.-tiny {
 
 /* Fetch: what joins the card where there's room, under it or in a column beside it */
 
-#fetch_single, #fetch_more, #log_band {
+#fetch_more, #log_band {
     display: none;
 }
 
@@ -307,10 +307,8 @@ Screen.-tiny {
     margin-top: 1;
 }
 
-#fetch_scroll.-roomy {
-    #fetch_single, #fetch_more {
-        display: block;
-    }
+#fetch_scroll.-roomy #fetch_more {
+    display: block;
 }
 
 /* Beside the card the shortcuts are one column, and the two are centred as a pair */
@@ -661,9 +659,18 @@ FolderValue, StatusValue {
     }
 }
 
-/* A narrow tab leaves Detect to a wider one */
+/* Default is for a Very Vanilla MQ folder that was picked */
+#default_vvmq_path {
+    display: none;
+}
+
+#vvmq_path_row.-custom #default_vvmq_path {
+    display: block;
+}
+
+/* A narrow tab leaves Detect and Default to a wider one */
 #settings_scroll.-snug {
-    #detect_eq_path {
+    #detect_eq_path, #default_vvmq_path {
         display: none;
     }
     #account_links Link {
@@ -897,7 +904,8 @@ Screen.-narrow {
     margin-bottom: 1;
     Button {
         width: 1fr;
-        min-width: 0;
+        /* Textual can't wrap a label into no width, which a window that jumps narrower leaves for a moment */
+        min-width: 6;
     }
 }
 
