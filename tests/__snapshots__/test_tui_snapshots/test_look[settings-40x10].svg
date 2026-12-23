@@ -1,0 +1,109 @@
+<svg class="rich-terminal" viewBox="0 0 506 294.0" xmlns="http://www.w3.org/2000/svg">
+    <!-- Generated with Rich https://www.textualize.io -->
+    <style>
+
+    @font-face {
+        font-family: "Fira Code";
+        src: local("FiraCode-Regular"),
+                url("https://cdnjs.cloudflare.com/ajax/libs/firacode/6.2.0/woff2/FiraCode-Regular.woff2") format("woff2"),
+                url("https://cdnjs.cloudflare.com/ajax/libs/firacode/6.2.0/woff/FiraCode-Regular.woff") format("woff");
+        font-style: normal;
+        font-weight: 400;
+    }
+    @font-face {
+        font-family: "Fira Code";
+        src: local("FiraCode-Bold"),
+                url("https://cdnjs.cloudflare.com/ajax/libs/firacode/6.2.0/woff2/FiraCode-Bold.woff2") format("woff2"),
+                url("https://cdnjs.cloudflare.com/ajax/libs/firacode/6.2.0/woff/FiraCode-Bold.woff") format("woff");
+        font-style: bold;
+        font-weight: 700;
+    }
+
+    .terminal-matrix {
+        font-family: Fira Code, monospace;
+        font-size: 20px;
+        line-height: 24.4px;
+        font-variant-east-asian: full-width;
+    }
+
+    .terminal-title {
+        font-size: 18px;
+        font-weight: bold;
+        font-family: arial;
+    }
+
+    .terminal-r1 { fill: #c5c8c6 }
+.terminal-r2 { fill: #ff6a67 }
+.terminal-r3 { fill: #b0b1b7 }
+.terminal-r4 { fill: #181320;font-weight: bold }
+.terminal-r5 { fill: #909194 }
+.terminal-r6 { fill: #f8f8f2;font-weight: bold }
+.terminal-r7 { fill: #66676e }
+.terminal-r8 { fill: #4f5261 }
+.terminal-r9 { fill: #97a1c2;font-weight: bold }
+.terminal-r10 { fill: #282a36 }
+.terminal-r11 { fill: #00ff00 }
+.terminal-r12 { fill: #f8f8f2 }
+.terminal-r13 { fill: #cececc }
+.terminal-r14 { fill: #181a25 }
+.terminal-r15 { fill: #9c9ea2 }
+.terminal-r16 { fill: #ff79c6;font-weight: bold }
+.terminal-r17 { fill: #585b65 }
+    </style>
+
+    <defs>
+    <clipPath id="terminal-clip-terminal">
+      <rect x="0" y="0" width="487.0" height="243.0" />
+    </clipPath>
+    <clipPath id="terminal-line-0">
+    <rect x="0" y="1.5" width="488" height="24.65"/>
+            </clipPath>
+<clipPath id="terminal-line-1">
+    <rect x="0" y="25.9" width="488" height="24.65"/>
+            </clipPath>
+<clipPath id="terminal-line-2">
+    <rect x="0" y="50.3" width="488" height="24.65"/>
+            </clipPath>
+<clipPath id="terminal-line-3">
+    <rect x="0" y="74.7" width="488" height="24.65"/>
+            </clipPath>
+<clipPath id="terminal-line-4">
+    <rect x="0" y="99.1" width="488" height="24.65"/>
+            </clipPath>
+<clipPath id="terminal-line-5">
+    <rect x="0" y="123.5" width="488" height="24.65"/>
+            </clipPath>
+<clipPath id="terminal-line-6">
+    <rect x="0" y="147.9" width="488" height="24.65"/>
+            </clipPath>
+<clipPath id="terminal-line-7">
+    <rect x="0" y="172.3" width="488" height="24.65"/>
+            </clipPath>
+<clipPath id="terminal-line-8">
+    <rect x="0" y="196.7" width="488" height="24.65"/>
+            </clipPath>
+    </defs>
+
+    <rect fill="#292929" stroke="rgba(255,255,255,0.35)" stroke-width="1" x="1" y="1" width="504" height="292" rx="8"/><text class="terminal-title" fill="#c5c8c6" text-anchor="middle" x="252" y="27">redfetch</text>
+            <g transform="translate(26,22)">
+            <circle cx="0" cy="0" r="7" fill="#ff5f57"/>
+            <circle cx="22" cy="0" r="7" fill="#febc2e"/>
+            <circle cx="44" cy="0" r="7" fill="#28c840"/>
+            </g>
+        
+    <g transform="translate(9, 41)" clip-path="url(#terminal-clip-terminal)">
+    <rect fill="#313442" x="0" y="1.5" width="12.2" height="24.65" shape-rendering="crispEdges"/><rect fill="#313442" x="12.2" y="1.5" width="12.2" height="24.65" shape-rendering="crispEdges"/><rect fill="#313442" x="24.4" y="1.5" width="61" height="24.65" shape-rendering="crispEdges"/><rect fill="#313442" x="85.4" y="1.5" width="48.8" height="24.65" shape-rendering="crispEdges"/><rect fill="#3b3e4c" x="134.2" y="1.5" width="12.2" height="24.65" shape-rendering="crispEdges"/><rect fill="#3b3e4c" x="146.4" y="1.5" width="73.2" height="24.65" shape-rendering="crispEdges"/><rect fill="#3b3e4c" x="219.6" y="1.5" width="24.4" height="24.65" shape-rendering="crispEdges"/><rect fill="#3b3e4c" x="244" y="1.5" width="73.2" height="24.65" shape-rendering="crispEdges"/><rect fill="#3b3e4c" x="317.2" y="1.5" width="12.2" height="24.65" shape-rendering="crispEdges"/><rect fill="#bd93f9" x="329.4" y="1.5" width="12.2" height="24.65" shape-rendering="crispEdges"/><rect fill="#bd93f9" x="341.6" y="1.5" width="73.2" height="24.65" shape-rendering="crispEdges"/><rect fill="#bd93f9" x="414.8" y="1.5" width="12.2" height="24.65" shape-rendering="crispEdges"/><rect fill="#313442" x="427" y="1.5" width="61" height="24.65" shape-rendering="crispEdges"/><rect fill="#282a36" x="0" y="25.9" width="36.6" height="24.65" shape-rendering="crispEdges"/><rect fill="#282a36" x="36.6" y="25.9" width="36.6" height="24.65" shape-rendering="crispEdges"/><rect fill="#282a36" x="73.2" y="25.9" width="24.4" height="24.65" shape-rendering="crispEdges"/><rect fill="#282a36" x="97.6" y="25.9" width="109.8" height="24.65" shape-rendering="crispEdges"/><rect fill="#282a36" x="207.4" y="25.9" width="24.4" height="24.65" shape-rendering="crispEdges"/><rect fill="#282a36" x="231.8" y="25.9" width="85.4" height="24.65" shape-rendering="crispEdges"/><rect fill="#282a36" x="317.2" y="25.9" width="24.4" height="24.65" shape-rendering="crispEdges"/><rect fill="#474852" x="341.6" y="25.9" width="97.6" height="24.65" shape-rendering="crispEdges"/><rect fill="#282a36" x="439.2" y="25.9" width="48.8" height="24.65" shape-rendering="crispEdges"/><rect fill="#282a36" x="0" y="50.3" width="24.4" height="24.65" shape-rendering="crispEdges"/><rect fill="#282a36" x="24.4" y="50.3" width="317.2" height="24.65" shape-rendering="crispEdges"/><rect fill="#282a36" x="341.6" y="50.3" width="97.6" height="24.65" shape-rendering="crispEdges"/><rect fill="#282a36" x="439.2" y="50.3" width="24.4" height="24.65" shape-rendering="crispEdges"/><rect fill="#282a36" x="463.6" y="50.3" width="24.4" height="24.65" shape-rendering="crispEdges"/><rect fill="#282a36" x="0" y="74.7" width="24.4" height="24.65" shape-rendering="crispEdges"/><rect fill="#282a36" x="24.4" y="74.7" width="24.4" height="24.65" shape-rendering="crispEdges"/><rect fill="#282a36" x="48.8" y="74.7" width="207.4" height="24.65" shape-rendering="crispEdges"/><rect fill="#282a36" x="256.2" y="74.7" width="183" height="24.65" shape-rendering="crispEdges"/><rect fill="#282a36" x="439.2" y="74.7" width="12.2" height="24.65" shape-rendering="crispEdges"/><rect fill="#5a4a79" x="451.4" y="74.7" width="12.2" height="24.65" shape-rendering="crispEdges"/><rect fill="#282a36" x="463.6" y="74.7" width="24.4" height="24.65" shape-rendering="crispEdges"/><rect fill="#282a36" x="0" y="99.1" width="24.4" height="24.65" shape-rendering="crispEdges"/><rect fill="#282a36" x="24.4" y="99.1" width="12.2" height="24.65" shape-rendering="crispEdges"/><rect fill="#282a36" x="36.6" y="99.1" width="109.8" height="24.65" shape-rendering="crispEdges"/><rect fill="#282a36" x="146.4" y="99.1" width="36.6" height="24.65" shape-rendering="crispEdges"/><rect fill="#282a36" x="183" y="99.1" width="122" height="24.65" shape-rendering="crispEdges"/><rect fill="#282a36" x="305" y="99.1" width="24.4" height="24.65" shape-rendering="crispEdges"/><rect fill="#2b2e3b" x="329.4" y="99.1" width="97.6" height="24.65" shape-rendering="crispEdges"/><rect fill="#282a36" x="427" y="99.1" width="12.2" height="24.65" shape-rendering="crispEdges"/><rect fill="#282a36" x="439.2" y="99.1" width="12.2" height="24.65" shape-rendering="crispEdges"/><rect fill="#5a4a79" x="451.4" y="99.1" width="12.2" height="24.65" shape-rendering="crispEdges"/><rect fill="#282a36" x="463.6" y="99.1" width="24.4" height="24.65" shape-rendering="crispEdges"/><rect fill="#282a36" x="0" y="123.5" width="24.4" height="24.65" shape-rendering="crispEdges"/><rect fill="#282a36" x="24.4" y="123.5" width="12.2" height="24.65" shape-rendering="crispEdges"/><rect fill="#282a36" x="36.6" y="123.5" width="48.8" height="24.65" shape-rendering="crispEdges"/><rect fill="#282a36" x="85.4" y="123.5" width="97.6" height="24.65" shape-rendering="crispEdges"/><rect fill="#414453" x="183" y="123.5" width="12.2" height="24.65" shape-rendering="crispEdges"/><rect fill="#414453" x="195.2" y="123.5" width="134.2" height="24.65" shape-rendering="crispEdges"/><rect fill="#414453" x="329.4" y="123.5" width="73.2" height="24.65" shape-rendering="crispEdges"/><rect fill="#414453" x="402.6" y="123.5" width="12.2" height="24.65" shape-rendering="crispEdges"/><rect fill="#414453" x="414.8" y="123.5" width="12.2" height="24.65" shape-rendering="crispEdges"/><rect fill="#282a36" x="427" y="123.5" width="12.2" height="24.65" shape-rendering="crispEdges"/><rect fill="#282a36" x="439.2" y="123.5" width="12.2" height="24.65" shape-rendering="crispEdges"/><rect fill="#181a25" x="451.4" y="123.5" width="12.2" height="24.65" shape-rendering="crispEdges"/><rect fill="#282a36" x="463.6" y="123.5" width="24.4" height="24.65" shape-rendering="crispEdges"/><rect fill="#282a36" x="0" y="147.9" width="451.4" height="24.65" shape-rendering="crispEdges"/><rect fill="#181a25" x="451.4" y="147.9" width="12.2" height="24.65" shape-rendering="crispEdges"/><rect fill="#282a36" x="463.6" y="147.9" width="24.4" height="24.65" shape-rendering="crispEdges"/><rect fill="#282a36" x="0" y="172.3" width="24.4" height="24.65" shape-rendering="crispEdges"/><rect fill="#282a36" x="24.4" y="172.3" width="24.4" height="24.65" shape-rendering="crispEdges"/><rect fill="#282a36" x="48.8" y="172.3" width="109.8" height="24.65" shape-rendering="crispEdges"/><rect fill="#282a36" x="158.6" y="172.3" width="280.6" height="24.65" shape-rendering="crispEdges"/><rect fill="#282a36" x="439.2" y="172.3" width="12.2" height="24.65" shape-rendering="crispEdges"/><rect fill="#181a25" x="451.4" y="172.3" width="12.2" height="24.65" shape-rendering="crispEdges"/><rect fill="#282a36" x="463.6" y="172.3" width="24.4" height="24.65" shape-rendering="crispEdges"/><rect fill="#282a36" x="0" y="196.7" width="24.4" height="24.65" shape-rendering="crispEdges"/><rect fill="#282a36" x="24.4" y="196.7" width="12.2" height="24.65" shape-rendering="crispEdges"/><rect fill="#282a36" x="36.6" y="196.7" width="61" height="24.65" shape-rendering="crispEdges"/><rect fill="#282a36" x="97.6" y="196.7" width="85.4" height="24.65" shape-rendering="crispEdges"/><rect fill="#282a36" x="183" y="196.7" width="122" height="24.65" shape-rendering="crispEdges"/><rect fill="#282a36" x="305" y="196.7" width="24.4" height="24.65" shape-rendering="crispEdges"/><rect fill="#2b2e3b" x="329.4" y="196.7" width="97.6" height="24.65" shape-rendering="crispEdges"/><rect fill="#282a36" x="427" y="196.7" width="12.2" height="24.65" shape-rendering="crispEdges"/><rect fill="#282a36" x="439.2" y="196.7" width="12.2" height="24.65" shape-rendering="crispEdges"/><rect fill="#181a25" x="451.4" y="196.7" width="12.2" height="24.65" shape-rendering="crispEdges"/><rect fill="#282a36" x="463.6" y="196.7" width="24.4" height="24.65" shape-rendering="crispEdges"/><rect fill="#313442" x="0" y="221.1" width="24.4" height="24.65" shape-rendering="crispEdges"/><rect fill="#313442" x="24.4" y="221.1" width="61" height="24.65" shape-rendering="crispEdges"/><rect fill="#313442" x="85.4" y="221.1" width="12.2" height="24.65" shape-rendering="crispEdges"/><rect fill="#313442" x="97.6" y="221.1" width="24.4" height="24.65" shape-rendering="crispEdges"/><rect fill="#313442" x="122" y="221.1" width="85.4" height="24.65" shape-rendering="crispEdges"/><rect fill="#313442" x="207.4" y="221.1" width="134.2" height="24.65" shape-rendering="crispEdges"/><rect fill="#313442" x="341.6" y="221.1" width="12.2" height="24.65" shape-rendering="crispEdges"/><rect fill="#313442" x="353.8" y="221.1" width="24.4" height="24.65" shape-rendering="crispEdges"/><rect fill="#313442" x="378.2" y="221.1" width="97.6" height="24.65" shape-rendering="crispEdges"/><rect fill="#313442" x="475.8" y="221.1" width="12.2" height="24.65" shape-rendering="crispEdges"/>
+    <g class="terminal-matrix">
+    <text class="terminal-r2" x="12.2" y="20" textLength="12.2" clip-path="url(#terminal-line-0)">⭘</text><text class="terminal-r3" x="146.4" y="20" textLength="73.2" clip-path="url(#terminal-line-0)">&#160;Live&#160;</text><text class="terminal-r3" x="244" y="20" textLength="73.2" clip-path="url(#terminal-line-0)">&#160;Test&#160;</text><text class="terminal-r4" x="341.6" y="20" textLength="73.2" clip-path="url(#terminal-line-0)">&#160;RoF2&#160;</text><text class="terminal-r1" x="488" y="20" textLength="12.2" clip-path="url(#terminal-line-0)">
+</text><text class="terminal-r5" x="36.6" y="44.4" textLength="36.6" clip-path="url(#terminal-line-1)">Log</text><text class="terminal-r5" x="97.6" y="44.4" textLength="109.8" clip-path="url(#terminal-line-1)">Shortcuts</text><text class="terminal-r5" x="231.8" y="44.4" textLength="85.4" clip-path="url(#terminal-line-1)">Servers</text><text class="terminal-r6" x="341.6" y="44.4" textLength="97.6" clip-path="url(#terminal-line-1)">Settings</text><text class="terminal-r1" x="488" y="44.4" textLength="12.2" clip-path="url(#terminal-line-1)">
+</text><text class="terminal-r7" x="24.4" y="68.8" textLength="317.2" clip-path="url(#terminal-line-2)">━━━━━━━━━━━━━━━━━━━━━━━━━╸</text><text class="terminal-r2" x="341.6" y="68.8" textLength="97.6" clip-path="url(#terminal-line-2)">━━━━━━━━</text><text class="terminal-r7" x="439.2" y="68.8" textLength="24.4" clip-path="url(#terminal-line-2)">╺━</text><text class="terminal-r1" x="488" y="68.8" textLength="12.2" clip-path="url(#terminal-line-2)">
+</text><text class="terminal-r8" x="24.4" y="93.2" textLength="24.4" clip-path="url(#terminal-line-3)">╭─</text><text class="terminal-r9" x="48.8" y="93.2" textLength="207.4" clip-path="url(#terminal-line-3)">&#160;Project&#160;Lazarus&#160;</text><text class="terminal-r8" x="256.2" y="93.2" textLength="183" clip-path="url(#terminal-line-3)">──────────────╮</text><text class="terminal-r1" x="488" y="93.2" textLength="12.2" clip-path="url(#terminal-line-3)">
+</text><text class="terminal-r12" x="36.6" y="117.6" textLength="109.8" clip-path="url(#terminal-line-4)">EverQuest</text><text class="terminal-r13" x="183" y="117.6" textLength="122" clip-path="url(#terminal-line-4)">…t_lazarus</text><text class="terminal-r12" x="329.4" y="117.6" textLength="97.6" clip-path="url(#terminal-line-4)">&#160;Change&#160;</text><text class="terminal-r14" x="451.4" y="117.6" textLength="12.2" clip-path="url(#terminal-line-4)">▆</text><text class="terminal-r1" x="488" y="117.6" textLength="12.2" clip-path="url(#terminal-line-4)">
+</text><text class="terminal-r12" x="36.6" y="142" textLength="48.8" clip-path="url(#terminal-line-5)">Maps</text><text class="terminal-r15" x="195.2" y="142" textLength="134.2" clip-path="url(#terminal-line-5)">Select&#160;maps</text><text class="terminal-r15" x="402.6" y="142" textLength="12.2" clip-path="url(#terminal-line-5)">▼</text><text class="terminal-r1" x="488" y="142" textLength="12.2" clip-path="url(#terminal-line-5)">
+</text><text class="terminal-r1" x="488" y="166.4" textLength="12.2" clip-path="url(#terminal-line-6)">
+</text><text class="terminal-r8" x="24.4" y="190.8" textLength="24.4" clip-path="url(#terminal-line-7)">╭─</text><text class="terminal-r9" x="48.8" y="190.8" textLength="109.8" clip-path="url(#terminal-line-7)">&#160;Folders&#160;</text><text class="terminal-r8" x="158.6" y="190.8" textLength="280.6" clip-path="url(#terminal-line-7)">──────────────────────╮</text><text class="terminal-r1" x="488" y="190.8" textLength="12.2" clip-path="url(#terminal-line-7)">
+</text><text class="terminal-r12" x="36.6" y="215.2" textLength="61" clip-path="url(#terminal-line-8)">VV&#160;MQ</text><text class="terminal-r13" x="183" y="215.2" textLength="122" clip-path="url(#terminal-line-8)">…llaMQ_EMU</text><text class="terminal-r12" x="329.4" y="215.2" textLength="97.6" clip-path="url(#terminal-line-8)">&#160;Change&#160;</text><text class="terminal-r1" x="488" y="215.2" textLength="12.2" clip-path="url(#terminal-line-8)">
+</text><text class="terminal-r16" x="0" y="239.6" textLength="24.4" clip-path="url(#terminal-line-9)">^q</text><text class="terminal-r12" x="24.4" y="239.6" textLength="61" clip-path="url(#terminal-line-9)">&#160;Quit</text><text class="terminal-r16" x="97.6" y="239.6" textLength="24.4" clip-path="url(#terminal-line-9)">^s</text><text class="terminal-r12" x="122" y="239.6" textLength="85.4" clip-path="url(#terminal-line-9)">&#160;Client</text><text class="terminal-r17" x="341.6" y="239.6" textLength="12.2" clip-path="url(#terminal-line-9)">▏</text><text class="terminal-r16" x="353.8" y="239.6" textLength="24.4" clip-path="url(#terminal-line-9)">^p</text><text class="terminal-r12" x="378.2" y="239.6" textLength="97.6" clip-path="url(#terminal-line-9)">&#160;palette</text>
+    </g>
+    </g>
+</svg>
