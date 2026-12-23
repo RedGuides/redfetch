@@ -89,65 +89,48 @@ def server_checks(context: servers.ServerContext, memory: laa.LaaStatus) -> Chec
 class RowButton(NamedTuple):
     """A button on one of the panel's rows: its tooltip, whether it's off, and what the row says beside it."""
 
-    tooltip: Content
+    tooltip: str
     disabled: bool
     wordings: tuple[str, ...] = ()  # the longest first. Run has none, since the Patcher row's are Get's.
 
 
 def patcher_button(context: servers.ServerContext, installed: bool, app) -> RowButton:
     """Get, on the Patcher row: off unless the server's patcher has a link and isn't in its folder yet."""
-    label, exe = context.label, context.patcher_exe
-    wordings = (exe, "Installed") if installed else ("Not installed",)
-    if patcher.has_download(context):
-        # Another server's download is no news here.
-        downloading = app.patcher_install_running and app.server_files_eqpath == context.eqpath
-        if downloading and not installed:
-            wordings = ("Downloading…",)
-        if app.laa_enable_running:
-            tooltip = "Wait for the 4GB memory change to finish."
-        elif downloading:
-            tooltip = f"Downloading the {label} patcher…"
-        elif installed:
-            tooltip = f"The {label} patcher is already in its EverQuest folder."
-        else:
-            tooltip = f"Download the {label} patcher into its EverQuest folder."
-        return RowButton(Content(tooltip), installed or app.server_files_busy, wordings)
-    if context.patcher_url:
+    exe = context.patcher_exe
+    downloadable = patcher.has_download(context)
+    if installed:
+        wordings = (exe, "Installed")
+    elif not downloadable and context.patcher_url:
         # Reachable only by hand-editing: a link with no file name to install or run.
-        tooltip = "This server's patcher entry needs a patcher_exe file name in settings.local.toml."
         wordings = ("Needs a file name in settings.local.toml", "Needs a file name")
-    elif exe:
+    elif not downloadable:
         # A patcher the user already has (from the client, or a friend): nothing to fetch.
-        tooltip = f"No download link for the {label} patcher: put {exe} in its EverQuest folder yourself."
-        if not installed:
-            wordings = (f"Put {exe} in its EverQuest folder", "Not found")
+        wordings = (f"Put {exe} in its EverQuest folder", "Not found")
+    elif app.patcher_install_running and app.server_files_eqpath == context.eqpath:
+        wordings = ("Downloading…",)
     else:
-        tooltip = "This server has no patcher, according to my settings.local.toml"
-        wordings = ("None",)
-    return RowButton(Content(tooltip), True, wordings)
+        wordings = ("Not installed",)
+    return RowButton(
+        f"Download the {context.label} patcher into its EverQuest folder.",
+        installed or not downloadable or app.server_files_busy, wordings,
+    )
 
 
 def run_patcher_button(app, playing: bool) -> RowButton:
     """Run, on the Patcher row: off until the patcher is in the folder of the server you're on."""
-    if not shortcuts.runnable_visible(PATCHER_SHORTCUT):
-        return RowButton(Content("This server has no patcher, according to my settings.local.toml"), True)
-    if not shortcuts.runnable_available(PATCHER_SHORTCUT):
-        return RowButton(Content("Get the patcher first, then run it."), True)
     # The shortcut is the active server's, like the Shortcuts tab's own.
-    return RowButton(Content(shortcuts.runnable_tooltip(PATCHER_SHORTCUT)), app.server_files_busy or not playing)
+    off = not playing or app.server_files_busy or not shortcuts.runnable_available(PATCHER_SHORTCUT)
+    return RowButton(shortcuts.runnable_tooltip(PATCHER_SHORTCUT), off)
 
 
-def eqhost_button(app) -> RowButton:
-    """Open, on the eqhost.txt row: off when the folder has no eqhost.txt, and while a server is being set up."""
-    if not shortcuts.openable_available(EQHOST_SHORTCUT):
-        return RowButton(
-            Content("No eqhost.txt in this server's EverQuest folder."), True,
-            ("Not in this EverQuest folder", "Not found"),
-        )
-    return RowButton(
-        Content(shortcuts.openable_tooltip(EQHOST_SHORTCUT)), app.provision_running,
-        ("Which login server EverQuest uses", "Login server"),
+def eqhost_button() -> RowButton:
+    """Open, on the eqhost.txt row: off when the folder has no eqhost.txt."""
+    found = shortcuts.openable_available(EQHOST_SHORTCUT)
+    wordings = (
+        ("Which login server EverQuest uses", "Login server") if found
+        else ("Not in this EverQuest folder", "Not found")
     )
+    return RowButton(shortcuts.openable_tooltip(EQHOST_SHORTCUT), not found, wordings)
 
 
 def laa_button(context: servers.ServerContext, memory: laa.LaaStatus, app) -> RowButton:
@@ -158,36 +141,20 @@ def laa_button(context: servers.ServerContext, memory: laa.LaaStatus, app) -> Ro
         laa.LaaState.ON: ("On: eqgame.exe can use up to 4GB", "On"),
         laa.LaaState.OFF: ("Off: eqgame.exe is limited to 2GB", "Off"),
     }[memory.state]
-    if app.laa_enable_running:
-        tooltip = "Setting the 4GB flag on eqgame.exe…"
-        if app.server_files_eqpath == context.eqpath:
-            wordings = ("Turning it on…",)
-    elif app.patcher_install_running:
-        # The patcher zip might carry an exe that already has the flag.
-        tooltip = "Wait for the patcher download to finish."
-    elif memory.state is laa.LaaState.HIDDEN:
-        tooltip = "Pick this server's EverQuest folder first."
-    elif memory.state is laa.LaaState.BLOCKED:
-        tooltip = memory.problem
-    elif memory.state is laa.LaaState.ON:
-        tooltip = "eqgame.exe can already use 4GB of memory."
-    else:
-        tooltip = (
-            f"Let {context.label}'s eqgame.exe use up to 4GB of memory. "
-            f"The original is kept as {laa.BACKUP_NAME}."
-        )
+    if app.laa_enable_running and app.server_files_eqpath == context.eqpath:
+        wordings = ("Turning it on…",)
+    tooltip = (
+        f"Let {context.label}'s eqgame.exe use up to 4GB of memory. "
+        f"The original is kept as {laa.BACKUP_NAME}."
+    )
     off = app.server_files_busy or memory.state is not laa.LaaState.OFF
-    return RowButton(Content(tooltip), off, wordings)
+    return RowButton(tooltip, off, wordings)
 
 
 def guide_button(context: servers.ServerContext) -> RowButton:
     """Open, on the Setup guide row, beside the name of the guide's site."""
     site = (urlsplit(context.guide).hostname or "").removeprefix("www.")
-    tooltip = (
-        f"Open {context.label}'s setup guide in your browser." if context.guide
-        else "This server has no guide, according to my settings.local.toml"
-    )
-    return RowButton(Content(tooltip), not context.guide, (site, ""))
+    return RowButton(f"Open {context.label}'s setup guide in your browser.", not context.guide, (site, ""))
 
 
 class ServerRow(NamedTuple):
@@ -215,8 +182,8 @@ def ready_row(slug: str, label: str, eqpath: str, env: str) -> ServerRow:
     return row._replace(todo=checks.count(False) if eqpath else 0)
 
 
-def server_rows(env: str, eq_path: str, setting_up: str = "",
-                label: str = "") -> tuple[list[ServerRow], list[ServerRow]]:
+def server_rows(env: str, eq_path: str, setting_up: str,
+                label: str) -> tuple[list[ServerRow], list[ServerRow]]:
     """The client's servers as the list groups them: yours, the bare setup first, then the ones to add.
 
     A server being set up is one of yours, under `label` until it has an entry of its own.
@@ -289,9 +256,9 @@ class ServerList(OptionList):
     rows: dict[str, ServerRow] = {}
 
     def show(self, yours: list[ServerRow], addable: list[ServerRow], opening: str, *,
-             stay: bool = True) -> None:
+             stay: bool) -> None:
         """List the rows, highlighting `opening` unless the highlight can stay on the server it's on."""
-        previous = self.highlighted_option.id if stay and self.highlighted_option else None
+        previous = self.highlighted_option.id if stay else None
         self.rows = {row.slug: row for row in (*yours, *addable)}
         options = [self._option(row) for row in yours]
         if addable:
@@ -380,25 +347,22 @@ class ServersTab(ScrollableContainer):
                         Button("Open", id="server_eqhost", compact=True),
                         id="eqhost_row", classes="-status",
                     )
-                    guide = Button("↗ Open", id="server_guide", compact=True)
-                    guide.hint = "Open this server's setup guide in your browser."
                     yield Check(
-                        "Setup guide", StatusValue(id="guide_status"), guide,
+                        "Setup guide", StatusValue(id="guide_status"),
+                        Button("↗ Open", id="server_guide", compact=True),
                         id="guide_row", classes="-status",
                     )
                 with HorizontalGroup(id="server_foot"):
-                    rename = Button(
+                    yield Button(
                         "Rename", id="server_rename", compact=True,
                         tooltip="Give this server another short name.",
                     )
-                    rename.hint = "Give a custom server another short name."
-                    yield rename
                     remove = Button("Remove", id="server_delete", compact=True)
                     remove.hint = "Forget a server's settings. Nothing on disk is deleted."
                     yield remove
                 # Only visible during a provision, which is the one action long enough to watch.
                 with VerticalGroup(id="server_provision"):
-                    with HorizontalGroup(id="server_provision_row"):
+                    with HorizontalGroup():
                         # markup=False: the labels quote server names and paths.
                         yield Label("", id="provision_status", markup=False)
                         yield ProgressBar(
@@ -485,8 +449,6 @@ class ServersTab(ScrollableContainer):
         env = app.current_env
         server_list = self.query_one(ServerList)
         row = server_list.highlighted_row
-        if row is None:
-            return
         # A setup keeps the list on the server it's for.
         self.query("#server_list, #server_add").set(disabled=app.provision_running)
         server_list.hint = LOOKS[row.state].hint
@@ -530,17 +492,17 @@ class ServersTab(ScrollableContainer):
         buttons = {
             "patcher": patcher_button(context, bool(checks.patcher), app),
             "run_patcher": run_patcher_button(app, playing),
-            "eqhost": eqhost_button(app),
+            "eqhost": eqhost_button(),
             "laa": laa_button(context, memory, app),
             "guide": guide_button(context),
         }
         for name, state in buttons.items():
             button = self.query_one(f"#server_{name}", Button)
-            button.tooltip, button.disabled = state.tooltip, state.disabled
+            button.tooltip, button.disabled = Content(state.tooltip), state.disabled
             if state.wordings:
                 self.query_one(f"#{name}_status", StatusValue).wordings = state.wordings
-        # Change follows it too, and a setup keeps its folder fixed.
-        self.query_one("#select_server_eq_path", Button).disabled = not playing or app.provision_running
+        # Change follows it too.
+        self.query_one("#select_server_eq_path", Button).disabled = not playing
         # A row has a button only while there's something for it to do.
         for button in self.query("#server_rows Button").results(Button):
             button.display = not button.disabled
@@ -688,7 +650,7 @@ class ServersTab(ScrollableContainer):
         slug = self.query_one(ServerList).highlighted_row.slug
 
         def done(new_slug: str | None) -> None:
-            if not new_slug or new_slug == slug or self._busy():
+            if not new_slug or self._busy():
                 return
             try:
                 servers.rename_server(slug, new_slug, env=env)

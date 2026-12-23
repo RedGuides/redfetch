@@ -172,68 +172,40 @@ def _context(tmp_path, **kwargs):
 
 def test_patcher_button_enabled_for_the_active_server(tmp_path):
     button = _patcher_button(context=_context(tmp_path))
-    assert button.disabled is False
-    assert "Download the Project Lazarus patcher" in button.tooltip.plain
+    assert (button.disabled, button.wordings) == (False, ("Not installed",))
+    assert button.tooltip == "Download the Project Lazarus patcher into its EverQuest folder."
 
 
 def test_patcher_button_disabled_once_installed(tmp_path):
     (tmp_path / "LazarusPatcherCLI.exe").write_bytes(b"MZ")
     button = _patcher_button(context=_context(tmp_path))
-    assert button.disabled is True
-    assert "already" in button.tooltip.plain
-
-
-def test_patcher_button_disabled_on_the_bare_setup(tmp_path):
-    """No entry behind it, so no patcher_url — the data hides the action, not a branch."""
-    bare = _context(tmp_path, label=config.BARE_SERVER_LABEL,
-                    patcher_url="", patcher_exe="")
-    button = _patcher_button(context=bare)
-    assert button.disabled is True
-    assert "no patcher" in button.tooltip.plain
+    assert (button.disabled, button.wordings) == (True, ("LazarusPatcherCLI.exe", "Installed"))
 
 
 def test_patcher_button_disabled_while_downloading(tmp_path):
     button = _patcher_button(context=_context(tmp_path), running=True)
-    assert button.disabled is True
-    assert "Downloading" in button.tooltip.plain
+    assert (button.disabled, button.wordings) == (True, ("Downloading…",))
 
 
 def test_another_servers_download_is_no_news_here(tmp_path):
     """The panel follows the highlight, so it can be on a server the download isn't for.
     Get still waits, since only one server's files change at a time."""
     button = _patcher_button(context=_context(tmp_path), running=True, elsewhere=True)
-    assert button.disabled is True
-    assert "Downloading" not in button.tooltip.plain
-
-
-def test_patcher_button_keeps_free_text_labels_literal(tmp_path):
-    """Tooltips are a markup sink, and escape() misses any tag that isn't [a-z#/@]-initial.
-
-    'PEQ [TAKP]' is a real emu server's name: escape() leaves it untouched and the
-    tooltip then renders 'PEQ ' — silent text loss, no exception.
-    """
-    button = _patcher_button(context=_context(tmp_path, label="PEQ [TAKP]"))
-    assert button.disabled is False
-    assert button.tooltip.plain == (
-        "Download the PEQ [TAKP] patcher into its EverQuest folder."
-    )
+    assert (button.disabled, button.wordings) == (True, ("Not installed",))
 
 
 def test_patcher_button_names_the_missing_exe(tmp_path):
     """A hand-edited URL-only entry names what's missing instead of playing dead."""
-    half = _context(tmp_path, patcher_exe="")
-    button = _patcher_button(context=half)
+    button = _patcher_button(context=_context(tmp_path, patcher_exe=""))
     assert button.disabled is True
-    assert "patcher_exe" in button.tooltip.plain
+    assert button.wordings[0] == "Needs a file name in settings.local.toml"
 
 
 def test_patcher_button_explains_a_patcher_with_no_link(tmp_path):
     """An exe-only entry (a patcher from a friend) has nothing to fetch: say where to put it."""
-    own = _context(tmp_path, patcher_url="")
-    button = _patcher_button(context=own)
+    button = _patcher_button(context=_context(tmp_path, patcher_url=""))
     assert button.disabled is True
-    assert "LazarusPatcherCLI.exe" in button.tooltip.plain
-    assert "download link" in button.tooltip.plain
+    assert button.wordings[0] == "Put LazarusPatcherCLI.exe in its EverQuest folder"
 
 
 @pytest.mark.parametrize(
@@ -527,18 +499,13 @@ def _run_patcher_button(monkeypatch, *, context, **flags):
 
 
 def test_run_patcher_button_names_the_exe_in_its_tooltip(monkeypatch, tmp_path):
-    """The label is fixed, so only the hover text says what this launches.
-
-    A custom server's exe name is user-authored, and [brackets] are legal in a
-    Windows file name. The tag has to be uppercase-initial to be worth testing:
-    escape() already covers [x86], so only [TAKP] tells Content from escape().
-    """
+    """The label is fixed, so only the hover text says what this launches."""
     (tmp_path / "PEQ [TAKP] Patcher.exe").write_bytes(b"MZ")
     context = _context(tmp_path, patcher_exe="PEQ [TAKP] Patcher.exe")
     button = _run_patcher_button(monkeypatch, context=context)
 
     assert button.disabled is False
-    assert button.tooltip.plain == "PEQ [TAKP] Patcher.exe - Run the emu server's own patcher."
+    assert button.tooltip == "PEQ [TAKP] Patcher.exe - Run the emu server's own patcher."
 
 
 @pytest.mark.parametrize(
@@ -550,12 +517,12 @@ def test_run_patcher_button_waits_while_server_files_change(monkeypatch, tmp_pat
     assert _run_patcher_button(monkeypatch, context=context, **{flag: True}).disabled is True
 
 
-def _eqhost_button(monkeypatch, *, eq_dir=None, provisioning=False):
+def _eqhost_button(monkeypatch, *, eq_dir=None):
     """What eqhost_button gives Open, against the real shortcuts registry."""
     # The registry captured _eq_dir at import, so the folder has to arrive through config.
     monkeypatch.setattr(tui_servers.shortcuts.config, "active_settings",
                         lambda: {"EQPATH": eq_dir or ""})
-    return tui_servers.eqhost_button(SimpleNamespace(provision_running=provisioning))
+    return tui_servers.eqhost_button()
 
 
 def _with_eqhost(tmp_path, host=LAZ):
@@ -568,13 +535,12 @@ def _with_eqhost(tmp_path, host=LAZ):
 def test_eqhost_button_names_the_login_server_in_use(monkeypatch, tmp_path):
     button = _eqhost_button(monkeypatch, eq_dir=str(_with_eqhost(tmp_path)))
     assert button.disabled is False
-    assert LAZ in button.tooltip.plain
+    assert LAZ in button.tooltip
 
 
 def test_eqhost_button_is_dead_without_a_file_to_open(monkeypatch, tmp_path):
     button = _eqhost_button(monkeypatch, eq_dir=str(_eq_folder(tmp_path)))
-    assert button.disabled is True
-    assert "No eqhost.txt" in button.tooltip.plain
+    assert (button.disabled, button.wordings) == (True, ("Not in this EverQuest folder", "Not found"))
 
 
 def test_eqhost_button_waits_for_a_folder(monkeypatch, tmp_path):
@@ -582,17 +548,11 @@ def test_eqhost_button_waits_for_a_folder(monkeypatch, tmp_path):
     assert button.disabled is True
 
 
-def test_eqhost_button_waits_out_a_provision(monkeypatch, tmp_path):
-    button = _eqhost_button(
-        monkeypatch, eq_dir=str(_with_eqhost(tmp_path)), provisioning=True)
-    assert button.disabled is True
-
-
 def test_eqhost_button_keeps_free_text_literal(monkeypatch, tmp_path):
     """A hand-edited Host line reaches the tooltip verbatim, brackets and all."""
     button = _eqhost_button(
         monkeypatch, eq_dir=str(_with_eqhost(tmp_path, host="[TAKP]:5999")))
-    assert "[TAKP]:5999" in button.tooltip.plain
+    assert "[TAKP]:5999" in button.tooltip
 
 
 def test_pressing_the_eqhost_button_opens_the_shortcut():
@@ -628,9 +588,7 @@ def _laa_button(*, context, running=False, enabling=False):
 
 def test_laa_button_waits_for_a_folder(tmp_path):
     button = _laa_button(context=_context(tmp_path, eqpath=""))
-    assert button.disabled is True
-    assert "folder first" in button.tooltip.plain
-    assert "Settings tab" not in button.tooltip.plain
+    assert (button.disabled, button.wordings) == (True, ("Needs an EverQuest folder", "No folder"))
 
 
 def test_laa_button_names_a_folder_that_isnt_everquest(tmp_path):
@@ -638,27 +596,26 @@ def test_laa_button_names_a_folder_that_isnt_everquest(tmp_path):
     plain.mkdir()
     button = _laa_button(context=_context(tmp_path, eqpath=str(plain)))
     assert button.disabled is True
-    assert "eqgame.exe" in button.tooltip.plain
+    assert "eqgame.exe" in button.wordings[0]
 
 
 def test_laa_button_blocks_on_an_exe_that_isnt_a_program(tmp_path):
     button = _laa_button(context=_context(tmp_path, eqpath=str(_eq_folder(tmp_path))))
     assert button.disabled is True
-    assert "Windows program" in button.tooltip.plain
+    assert "Windows program" in button.wordings[0]
 
 
 def test_laa_button_settles_when_the_flag_is_already_on(tmp_path):
     folder = _laa_folder(tmp_path, laa_on=True)
     button = _laa_button(context=_context(tmp_path, eqpath=str(folder)))
-    assert button.disabled is True
-    assert "already use 4GB" in button.tooltip.plain
+    assert (button.disabled, button.wordings) == (True, ("On: eqgame.exe can use up to 4GB", "On"))
 
 
 def test_laa_button_offers_the_change(tmp_path):
     folder = _laa_folder(tmp_path)
     button = _laa_button(context=_context(tmp_path, eqpath=str(folder)))
     assert button.disabled is False
-    assert "4GB" in button.tooltip.plain and "eqgame.exe.bak" in button.tooltip.plain
+    assert "4GB" in button.tooltip and "eqgame.exe.bak" in button.tooltip
 
 
 def test_laa_button_works_for_the_bare_setup(tmp_path):
@@ -673,21 +630,12 @@ def test_laa_button_waits_out_a_patcher_download(tmp_path):
     folder = _laa_folder(tmp_path)
     button = _laa_button(context=_context(tmp_path, eqpath=str(folder)), running=True)
     assert button.disabled is True
-    assert "patcher download" in button.tooltip.plain
 
 
 def test_laa_button_waits_out_its_own_run(tmp_path):
     folder = _laa_folder(tmp_path)
     button = _laa_button(context=_context(tmp_path, eqpath=str(folder)), enabling=True)
-    assert button.disabled is True
-    assert "Setting the 4GB flag" in button.tooltip.plain
-
-
-def test_laa_button_keeps_free_text_literal(tmp_path):
-    folder = _laa_folder(tmp_path)
-    button = _laa_button(
-        context=_context(tmp_path, eqpath=str(folder), label="PEQ [TAKP]"))
-    assert "PEQ [TAKP]" in button.tooltip.plain
+    assert (button.disabled, button.wordings) == (True, ("Turning it on…",))
 
 
 def _laa_app(**flags):
@@ -736,7 +684,6 @@ def test_patcher_button_waits_out_a_laa_change(tmp_path):
     """Mirror of the 4GB button's courtesy: both rewrite eqgame.exe."""
     button = _patcher_button(context=_context(tmp_path), enabling=True)
     assert button.disabled is True
-    assert "4GB memory" in button.tooltip.plain
 
 
 def test_laa_worker_resets_the_latch(monkeypatch, tmp_path):

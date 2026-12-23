@@ -137,7 +137,6 @@ class SettingsTab(ScrollableContainer):
                 id="eq_maps",
                 prompt="Select maps",
                 allow_blank=True,
-                value=self.app.get_current_eq_maps_value(),
                 compact=True,
             ),
             id="maps_row",
@@ -151,7 +150,6 @@ class SettingsTab(ScrollableContainer):
     def compose(self) -> ComposeResult:
         env = self.app.current_env
         env_settings = config.settings.from_env(env)
-        launching = set(shortcuts.get_post_update_targets(env))
         # EQPATH and maps are per server (servers.SERVER_SLOT_PATHS), so they get the server's own section.
         server_scoped = self.server_scoped = self.app.active_server is not None
 
@@ -171,7 +169,6 @@ class SettingsTab(ScrollableContainer):
                     tooltip="Go back to the default folder. Nothing is moved or deleted.",
                 ),
                 short="VV MQ",
-                absent="Not found for this client",
                 about="Your MacroQuest folder",
                 tooltip=(
                     "The default should be fine, but if you already have a MQ "
@@ -193,7 +190,7 @@ class SettingsTab(ScrollableContainer):
                 tooltip="Your clean copy of EverQuest RoF2: a zip, an iso, a DVD drive or a folder that no server has patched.",
                 help=CLEAN_SOURCE_HELP,
             )
-        with VerticalGroup(id="download_settings", classes="settings_section") as section:
+        with VerticalGroup(classes="settings_section") as section:
             section.border_title = "Downloads"
             if not server_scoped:
                 yield self._maps()
@@ -232,12 +229,12 @@ class SettingsTab(ScrollableContainer):
                 about="Scripts RedGuides staff recommend",
                 help=STAFF_PICKS_HELP,
             )
-        with VerticalGroup(id="vvmq_settings", classes="settings_section") as section:
+        with VerticalGroup(classes="settings_section") as section:
             section.border_title = "Very Vanilla MQ"
             yield Setting(
                 LAUNCH_NAME,
                 *(
-                    Checkbox(label, value=(value in launching), id=f"launch_{value}", compact=True)
+                    Checkbox(label, id=f"launch_{value}", compact=True)
                     for value, label in shortcuts.POST_UPDATE_LABELS.items()
                 ),
                 id="post_update_launch",
@@ -249,7 +246,7 @@ class SettingsTab(ScrollableContainer):
                 Switch(id="auto_update", value=utils.is_auto_update_enabled()),
                 about="Update quietly each time Very Vanilla MQ starts",
             )
-        with VerticalGroup(id="redfetch_settings", classes="settings_section") as section:
+        with VerticalGroup(classes="settings_section") as section:
             section.border_title = "redfetch"
             if sys.platform == "win32":
                 yield Setting(
@@ -344,7 +341,7 @@ class SettingsTab(ScrollableContainer):
                 servers.server_label(app.active_server, env))
 
         self.query_one("#eq_path", FolderValue).path = env_settings.EQPATH or ""
-        self.query_one("#vvmq_path", FolderValue).path = utils.get_vvmq_path() or ""
+        self.query_one("#vvmq_path", FolderValue).path = utils.get_vvmq_path()
         vvmq = env_settings.SPECIAL_RESOURCES[utils.get_current_vvmq_id()]
         self.query_one("#vvmq_path_row").set_class(bool(vvmq.get("custom_path")), "-custom")
         self.query_one("#dl_path", FolderValue).path = (
@@ -360,8 +357,6 @@ class SettingsTab(ScrollableContainer):
 
         myseq_id = utils.get_current_myseq_id()
         self.query_one("#maps_row", Setting).needs("" if app.eq_path else "Needs an EverQuest folder")
-        self.query_one("#navmesh_row", Setting).needs(
-            "" if utils.get_vvmq_path() else "Needs a Very Vanilla MQ folder")
         self.query_one("#myseq_row", Setting).needs("" if myseq_id else "Not for this client")
 
         # Keep the per-env launch toggles from writing back during app sync.
@@ -387,16 +382,14 @@ class SettingsTab(ScrollableContainer):
             level = "couldn't verify your level"
         self.query_one("#settings_username", Label).update(Content(app.username))
         self.query_one("#settings_level", Label).update(level)
-        self.query_one("#account_who").display = bool(app.username or level)
+        self.query_one("#account_who").display = bool(level)
 
         self._fit()
 
     async def recompose(self) -> None:
+        await super().recompose()
+        self._rebuilding = False
         # Watchers can fire mid-teardown, after the children are gone.
-        try:
-            await super().recompose()
-        finally:
-            self._rebuilding = False
         if self.children:
             self._recompute()
 
@@ -455,24 +448,14 @@ class SettingsTab(ScrollableContainer):
     def handle_staff_picks_changed(self, event: Switch.Changed) -> None:
         """Opt every staff pick for this client in or out."""
         env = self.app.current_env
-        pack_ids = get_staff_pick_ids_for_env(env)
-        if not pack_ids:
-            self.app.notify(f"No staff picks configured for {config.ENVS[env]}", severity="warning")
-            return
-
         current_specials = config.settings.from_env(env).SPECIAL_RESOURCES
-
-        changed = False
-        for rid in pack_ids:
-            current_opt_in = current_specials[rid].get("opt_in", False)
-            if current_opt_in != event.value:
+        for rid in get_staff_pick_ids_for_env(env):
+            if current_specials[rid].get("opt_in", False) != event.value:
                 config.update_setting(['SPECIAL_RESOURCES', rid, 'opt_in'], event.value, env=env)
-                changed = True
 
-        if changed:
-            self.app.forget_update_count()
-            state = "enabled" if event.value else "disabled"
-            self.app.notify(f"Staff picks for {config.ENVS[env]} are now {state}")
+        self.app.forget_update_count()
+        state = "enabled" if event.value else "disabled"
+        self.app.notify(f"Staff picks for {config.ENVS[env]} are now {state}")
 
     @on(Switch.Changed, "#navmesh, #ui_downloads, #auto_update")
     def handle_setting_switch_changed(self, event: Switch.Changed) -> None:
@@ -497,8 +480,7 @@ class SettingsTab(ScrollableContainer):
 
     @on(Select.Changed, "#eq_maps")
     def handle_eq_maps_changed(self, event: Select.Changed) -> None:
-        if event.value != self.app.get_current_eq_maps_value():
-            self.app.update_eq_maps_settings(event.value)
+        self.app.update_eq_maps_settings(event.value)
 
     @on(Checkbox.Changed, "#post_update_launch Checkbox")
     def handle_launch_toggle_changed(self, event: Checkbox.Changed) -> None:

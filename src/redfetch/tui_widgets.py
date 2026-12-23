@@ -42,7 +42,7 @@ def item_text(item: Widget | None, *attrs: str) -> "VisualType | None":
     """What the item has under the first of attrs it sets, or else what the nearest widget around it has."""
     for node in item.ancestors_with_self if item else ():
         for attr in attrs:
-            if isinstance(node, Widget) and (text := getattr(node, attr, None)):
+            if text := getattr(node, attr, None):
                 return text
     return None
 
@@ -131,7 +131,6 @@ class FolderValue(Widget):
     def __init__(self, absent: str, id: str) -> None:
         super().__init__(id=id)
         self.absent = absent
-        self.add_class("-absent")
 
     def watch_path(self, path: str) -> None:
         self.set_class(not path, "-absent")
@@ -157,14 +156,17 @@ class Setting(HorizontalGroup):
                  tooltip: str = "", help: str = "", id: str | None = None,
                  classes: str | None = None) -> None:
         super().__init__(id=id, classes=classes)
-        self._name, self._short, self._controls, self._about = name, short or name, controls, about
+        self._title = name
+        self._short = short or name
+        self._controls = controls
+        self._about = about
         self.hint = about
         self.tooltip = tooltip or None
         if help:
             self.HELP = help
 
     def compose(self) -> ComposeResult:
-        yield Label(self._name, classes="setting_name")
+        yield Label(self._title, classes="setting_name")
         with HorizontalGroup(classes="setting_control"):
             yield from self._controls
         yield Label(self._about, classes="setting_about")
@@ -172,7 +174,7 @@ class Setting(HorizontalGroup):
     def shorten(self, snug: bool) -> None:
         """Go by the short name where the tab is narrow."""
         for name in self.query(".setting_name").results(Label):
-            name.update(self._short if snug else self._name)
+            name.update(self._short if snug else self._title)
 
     def needs(self, reason: str) -> None:
         """Dim the row and say what it's waiting on in place of what it's for; "" puts it back."""
@@ -222,7 +224,7 @@ def pick_clean_source(app: App, start: str, picked: Callable[[str], None]) -> No
     def chosen(kind: str | None) -> None:
         if kind is None:
             return
-        location = utils.nearest_dir(start.strip())
+        location = utils.nearest_dir(start)
         picker = (
             FolderPicker(location=location) if kind == "folder"
             else FileOpen(location=location, filters=clean_source_filters())

@@ -132,8 +132,7 @@ class Redfetch(App):
     # Reactive state: neutral defaults here, real values from __init__ and the startup workers
     interface_running: reactive[bool] = reactive(False, bindings=True)
     is_updating: reactive[bool] = reactive(False)
-    # An update's downloads, as the sync reports them; visible once it has a total
-    progress_visible: reactive[bool] = reactive(False)
+    # An update's downloads, as the sync reports them
     progress_total: reactive[int] = reactive(0)
     progress_done: reactive[int] = reactive(0)
     progress_title: reactive[str] = reactive("")
@@ -197,7 +196,7 @@ class Redfetch(App):
         # Set before compose: the tabs read these, and widgets with a CSS transition miss a later theme.
         self.set_reactive(Redfetch.current_env, config.settings.ENV)
         self.load_env_state()
-        self.theme = config.settings.get('THEME', 'textual-dark')
+        self.theme = config.settings.THEME
 
     def compose(self) -> ComposeResult:
         # The tabs come first, so the header's buttons and dropdown are last in the focus order.
@@ -336,15 +335,14 @@ class Redfetch(App):
         self.apply_servers_tab_visibility()
 
         # Apply theme for new environment
-        self.theme = config.settings.from_env(new).get('THEME', 'textual-dark')
+        self.theme = config.settings.from_env(new).THEME
 
         self.check_mq_status_worker()
         self.notify(f"Client: {config.ENVS[new]}")
 
     def watch_theme(self, theme: str) -> None:
         """Save theme preference when it changes."""
-        current_theme = config.settings.get('THEME', 'textual-dark')
-        if theme != current_theme:
+        if theme != config.settings.THEME:
             try:
                 config.update_setting(['THEME'], theme)
             except Exception as e:
@@ -480,32 +478,31 @@ class Redfetch(App):
             )
 
     def set_clean_source(self, path: str) -> None:
-        """Save the clean RoF2 copy, or forget it when the path is empty."""
+        """Save the clean RoF2 copy."""
         try:
             provision.set_clean_source(path)
         except provision.ProvisionError as exc:
             # A source redfetch can't read, or a folder that's already serving a server.
             self.notify(str(exc), severity="error", markup=False)
             return
-        self.notify("RoF2 copy updated" if path else "RoF2 copy cleared")
+        self.notify("RoF2 copy updated")
 
     def set_vvmq_path(self, path: str) -> None:
         """Save where Very Vanilla MQ lives, or go back to the default when the path is empty."""
         vvmq_id = utils.get_current_vvmq_id()
-        if vvmq_id:
-            try:
-                config.update_setting(['SPECIAL_RESOURCES', vvmq_id, 'custom_path'], path, env=self.current_env)
-                self.forget_update_count()
+        try:
+            config.update_setting(['SPECIAL_RESOURCES', vvmq_id, 'custom_path'], path, env=self.current_env)
+            self.forget_update_count()
+            self.notify(
+                "Very Vanilla MQ folder updated" if path else "Very Vanilla MQ folder back to the default")
+            if detecteq.is_valid_eq_dir(path):
                 self.notify(
-                    "Very Vanilla MQ folder updated" if path else "Very Vanilla MQ folder back to the default")
-                if detecteq.is_valid_eq_dir(path):
-                    self.notify(
-                        "Heads up: eqgame.exe is in this folder, so it looks like your EverQuest folder. MacroQuest shouldn't live inside EverQuest.",
-                        severity="warning",
-                    )
-                self._notify_next_sync()
-            except ValidationError as e:
-                self.notify(f"Invalid Very Vanilla MQ folder: {e}", severity="error", markup=False)
+                    "Heads up: eqgame.exe is in this folder, so it looks like your EverQuest folder. MacroQuest shouldn't live inside EverQuest.",
+                    severity="warning",
+                )
+            self._notify_next_sync()
+        except ValidationError as e:
+            self.notify(f"Invalid Very Vanilla MQ folder: {e}", severity="error", markup=False)
 
     @work(exit_on_error=False)  # not worth closing the app over
     async def _offer_eq_folder(self) -> None:
@@ -570,10 +567,9 @@ class Redfetch(App):
             config.settings.from_env(self.current_env).get('AUTO_RUN_VVMQ'))
 
     def handle_toggle_auto_run_vvmq(self, value: str) -> None:
-        if self.auto_run_vvmq() != value:
-            config.update_setting(['AUTO_RUN_VVMQ'], value, env=self.current_env)
-            will = "will" if value == "always" else "won't"
-            self.notify(f"Very Vanilla MQ {will} start after updates.")
+        config.update_setting(['AUTO_RUN_VVMQ'], value, env=self.current_env)
+        will = "will" if value == "always" else "won't"
+        self.notify(f"Very Vanilla MQ {will} start after updates.")
 
     def update_eq_maps_settings(self, selected_value) -> None:
         utils.set_eq_maps(selected_value)
@@ -628,7 +624,7 @@ class Redfetch(App):
             return
         try:
             notices = servers.switch_server(slug)
-        except (servers.ServerSwitchError, ValueError) as exc:
+        except ValueError as exc:
             self.notify(str(exc), severity="error", markup=False)
             return
         for notice in notices:
@@ -643,7 +639,7 @@ class Redfetch(App):
             return
         try:
             notices = servers.switch_to_generic(env)
-        except (servers.ServerSwitchError, ValueError) as exc:
+        except ValueError as exc:
             self.notify(str(exc), severity="error", markup=False)
             return
         for notice in notices:
@@ -654,8 +650,6 @@ class Redfetch(App):
     def install_patcher(self, context: servers.ServerContext) -> None:
         """Fetch a server's own patcher into its EverQuest folder."""
         if self.server_files_busy:
-            return
-        if not patcher.has_download(context):
             return
         self.server_files_eqpath = context.eqpath
         self.patcher_install_running = True
@@ -717,7 +711,7 @@ class Redfetch(App):
         self._provision_cancel = threading.Event()
         self.provision_cancellable = True
         self.provision_slug = payload["slug"]
-        self.provision_label = payload.get("label") or servers.server_label(payload["slug"], self.current_env)
+        self.provision_label = payload["label"] or servers.server_label(payload["slug"], self.current_env)
         self.provision_running = True
         self._provision_worker(payload, env=self.current_env, switch_after=switch_after)
 
@@ -934,10 +928,8 @@ class Redfetch(App):
             outcome = await self.run_synchronization()
             # Decide and ask while is_updating still blocks client switches and a second update.
             pending = await post_update.prepare(outcome)
-            self.progress_visible = False
             if outcome:
-                plan = outcome.execution_plan
-                self.nothing_installed = bool(plan and plan.nothing_installed())
+                self.nothing_installed = outcome.execution_plan.nothing_installed()
                 self.update_count = 0
             self.watched_flash = self._report_outcome(outcome)
             offering = pending.decision is not post_update.Decision.NONE
@@ -950,7 +942,7 @@ class Redfetch(App):
             if outcome:
                 self.set_timer(6, self._clear_watched_flash)
         finally:
-            self.progress_visible = False
+            self.progress_total = 0
             self._offer_active = False
             self.is_updating = False
         if outcome:
@@ -974,7 +966,6 @@ class Redfetch(App):
                 self.progress_title = title or resource_id
             case ("done", _, _):
                 self.progress_done += 1
-        self.progress_visible = self.progress_total > 0
 
     async def run_synchronization(self, resource_ids=None) -> SyncOutcome:
         try:
@@ -1044,7 +1035,7 @@ class Redfetch(App):
         try:
             outcome = await self.run_synchronization([resource_id])
         finally:
-            self.progress_visible = False
+            self.progress_total = 0
             self.is_updating = False
         if not self.is_running:  # quitting cancels the sync, and the input is gone
             return
@@ -1145,7 +1136,7 @@ class Redfetch(App):
         if counted == (self.current_env, self.active_server):  # or the count is for one they've since left
             plan = prepared.execution_plan
             count, summary = _startup_update_summary(plan)
-            self.nothing_installed = not count and plan.nothing_installed()
+            self.nothing_installed = plan.nothing_installed()
             self.update_count = count
             print(summary)
         self._offer_maps()

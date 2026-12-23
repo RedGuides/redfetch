@@ -41,9 +41,6 @@ class _TuiPostUpdate:
     async def ask_cold_start(self) -> post_update.ColdStartChoice:
         return "no"  # never asked: the checkbox on Fetch decides a cold start
 
-    def auto_run_persisted(self, value: str) -> None:
-        pass  # only an asked cold start persists
-
     async def wait_for_eq_close(self) -> bool:
         return await self.app.push_screen_wait(CloseEQScreen())
 
@@ -58,15 +55,10 @@ class QuestionScreen(ModalScreen[ScreenResultType]):
         with Vertical(id="question"):
             with Vertical(id="question_body"):
                 yield from self.compose_question()
-            yield from self.compose_foot()
             yield Label(self.HINT, id="question_hint")
 
     def compose_question(self) -> ComposeResult:
         """The sentence, the line about it, and the answers."""
-        yield from ()
-
-    def compose_foot(self) -> ComposeResult:
-        """What stays put under a question long enough to scroll."""
         yield from ()
 
 

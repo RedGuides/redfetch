@@ -292,7 +292,7 @@ def test_a_finished_update_is_reported_under_a_dialog(app, monkeypatch):
         app.update_count = 5
         app.handle_update_watched()
         app.push_screen(tui_modals.UninstallScreen())
-        await _until(pilot, lambda: app.progress_visible)
+        await _until(pilot, lambda: app.progress_total)
         assert (app.progress_total, app.progress_done) == (2, 1)
         assert _card(app)[:3] == ("Updating 2 of 2", "", "50%")
         finish.set()
@@ -417,7 +417,7 @@ def test_patch_day_still_shows_an_update_and_its_stop(app, monkeypatch):
     async def steps(pilot):
         app.mq_down = True
         app.handle_update_watched()
-        await _until(pilot, lambda: app.progress_visible)
+        await _until(pilot, lambda: app.progress_total)
         assert _card(app) == ("Updating 2 of 2", "", "50%", "Stop 🛑")
         assert not app.query_one("#update_watched", Button).disabled
         finish.set()
@@ -454,7 +454,7 @@ def test_the_restart_question_holds_the_update_until_its_answered(app, monkeypat
         app.handle_update_watched()
         await _until(pilot, lambda: isinstance(app.screen, tui_modals.RestartVVMQScreen))
         await pilot.pause()  # laid out, so the click lands
-        assert app.is_updating and not app.progress_visible
+        assert app.is_updating
         assert _card(app) == ("Finishing update… 🏁", "", "", "Stop")
         assert app.query_one("#update_watched", Button).disabled
         await pilot.click("#yesmq")
@@ -1188,7 +1188,10 @@ def test_the_panel_is_about_the_highlighted_server(app, monkeypatch):
         assert app.query_one("#server_switch", Button).label.plain == "Switch to PEQ [TAKP]"
         assert app.query_one("#server_delete", Button).label.plain == "Remove"
         assert (app.query_one("#laa_row", tui_widgets.Check).done, _text(app, "#laa_row .check_mark")) == (False, "!")
-        assert app.query_one("#server_laa", Button).region  # what's left to do can be done from here
+        allow = app.query_one("#server_laa", Button)
+        assert allow.region  # what's left to do can be done from here
+        # A tooltip parses markup, where "[TAKP]" would read as a style and go missing.
+        assert allow.tooltip.plain.startswith("Let PEQ [TAKP]'s eqgame.exe use up to 4GB")
 
         assert await highlight("lazarus") == ("PROJECT LAZARUS", " Not set up ")
         assert shown(*parts) == [False, True, False, False, False, False, False]
@@ -2110,7 +2113,7 @@ def test_resizing_moves_things_without_rebuilding_them(app, monkeypatch):
         tabs.active = "shortcuts"
         box.value = "123"
         app.handle_update_watched()
-        await _until(pilot, lambda: app.progress_visible)
+        await _until(pilot, lambda: app.progress_total)
 
         async def resize(width, height, layout, done, under_way):
             await pilot.resize_terminal(width, height)
@@ -2436,7 +2439,7 @@ def test_the_button_fills_as_the_update_goes(app, monkeypatch):
         assert (button.progress, button.size.height) == (None, 3)
 
         app.handle_update_watched()
-        await _until(pilot, lambda: app.progress_visible)
+        await _until(pilot, lambda: app.progress_total)
         await pilot.pause()
         assert (button.progress, button.size) == (0.5, Size(56, 5))
         assert _card(app)[2:] == ("50%", "Stop 🛑")

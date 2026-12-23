@@ -4,7 +4,6 @@ from textual import events, on
 from textual.app import ComposeResult
 from textual.containers import HorizontalGroup, ScrollableContainer, VerticalGroup
 from textual.content import Content
-from textual.widget import Widget
 from textual.widgets import Button, Label
 
 # local
@@ -32,22 +31,6 @@ def icon_first(label: str) -> Content:
     return Content(f"{icons[0]} {name} {icons[1:]}".rstrip())
 
 
-def refresh_shortcuts(owner: Widget) -> None:
-    """Enable each of owner's shortcuts only when its target resolves on disk."""
-    owner.disabled = owner.app.updates_busy
-    for runnable in shortcuts.RUNNABLES:
-        button = owner.query_one(f"#run_{runnable.key}", Button)
-        button.tooltip = Content(shortcuts.runnable_tooltip(runnable))
-        button.hint = Content(runnable.tooltip)  # the row already names the exe
-        # Entries this client or server has no use for hide instead of erroring.
-        button.display = shortcuts.runnable_visible(runnable)
-        button.disabled = not shortcuts.runnable_available(runnable)
-    for openable in shortcuts.OPENABLES:
-        button = owner.query_one(f"#open_{openable.key}", Button)
-        button.disabled = not shortcuts.openable_available(openable)
-        button.tooltip = Content(shortcuts.openable_tooltip(openable))
-
-
 class ShortcutRows(HorizontalGroup):
     """The shortcuts as filled one-line rows under coloured headings, in two columns where they fit."""
 
@@ -62,7 +45,6 @@ class ShortcutRows(HorizontalGroup):
                     id=f"run_{runnable.key}",
                     classes="executable",
                     compact=True,
-                    tooltip=runnable.tooltip,
                 )
         with VerticalGroup(classes="shortcut_column -open"):
             for css, heading in (("folder", "OPEN A FOLDER 📁"), ("file", "OPEN A FILE 📎")):
@@ -74,7 +56,6 @@ class ShortcutRows(HorizontalGroup):
                             id=f"open_{openable.key}",
                             classes=css,
                             compact=True,
-                            tooltip=openable.tooltip,
                         )
 
     def on_mount(self) -> None:
@@ -89,7 +70,19 @@ class ShortcutRows(HorizontalGroup):
         self.set_class(event.size.width < TWO_COLUMNS, "-stacked")
 
     def _recompute(self) -> None:
-        refresh_shortcuts(self)
+        """Enable each shortcut only when its target resolves on disk."""
+        self.disabled = self.app.updates_busy
+        for runnable in shortcuts.RUNNABLES:
+            button = self.query_one(f"#run_{runnable.key}", Button)
+            button.tooltip = Content(shortcuts.runnable_tooltip(runnable))
+            button.hint = Content(runnable.tooltip)  # the row already names the exe
+            # Entries this client or server has no use for hide instead of erroring.
+            button.display = shortcuts.runnable_visible(runnable)
+            button.disabled = not shortcuts.runnable_available(runnable)
+        for openable in shortcuts.OPENABLES:
+            button = self.query_one(f"#open_{openable.key}", Button)
+            button.disabled = not shortcuts.openable_available(openable)
+            button.tooltip = Content(shortcuts.openable_tooltip(openable))
 
     @on(Button.Pressed, ".executable")
     def handle_run_pressed(self, event: Button.Pressed) -> None:

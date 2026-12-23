@@ -246,12 +246,6 @@ class ServerSetup(VerticalGroup):
         """The server's short name, name and patcher as a payload has them, or None once it has said what's wrong."""
         if not self.custom:
             return {"slug": self.slug, "label": "", "patcher_url": "", "patcher_exe": ""}
-        slug_row = self.query_one("#setup_slug_row", Choice)
-        try:
-            servers.validate_server_slug(slug_row.value, must_be_new=True)
-        except ValueError as exc:
-            self._refuse(str(exc), slug_row)
-            return None
         try:
             # The patcher gates are shared with `redfetch server add`.
             patcher_url, patcher_exe = servers.validate_patcher_pair(
@@ -261,7 +255,7 @@ class ServerSetup(VerticalGroup):
         except ValueError as exc:
             self._refuse(str(exc), self.query_one("#setup_patcher_exe_row", Check))
             return None
-        return {"slug": slug_row.value, "label": self.label,
+        return {"slug": self.query_one("#setup_slug_row", Choice).value, "label": self.label,
                 "patcher_url": patcher_url, "patcher_exe": patcher_exe}
 
     def watch_making(self, making: bool) -> None:
@@ -331,7 +325,6 @@ class ServerSetup(VerticalGroup):
 
     @on(Button.Pressed, "#server_make_folder")
     def handle_make_folder_pressed(self, event: Button.Pressed) -> None:
-        self._refuse()
         if self._details() is not None:
             self.making = True
 
@@ -340,7 +333,7 @@ class ServerSetup(VerticalGroup):
         self.making = False
 
     @on(Button.Pressed, "#setup_create")
-    def handle_create_pressed(self, event: Button.Pressed | None = None) -> None:
+    def handle_create_pressed(self) -> None:
         """Check the copy and the new folder, then hand them over to be made."""
         self._refuse()
         details = self._details()

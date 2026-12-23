@@ -159,9 +159,8 @@ class FetchTab(ScrollableContainer):
         input_verb = "Enter" if detect_legacy_windows() else "Paste"
         with VerticalGroup(id="fetch_top"):
             with VerticalGroup(id="fetch_card"):
-                with VerticalGroup(id="fetch_headline"):
-                    yield Digits("", id="fetch_digits")
-                    yield Label("", id="fetch_sentence")
+                yield Digits("", id="fetch_digits")
+                yield Label("", id="fetch_sentence")
                 with HorizontalGroup(id="fetch_detail_row"):
                     yield Label("", id="fetch_detail")
                     yield Label("", id="fetch_percent")
@@ -198,8 +197,8 @@ class FetchTab(ScrollableContainer):
         yield LogPanel(id="log_band")
 
     def on_mount(self) -> None:
-        for attr in ("mq_down", "is_updating", "progress_visible", "progress_total",
-                     "progress_done", "progress_title", "interface_running", "download_folder",
+        for attr in ("mq_down", "is_updating", "progress_total", "progress_done",
+                     "progress_title", "interface_running", "download_folder",
                      "current_env", "active_server", "_offer_active", "update_count",
                      "nothing_installed", "counting", "watched_flash",
                      "provision_running", "fetch_layout"):
@@ -252,7 +251,7 @@ class FetchTab(ScrollableContainer):
         app = self.app
         stop = dict(label="Stop 🛑", tooltip="Update in progress. Click to cancel.",
                     disabled=False, press="stop")
-        if not app.progress_visible:
+        if not app.progress_total:
             return CardState("Updating…", Content(""), progress=0, **stop)
         total, done = app.progress_total, app.progress_done
         return CardState(
@@ -283,7 +282,7 @@ class FetchTab(ScrollableContainer):
         if app.provision_running:
             # Not a cancel toggle: this button doesn't own the work that's running.
             return CardState(
-                f"Setting up {app.provision_label or 'a server'}", first_fit(SETUP_DETAIL, room), "Update",
+                f"Setting up {app.provision_label}", first_fit(SETUP_DETAIL, room), "Update",
                 "Wait for the server setup to finish.",
             )
         if app.interface_running:

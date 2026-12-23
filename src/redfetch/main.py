@@ -179,9 +179,6 @@ class _CliPostUpdate:
         except (KeyboardInterrupt, EOFError):
             return "no"  # headless/no-stdin: don't start MacroQuest
 
-    def auto_run_persisted(self, value: str) -> None:
-        pass  # the policy notifies; nothing to sync in the CLI
-
     async def wait_for_eq_close(self) -> bool:
         while processes.get_eqgame_process_pids():
             try:

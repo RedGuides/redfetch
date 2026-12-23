@@ -634,7 +634,6 @@ class FakeSurface:
         self.cold_choice = cold_choice
         self.eq_close_ok = eq_close_ok
         self.notices: list[str] = []
-        self.ui_synced: list[str] = []
         self.asked_restart = 0
         self.asked_cold = 0
         self.waited_eq = 0
@@ -649,9 +648,6 @@ class FakeSurface:
     async def ask_cold_start(self):
         self.asked_cold += 1
         return self.cold_choice
-
-    def auto_run_persisted(self, value):
-        self.ui_synced.append(value)
 
     async def wait_for_eq_close(self):
         self.waited_eq += 1
@@ -834,7 +830,6 @@ def test_execute_cold_start_choice_matrix(exec_env, choice, starts, persisted):
     _execute(surface, post_update.Decision.COLD_START)
     assert (calls["started"] != []) is starts
     assert calls["persisted"] == persisted   # policy owns the config write
-    assert surface.ui_synced == persisted    # surface only syncs its widgets
     assert (calls["loadouts"] != []) is starts
 
 

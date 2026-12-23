@@ -465,18 +465,6 @@ def test_create_waits_while_server_files_are_busy(monkeypatch, tmp_path, flag):
     assert posted[0].payload["destination"] == str(tmp_path / "new")
 
 
-def test_create_refuses_a_custom_name_another_client_already_uses(monkeypatch):
-    setup, rows, posted, refused = _setup(
-        monkeypatch, slug=tui_server_setup.CUSTOM_SERVER_ID, name="The Grind", short="thegrind")
-    monkeypatch.setattr(tui.servers, "list_servers",
-                        lambda env: {"thegrind": {}} if env == "LIVE" else {})
-
-    ServerSetup.handle_create_pressed(setup)
-
-    assert not posted
-    assert "already in use" in refused[0][0] and refused[0][1] is rows["#setup_slug_row"]
-
-
 def test_create_refuses_a_source_that_isnt_a_rof2_copy(monkeypatch, tmp_path):
     junk = tmp_path / "notes.txt"
     junk.write_text("hi")
