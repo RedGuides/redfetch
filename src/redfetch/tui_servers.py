@@ -6,10 +6,10 @@ from urllib.parse import urlsplit
 # textual framework
 from textual import events, on
 from textual.app import ComposeResult
-from textual.containers import Grid, HorizontalGroup, ScrollableContainer, VerticalGroup
+from textual.containers import Grid, HorizontalGroup, VerticalGroup, VerticalScroll
 from textual.content import Content
 from textual.message import Message
-from textual.widgets import Button, Input, Label, Link, OptionList, ProgressBar
+from textual.widgets import Button, Input, Label, OptionList, ProgressBar
 from textual.widgets.option_list import Option
 
 # local
@@ -23,7 +23,8 @@ from redfetch import utils
 from redfetch.tui_modals import FolderPicker, QuestionScreen
 from redfetch.tui_server_setup import CUSTOM_SERVER_ID, ServerSetup
 from redfetch.tui_widgets import (
-    BARE_SETUP_ID, BUSY_MESSAGE, Check, FolderValue, HintLine, Setting, StatusValue, TextButton,
+    BARE_SETUP_ID, BUSY_MESSAGE, SNUG, Check, FolderValue, HintLine, Notice, Setting, StatusValue,
+    folder_setting,
 )
 
 
@@ -43,16 +44,15 @@ LOOKS = {
                    "$text-success on $success-muted", "This is the active server."),
     "ready": Look("○ $label", "$todo to do", "$todo to do",
                   "$text-warning on $warning-muted", "Enter switches to the highlighted server."),
-    "unset": Look("○ $label", "not set up"),
-    "setup": Look("○ $label", "setting up", "Setting up"),
+    "no_folder": Look("○ $label", "not set up"),
+    "setting_up": Look("○ $label", "setting up", "Setting up"),
     "available": Look("[$text-muted]＋[/] $label"),
-    "custom": Look("[$text-muted]＋[/] $label"),
 }
 # The states with nothing on disk yet, whose panel offers the two ways to set one up.
-NOT_SET_UP = ("unset", "available", "custom")
+NOT_SET_UP = ("no_folder", "available")
 
-# The tab's width from which the panel is beside the list, and under which names are shortened.
-COLUMNS, SNUG = 106, 48
+# The tab's width from which the panel is beside the list.
+TWO_COLUMN_WIDTH = 106
 
 # The Servers tab surfaces the Shortcuts tab's eqhost.txt entry, rather than its own.
 EQHOST_SHORTCUT = shortcuts.find_openable("eqhost")
@@ -204,14 +204,14 @@ def server_rows(env: str, eq_path: str, setting_up: str,
         elif servers.is_server_configured(slug, env):
             yours.append(ready_row(slug, name, entry["eqpath"], env))
         elif slug == setting_up:
-            yours.append(ServerRow(slug, name, "setup"))
+            yours.append(ServerRow(slug, name, "setting_up"))
         elif servers.is_known_server(slug, env):
             addable.append(ServerRow(slug, name, "available"))
         else:
-            yours.append(ServerRow(slug, name, "unset"))
+            yours.append(ServerRow(slug, name, "no_folder"))
     if setting_up and setting_up not in listed:
-        yours.append(ServerRow(setting_up, label, "setup"))
-    addable.append(ServerRow(CUSTOM_SERVER_ID, "Custom server…", "custom"))
+        yours.append(ServerRow(setting_up, label, "setting_up"))
+    addable.append(ServerRow(CUSTOM_SERVER_ID, "Custom server…", "available"))
     return yours, addable
 
 
@@ -288,7 +288,7 @@ class ServerList(OptionList):
         self.call_after_refresh(self._fit)  # the bar takes a cell from each row
 
 
-class ServersTab(ScrollableContainer):
+class ServersTab(VerticalScroll):
     """Manage a multi-server env's servers."""
 
     HELP = """
@@ -301,17 +301,16 @@ class ServersTab(ScrollableContainer):
     _adding = False  # under the list's own column, whether it's the servers to add in place of yours
 
     def compose(self) -> ComposeResult:
-        with VerticalGroup(id="dx9_notice"):
-            yield Label("DirectX 9 wasn't detected, which EverQuest needs.")
-            with HorizontalGroup():
-                yield Link("Get it from Microsoft", url=utils.DX9_INSTALLER_URL, id="dx9_link")
-                yield TextButton("Dismiss", id="dx9_dismiss", tooltip="Hide this warning for good.")
+        yield Notice(
+            "DirectX 9 wasn't detected, which EverQuest needs.", "Get it from Microsoft",
+            utils.DX9_INSTALLER_URL, utils.dismiss_dx9_notice, id="dx9_notice",
+        )
         with VerticalGroup(id="servers_body"):
             with VerticalGroup(id="server_browser"):
                 with HorizontalGroup(id="server_actions"):
                     yield Label("YOUR SERVERS", classes="servers_heading")
                     yield Button("＋ Add", id="server_add", compact=True)
-                yield ServerList(id="server_list")
+                yield ServerList(id="server_list", compact=True)
             # About the highlighted server. _refresh_panel fills it in.
             with VerticalGroup(id="server_panel"):
                 with HorizontalGroup(id="server_title_row"):
@@ -321,10 +320,8 @@ class ServersTab(ScrollableContainer):
                 yield Button("", id="server_switch", variant="primary")
                 yield ServerSetup(id="server_setup")
                 with VerticalGroup(id="server_rows"):
-                    yield Check(
-                        "EverQuest folder", FolderValue("Not set", id="server_eq_path"),
-                        Button("Change", id="select_server_eq_path", compact=True),
-                        short="EverQuest", id="server_eq_path_row", classes="-folder",
+                    yield folder_setting(
+                        "EverQuest folder", "server_eq_path", row=Check, short="EverQuest",
                         about="This server's folder, the one with eqgame.exe.",
                         tooltip="This server's EverQuest folder, the one with eqgame.exe.",
                     )
@@ -384,19 +381,19 @@ class ServersTab(ScrollableContainer):
         self._recompute()  # files may have changed on disk
 
     def on_resize(self, event: events.Resize) -> None:
-        columns = event.size.width >= COLUMNS
-        moved = columns == self.has_class("-stacked")
-        self.set_class(not columns, "-stacked")
+        stacked = event.size.width < TWO_COLUMN_WIDTH
+        layout_changed = stacked != self.has_class("-stacked")
+        self.set_class(stacked, "-stacked")
         self.set_class(event.size.width < SNUG, "-snug")
         for row in self.query(Setting):
             row.shorten(self.has_class("-snug"))
         # The list scrolls by itself, so it gets no more rows than the tab has beside the rest.
-        fewest, rest = (5, 3) if columns else (3, 10)
+        fewest, rest = (3, 10) if stacked else (5, 3)
         self.query_one(ServerList).styles.max_height = max(fewest, min(20, event.size.height - rest))
-        if moved:
+        if layout_changed:
             # Under the panel the list has your servers or the ones to add, so it stays with the highlighted one.
             row = self.query_one(ServerList).highlighted_row
-            self._adding = not columns and row is not None and row.state in ("available", "custom")
+            self._adding = stacked and row is not None and row.state == "available"
             self._recompute()  # with a column of its own, the list has the servers to add too
 
     def _recompute(self) -> None:
@@ -432,7 +429,7 @@ class ServersTab(ScrollableContainer):
         opening = setting_up or playing
         server_list = self.query_one(ServerList)
         was = server_list.highlighted_row
-        if stay and was and was.state == "setup" and all(row.slug != was.slug for row in yours):
+        if stay and was and was.state == "setting_up" and all(row.slug != was.slug for row in yours):
             # A setup that made nothing goes back to the form it came from, among the servers to add.
             opening, self._adding = self.query_one(ServerSetup).slug, self.has_class("-stacked")
         if self._adding:
@@ -521,7 +518,7 @@ class ServersTab(ScrollableContainer):
             "Forget this server's settings. Nothing on disk is deleted."
             if known else "Remove this server from settings. Nothing on disk is deleted."
         )
-        self.query_one(HintLine).describe_focused()
+        self.query_one(HintLine).describe()
 
     def _shown(self) -> servers.ServerContext:
         """The server the panel is about."""
@@ -540,11 +537,6 @@ class ServersTab(ScrollableContainer):
     #
     # Actions
     #
-
-    @on(Button.Pressed, "#dx9_dismiss")
-    def handle_dx9_dismiss_pressed(self, event: Button.Pressed) -> None:
-        utils.dismiss_dx9_notice()
-        self.query_one("#dx9_notice").display = False
 
     @on(Button.Pressed, "#select_server_eq_path")
     def handle_change_folder_pressed(self, event: Button.Pressed) -> None:
@@ -593,29 +585,23 @@ class ServersTab(ScrollableContainer):
 
     @on(ServerSetup.Ready)
     def handle_setup_ready(self, event: ServerSetup.Ready) -> None:
-        """Set the server up as asked: make its folder, or add the one picked. One of the list's own is switched to."""
-        result, env = event.payload, self.app.current_env
-        if result["mode"] == ServerSetup.PROVISION:
-            self.app.provision_server(result, switch_after=event.switch_after)
-            return
+        """Add the server with the folder picked for it. One of the list's own is switched to."""
         if self._busy():
             return
-        slug = result["slug"]
+        slug, env = event.payload["slug"], self.app.current_env
         try:
-            servers.add_server(
-                slug, env=env, eqpath=result["eqpath"], label=result["label"],
-                patcher_url=result["patcher_url"], patcher_exe=result["patcher_exe"],
-            )
+            servers.add_server(env=env, **event.payload)
         except ValueError as exc:
             self.app.notify(str(exc), severity="error", markup=False)
             return
-        what = "set up" if event.switch_after else "added"
-        self.app.notify(f"{servers.server_label(slug, env)} {what}.", markup=False)
         self._adding = False  # it's one of yours now
         self.app.load_env_state()
+        label = servers.server_label(slug, env)
         if event.switch_after:
+            self.app.notify(f"{label} set up.", markup=False)
             self.app.switch_active_server(slug)
         else:
+            self.app.notify(f"{label} added.", markup=False)
             self._highlight(slug)
 
     @on(Button.Pressed, "#server_patcher")

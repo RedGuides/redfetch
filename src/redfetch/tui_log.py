@@ -99,20 +99,11 @@ class LogPanel(Vertical):
         line_end = Offset(len(log.lines[row]), row)
         self.screen.selections = {log: Selection(line_start, line_end)}
 
+    @on(Button.Pressed, "#log_search_next")
+    @on(Input.Submitted, "#log_search")
     def action_search_next(self) -> None:
         self._step_search(1)
 
+    @on(Button.Pressed, "#log_search_prev")
     def action_search_prev(self) -> None:
         self._step_search(-1)
-
-    @on(Button.Pressed, "#log_search_next")
-    def handle_log_search_next_pressed(self, event: Button.Pressed) -> None:
-        self._step_search(1)
-
-    @on(Button.Pressed, "#log_search_prev")
-    def handle_log_search_prev_pressed(self, event: Button.Pressed) -> None:
-        self._step_search(-1)
-
-    @on(Input.Submitted, "#log_search")
-    def handle_log_search_submitted(self, event: Input.Submitted) -> None:
-        self._step_search(1)

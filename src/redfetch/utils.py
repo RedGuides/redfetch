@@ -127,7 +127,10 @@ def set_eq_maps(choice: str | None) -> None:
         config.update_setting(["SPECIAL_RESOURCES", resource_id, "opt_in"], choice in (name, "all"))
 
 
-UI_CATEGORY_URL = "https://www.redguides.com/community/resources/categories/user-interfaces.29/"
+COMMUNITY_URL = "https://www.redguides.com/community"
+WATCHED_URL = f"{COMMUNITY_URL}/watched/resources"
+SIGNUP_URL = f"{COMMUNITY_URL}/amember-sso/?to=signup"
+UI_CATEGORY_URL = f"{COMMUNITY_URL}/resources/categories/user-interfaces.29/"
 
 
 def maps_offer_wanted() -> bool:
@@ -211,20 +214,16 @@ def in_old_console() -> bool:
     # Windows Terminal marks what it starts,
     if sys.platform != "win32" or os.environ.get("WT_SESSION"):
         return False
-    import ctypes
-    from ctypes import wintypes
+    import win32console  # pywin32; Windows-only
+    import win32gui
 
-    kernel32 = ctypes.WinDLL("kernel32")
-    user32 = ctypes.WinDLL("user32")
-    kernel32.GetConsoleWindow.restype = wintypes.HWND
-    user32.GetClassNameW.argtypes = [wintypes.HWND, wintypes.LPWSTR, ctypes.c_int]
-    user32.IsWindowVisible.argtypes = [wintypes.HWND]
-
-    window = kernel32.GetConsoleWindow()
-    name = ctypes.create_unicode_buffer(64)
-    user32.GetClassNameW(window, name, len(name))
+    window = win32console.GetConsoleWindow()
     # A terminal's own console is another class, or this one kept hidden.
-    return name.value == "ConsoleWindowClass" and bool(user32.IsWindowVisible(window))
+    return (
+        bool(window)
+        and win32gui.GetClassName(window) == "ConsoleWindowClass"
+        and bool(win32gui.IsWindowVisible(window))
+    )
 
 
 def terminal_offer_wanted() -> bool:

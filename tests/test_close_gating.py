@@ -1025,17 +1025,6 @@ def test_watched_flow_delegates_offer_on_partial_failure(monkeypatch):
 # --- the TUI's prompts and shortcut launcher ---------------------------------------------
 
 
-@pytest.mark.parametrize("answer, restart", [("yes", True), ("no", False)])
-def test_tui_restarts_macroquest_only_on_yes(answer, restart):
-    from redfetch.tui_modals import _TuiPostUpdate
-
-    async def push_screen_wait(screen):
-        return answer
-
-    surface = _TuiPostUpdate(SimpleNamespace(push_screen_wait=push_screen_wait))
-    assert asyncio.run(surface.confirm_restart()) is restart
-
-
 def test_tui_post_update_notices_keep_brackets(capsys):
     """They quote launch errors and paths, which markup would eat the [brackets] out of."""
     from redfetch.tui_modals import _TuiPostUpdate

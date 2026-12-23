@@ -97,6 +97,28 @@ Screen.-narrow, Screen.-medium {
     }
 }
 
+/* A warning banner. Its button reads as plain text until it's pointed at or has the focus. */
+Notice, #settings_locked {
+    color: $text-warning;
+    background: $warning-muted;
+}
+
+Notice Link {
+    color: $text-warning;
+    &:hover {
+        color: $foreground;
+    }
+}
+
+Notice Button {
+    dock: right;
+    color: $text-warning;
+    background: transparent;
+    &:blur:hover {
+        background: $block-hover-background;
+    }
+}
+
 /* The win10 terminal banner under the tabs, one row from 108 wide */
 #terminal_notice {
     padding: 0 4;
@@ -376,14 +398,6 @@ ShortcutRows.-stacked {
     margin-right: 2;
 }
 
-/* A button that reads as plain text until it's pointed at or has the focus */
-#dx9_dismiss, #terminal_dismiss {
-    background: transparent;
-    &:blur:hover {
-        background: $block-hover-background;
-    }
-}
-
 /* A shortcut is a filled row in its group's colour, solid when pointed at, as Textual's flat
    buttons are. One that redfetch can't find yet has no fill. */
 .shortcut_column Button {
@@ -500,9 +514,7 @@ Screen.-narrow, Screen.-medium {
 
 /* Settings: sections of one-line rows, each a name, then its control */
 
-/* The rows always fit, so no bar across the bottom shows up while the one down the side settles */
 #settings_scroll {
-    overflow-x: hidden;
     align-horizontal: center;
 }
 
@@ -511,8 +523,6 @@ Screen.-narrow, Screen.-medium {
     width: 100%;
     margin-bottom: 1;
     padding: 0 1;
-    color: $text-warning;
-    background: $warning-muted;
 }
 
 /* Each section's title sits in a line across its top. The blank sides give the line its corners,
@@ -767,7 +777,6 @@ Setting.-folder .setting_name, Setting.-status .setting_name, #settings_scroll.-
 
 /* Like Settings, the page keeps to its width in the middle of a bigger window */
 #servers_scroll {
-    overflow-x: hidden;
     align-horizontal: center;
 }
 
@@ -780,11 +789,6 @@ Setting.-folder .setting_name, Setting.-status .setting_name, #settings_scroll.-
     padding: 0 1;
 }
 
-#dx9_notice, #terminal_notice {
-    color: $text-warning;
-    background: $warning-muted;
-}
-
 /* A window under 64 wide scrolls this tab, and its rows end short of the bar */
 Screen.-narrow {
     #dx9_notice {
@@ -793,18 +797,6 @@ Screen.-narrow {
     #servers_body {
         margin-right: 2;
     }
-}
-
-#dx9_link, #terminal_link {
-    color: $text-warning;
-    &:hover {
-        color: $foreground;
-    }
-}
-
-#dx9_dismiss, #terminal_dismiss {
-    dock: right;
-    color: $text-warning;
 }
 
 #servers_body {
@@ -844,8 +836,6 @@ Screen.-narrow {
 #server_list {
     height: auto;
     max-height: 6;
-    padding: 0;
-    border: none;
     background: transparent;
     scrollbar-size-vertical: 1;
     text-wrap: nowrap;
@@ -1265,8 +1255,6 @@ QuestionScreen {
     height: auto;
     max-height: 8;
     margin-top: 1;
-    padding: 0;
-    border: none;
     background: transparent;
     scrollbar-size-vertical: 1;
     & > .option-list--option {
@@ -1342,7 +1330,7 @@ QuestionScreen.-tiny {
 /* The focus: a one-line button or a link that has it looks like the block cursor.
    Last, so it wins over a hover rule of the same weight. */
 
-#dx9_dismiss:focus, #terminal_dismiss:focus, #dx9_link:focus, #terminal_link:focus,
+Notice Button:focus, Notice Link:focus,
 .shortcut_column Button:focus, #account_links Link:focus, #question_about Link:focus,
 #servers_body #server_add:focus, #servers_body #server_panel Check Button:focus,
 #servers_body #server_foot Button:focus {

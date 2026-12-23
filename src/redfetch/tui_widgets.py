@@ -11,14 +11,14 @@ from textual_fspicker import FileOpen, Filters
 # textual framework
 from textual import on
 from textual.app import App, ComposeResult, RenderResult
-from textual.containers import HorizontalGroup
+from textual.containers import HorizontalGroup, VerticalGroup
 from textual.content import Content
 from textual.events import Click
 from textual.geometry import Size
 from textual.reactive import reactive
 from textual.visual import VisualType
 from textual.widget import Widget
-from textual.widgets import Button, Header, HelpPanel, Label, Select, Static
+from textual.widgets import Button, Header, HelpPanel, Label, Link, Select, Static
 
 # local
 from redfetch import config
@@ -28,14 +28,20 @@ from redfetch import utils
 from redfetch.tui_modals import FolderPicker, SourceTypeScreen
 
 
-RESOURCE_LINK = "[The redfetch resource](https://www.redguides.com/community/resources/redfetch.3177/)"
 BUSY_MESSAGE = "redfetch is busy; try again when it finishes."
+# Under this width, a tab's rows go by their short names.
+SNUG = 48
+# How much wider a compact Checkbox is than its label.
+CHECKBOX_CELLS = 5
 
 
-def with_help[W: Widget](help_text: str, widget: W) -> W:
-    """Give one widget its own text in the help panel, instead of its tab's."""
-    widget.HELP = help_text
-    return widget
+def level_words(app) -> str:
+    """The account's level in words, or "" until the level or the name is known."""
+    if app.is_level_2:
+        return "Level 2 💛"
+    if app.is_level_2 is False:
+        return "Level 1 😞"
+    return "couldn't verify your level" if app.username else ""
 
 
 def item_text(item: Widget | None, *attrs: str) -> "VisualType | None":
@@ -77,20 +83,15 @@ class HintLine(Static):
 
     def on_mount(self) -> None:
         self.watch(self.screen, "focused", self.describe)
-        # These change a hint while its item keeps the focus.
+        # These change a hint while its item keeps the focus. The tab catches up first.
         for attr in ("current_env", "active_server"):
-            self.watch(self.app, attr, self._describe_again, init=False)
+            self.watch(self.app, attr, lambda: self.call_after_refresh(self.describe), init=False)
 
-    def _describe_again(self) -> None:
-        # Once the tab has caught up, and of whatever has the focus by then.
-        self.call_after_refresh(self.describe_focused)
-
-    def describe_focused(self) -> None:
-        """Say it again, for an item whose hint changed while it kept the focus."""
-        if self.is_attached:  # a tab that rebuilt itself has a new line
-            self.describe(self.screen.focused)
-
-    def describe(self, focused: Widget | None) -> None:
+    def describe(self) -> None:
+        """Describe whatever has the focus now."""
+        if not self.is_attached:  # a tab that rebuilt itself has a new line
+            return
+        focused = self.screen.focused
         inside = focused is not None and self.parent in focused.ancestors
         self.update((inside and item_text(focused, "hint", "tooltip")) or "")
 
@@ -121,6 +122,25 @@ class TextButton(Button):
 
     def get_content_width(self, container: Size, viewport: Size) -> int:
         return super().get_content_width(container, viewport) - 2  # Button adds a cell either side
+
+
+class Notice(VerticalGroup):
+    """A warning banner: a line, a link, and a Dismiss button that hides it for good."""
+
+    def __init__(self, text: str, link: str, url: str, dismiss: Callable[[], None], id: str) -> None:
+        super().__init__(id=id)
+        self._text, self._link, self._url, self._dismiss = text, link, url, dismiss
+
+    def compose(self) -> ComposeResult:
+        yield Label(self._text)
+        with HorizontalGroup():
+            yield Link(self._link, url=self._url)
+            yield TextButton("Dismiss", tooltip="Hide this for good.")
+
+    @on(Button.Pressed)
+    def handle_dismiss_pressed(self) -> None:
+        self._dismiss()
+        self.display = False
 
 
 class FolderValue(Widget):
@@ -198,12 +218,12 @@ class Check(Setting):
         self.set_class(done is False, "-todo")
 
 
-def folder_setting(name: str, key: str, *buttons: Button, absent: str = "Not set",
+def folder_setting(name: str, key: str, *buttons: Button, row: type[Setting] = Setting,
                    **described: str) -> Setting:
     """A row for a folder: its path, then Change."""
     change = Button("Change", id=f"select_{key}", compact=True)
-    return Setting(name, FolderValue(absent, id=key), *buttons, change,
-                   id=f"{key}_row", classes="-folder", **described)
+    return row(name, FolderValue("Not set", id=key), *buttons, change,
+               id=f"{key}_row", classes="-folder", **described)
 
 
 def clean_source_filters() -> Filters:
@@ -215,23 +235,18 @@ def clean_source_filters() -> Filters:
     )
 
 
-def pick_clean_source(app: App, start: str, picked: Callable[[str], None]) -> None:
-    """Ask file or folder, open that picker near start, and pass the pick to picked."""
-    def closed(path: Path | None) -> None:
-        if path:
-            picked(str(path))
-
-    def chosen(kind: str | None) -> None:
-        if kind is None:
-            return
-        location = utils.nearest_dir(start)
-        picker = (
-            FolderPicker(location=location) if kind == "folder"
-            else FileOpen(location=location, filters=clean_source_filters())
-        )
-        app.push_screen(picker, callback=closed)
-
-    app.push_screen(SourceTypeScreen(), callback=chosen)
+async def pick_clean_source(app: App, start: str) -> str | None:
+    """Ask file or folder, open that picker near start, and return the pick. For a worker."""
+    kind = await app.push_screen_wait(SourceTypeScreen())
+    if kind is None:
+        return None
+    location = utils.nearest_dir(start)
+    picker = (
+        FolderPicker(location=location) if kind == "folder"
+        else FileOpen(location=location, filters=clean_source_filters())
+    )
+    path: Path | None = await app.push_screen_wait(picker)
+    return str(path) if path else None
 
 
 class ServerSelect(Select[str]):
@@ -343,7 +358,7 @@ class ClientHeader(Header):
 
     @on(Button.Pressed, "#client_switch Button")
     def handle_client_pressed(self, event: Button.Pressed) -> None:
-        self.app.handle_client_selected(event.button.name)
+        self.app.current_env = event.button.name  # the app's watcher does the switch
 
     @on(Select.Changed, "#server_select")
     def handle_server_changed(self, event: Select.Changed) -> None:

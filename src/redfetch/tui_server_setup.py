@@ -3,7 +3,7 @@
 from pathlib import Path
 
 # textual framework
-from textual import events, on
+from textual import events, on, work
 from textual.app import ComposeResult
 from textual.containers import HorizontalGroup, VerticalGroup
 from textual.message import Message
@@ -94,14 +94,13 @@ def short_name(name: str) -> str:
 class ServerSetup(VerticalGroup):
     """Setting up the highlighted server: a custom one's name and patcher, then a folder you have or one made from the RoF2 copy."""
 
-    BROWSE, PROVISION = "browse", "provision"
     CLEAN = "A clean RoF2 copy is a zip, an iso, a DVD drive or a folder that no server has patched."
 
     class Changed(Message):
         """The server's name or the way it's being set up changed, which the panel's title and sentence follow."""
 
     class Ready(Message):
-        """A set-up with all it needs, as add_server or the provision worker takes it, going by its "mode"."""
+        """A folder was picked for the server. The payload is what servers.add_server takes."""
 
         def __init__(self, payload: dict, *, switch_after: bool) -> None:
             super().__init__()
@@ -167,7 +166,7 @@ class ServerSetup(VerticalGroup):
             for field in self.query("#setup_name, #setup_patcher_url, #setup_patcher_exe").results(Input):
                 field.value = ""
             self._worked_out = self._default_destination = self._saved_source = ""
-            self._refuse()
+            self._clear_refusal()
         self._refresh()
 
     def take_focus(self) -> None:
@@ -204,7 +203,7 @@ class ServerSetup(VerticalGroup):
         if problem:
             self._refuse(problem, slug_row)
         elif self._refused is slug_row:
-            self._refuse()
+            self._clear_refusal()
 
         saved = provision.clean_source()
         if source.value == self._saved_source:
@@ -229,12 +228,17 @@ class ServerSetup(VerticalGroup):
         for row in self.query(Check):
             row.done = False if row is self._refused or (isinstance(row, Choice) and not row.value) else None
 
-    def _refuse(self, message: str = "", row: Check | None = None) -> None:
-        """Say why not, under the row it's about or over the buttons. With nothing to say, the line goes."""
+    def _clear_refusal(self) -> None:
+        self._refused = None
+        self.query_one("#setup_error_row").display = False
+        self._mark()
+
+    def _refuse(self, message: str, row: Check | None = None) -> None:
+        """Say why not, under the row it's about or over the buttons."""
         line = self.query_one("#setup_error_row", Check)
         self._refused = row
         self.query_one("#setup_error", Label).update(message)
-        line.display = bool(message)
+        line.display = True
         line.set_class(row is None, "-over")
         if row is None:
             self.move_child(line, before=self.query_one("#server_choices"))
@@ -259,7 +263,7 @@ class ServerSetup(VerticalGroup):
                 "patcher_url": patcher_url, "patcher_exe": patcher_exe}
 
     def watch_making(self, making: bool) -> None:
-        self._refuse()
+        self._clear_refusal()
         self._refresh()
         if self.has_focus_within and making:  # the button that was pressed has gone
             self.take_focus()
@@ -278,7 +282,7 @@ class ServerSetup(VerticalGroup):
 
     @on(Choice.Changed)
     def handle_choice_changed(self, event: Choice.Changed) -> None:
-        self._refuse()
+        self._clear_refusal()
         self._refresh()
 
     @on(Button.Pressed, "#setup_patcher_add")
@@ -287,25 +291,25 @@ class ServerSetup(VerticalGroup):
         self.query_one("#setup_patcher_url").focus()
 
     @on(Button.Pressed, "#setup_source_change")
-    def handle_source_pressed(self, event: Button.Pressed) -> None:
+    @work
+    async def handle_source_pressed(self) -> None:
         source = self.query_one("#setup_source_row", Choice)
-
-        def picked(path: str) -> None:
-            self._refuse()
-            source.value = path
-            # Save the first copy they name, so the next server needs no choosing.
-            if not provision.clean_source():
-                try:
-                    provision.set_clean_source(path)
-                except provision.ProvisionError as exc:
-                    self._refuse(str(exc), source)
-            self._refresh()
-
-        pick_clean_source(self.app, source.value, picked)
+        path = await pick_clean_source(self.app, source.value)
+        if not path:
+            return
+        self._clear_refusal()
+        source.value = path
+        # Save the first copy they name, so the next server needs no choosing.
+        if not provision.clean_source():
+            try:
+                provision.set_clean_source(path)
+            except provision.ProvisionError as exc:
+                self._refuse(str(exc), source)
+        self._refresh()
 
     @on(Button.Pressed, "#server_use_folder")
     def handle_use_folder_pressed(self, event: Button.Pressed) -> None:
-        self._refuse()
+        self._clear_refusal()
         details = self._details()
         if details is None:
             return
@@ -317,8 +321,7 @@ class ServerSetup(VerticalGroup):
             if not detecteq.is_valid_eq_dir(str(path)):
                 self._refuse(f"No eqgame.exe in {path}.")
                 return
-            self.post_message(self.Ready(
-                {"mode": self.BROWSE, **details, "eqpath": str(path)}, switch_after=not self.custom))
+            self.post_message(self.Ready({**details, "eqpath": str(path)}, switch_after=not self.custom))
 
         self.app.push_screen(
             FolderPicker(location=Path.home(), title=f"{name}'s EverQuest folder"), callback=picked)
@@ -335,7 +338,7 @@ class ServerSetup(VerticalGroup):
     @on(Button.Pressed, "#setup_create")
     def handle_create_pressed(self) -> None:
         """Check the copy and the new folder, then hand them over to be made."""
-        self._refuse()
+        self._clear_refusal()
         details = self._details()
         if details is None:
             return
@@ -358,6 +361,5 @@ class ServerSetup(VerticalGroup):
         except provision.ProvisionError as exc:
             self._refuse(str(exc), destination_row)
             return
-        self.post_message(self.Ready(
-            {"mode": self.PROVISION, **details, "source": source, "destination": destination},
-            switch_after=not self.custom))
+        self.app.provision_server(
+            {**details, "source": source, "destination": destination}, switch_after=not self.custom)

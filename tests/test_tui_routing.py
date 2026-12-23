@@ -93,15 +93,6 @@ def test_server_rows_keep_a_bracketed_label_literal(monkeypatch):
     assert isinstance(prompt, Text)
 
 
-# --- client select routing ---------------------------------------------------
-
-def test_client_row_switches_client_only(fake_app):
-    app, calls = fake_app
-    tui.Redfetch.handle_client_selected(app, "TEST")
-    assert app.current_env == "TEST"
-    assert calls == []  # never a server switch — the un-amended contract
-
-
 # --- server select routing ---------------------------------------------------
 
 def test_bare_row_leaves_the_named_server(fake_app, monkeypatch):
@@ -259,9 +250,10 @@ def _custom_setup(monkeypatch, *, url="", exe=""):
         slug=tui_server_setup.CUSTOM_SERVER_ID, custom=True, label="My Server",
         query_one=lambda selector, _type=None: widgets[selector],
         post_message=posted.append,
-        _refuse=lambda message="", row=None: refused.append((message, row)) if message else None,
+        _refuse=lambda message, row=None: refused.append((message, row)),
+        _clear_refusal=lambda: None,
         _server=tui.servers.ServerContext(label="Custom server…", eqpath=""),
-        Ready=tui_server_setup.ServerSetup.Ready, BROWSE=tui_server_setup.ServerSetup.BROWSE,
+        Ready=tui_server_setup.ServerSetup.Ready,
     )
     setup._details = lambda: tui_server_setup.ServerSetup._details(setup)
     return setup, posted, refused, pushed
@@ -283,8 +275,7 @@ def test_a_custom_setup_carries_the_patcher_pair(monkeypatch, tmp_path):
         url="https://myserver.example/patcher.zip", exe="MyPatcher.exe")
     assert refused == []
     assert posted[0].payload == {
-        "mode": tui_server_setup.ServerSetup.BROWSE, "slug": "myserver", "label": "My Server",
-        "eqpath": str(tmp_path / "EQ"),
+        "slug": "myserver", "label": "My Server", "eqpath": str(tmp_path / "EQ"),
         "patcher_url": "https://myserver.example/patcher.zip", "patcher_exe": "MyPatcher.exe"}
     assert posted[0].switch_after is False  # a custom server is added, and not switched to
 
@@ -743,7 +734,6 @@ def test_a_cancelled_folder_picker_changes_nothing(monkeypatch):
 def _set_up(monkeypatch, payload, *, switch_after=True):
     """Drive ServersTab.handle_setup_ready with what a ServerSetup hands over."""
     added, switched, notices, highlighted = [], [], [], []
-    provisioned = []
     monkeypatch.setattr(tui.servers, "server_label", lambda slug, env: "Project Lazarus")
     monkeypatch.setattr(tui.servers, "add_server",
                         lambda slug, **kwargs: added.append((slug, kwargs)))
@@ -753,8 +743,6 @@ def _set_up(monkeypatch, payload, *, switch_after=True):
             notify=lambda msg, **kw: notices.append((str(msg), kw)),
             load_env_state=lambda: None,
             switch_active_server=lambda slug: switched.append(slug),
-            provision_server=lambda payload, switch_after=False: provisioned.append(
-                (payload, switch_after)),
         ),
         _busy=lambda: False,
         _highlight=highlighted.append,
@@ -763,12 +751,11 @@ def _set_up(monkeypatch, payload, *, switch_after=True):
     tui_servers.ServersTab.handle_setup_ready(
         tab, tui_server_setup.ServerSetup.Ready(payload, switch_after=switch_after))
     return SimpleNamespace(added=added, switched=switched, notices=notices,
-                           provisioned=provisioned, highlighted=highlighted, tab=tab)
+                           highlighted=highlighted, tab=tab)
 
 
 def _browse_payload(folder):
-    return {"mode": tui_server_setup.ServerSetup.BROWSE, "eqpath": str(folder),
-            "slug": "lazarus", "label": "", "patcher_url": "", "patcher_exe": ""}
+    return {"eqpath": str(folder), "slug": "lazarus", "label": "", "patcher_url": "", "patcher_exe": ""}
 
 
 def test_a_set_up_adds_the_folder_that_was_picked(monkeypatch, tmp_path):
@@ -790,22 +777,6 @@ def test_a_custom_server_is_added_without_switching(monkeypatch, tmp_path):
                                        "label": "Custom", "patcher_url": "",
                                        "patcher_exe": "custom.exe"})]
     assert not result.switched and result.highlighted == ["custom"]
-
-
-def test_a_set_up_routes_a_provision_to_the_worker(monkeypatch, tmp_path):
-    """Provision mode registers at the end of its own chain, never here."""
-    payload = {"mode": "provision", "slug": "lazarus",
-               "source": "D:/rof2.zip", "destination": str(tmp_path / "new")}
-    result = _set_up(monkeypatch, payload)
-    assert result.added == [] and result.switched == []
-    # switch_after rides through, so the row it was made from still becomes active.
-    assert result.provisioned == [(payload, True)]
-
-
-def test_a_custom_server_provisions_without_switching(monkeypatch, tmp_path):
-    payload = {"mode": "provision", "slug": "custom",
-               "source": "D:/rof2.zip", "destination": str(tmp_path / "new")}
-    assert _set_up(monkeypatch, payload, switch_after=False).provisioned == [(payload, False)]
 
 
 def _folder_input_app(monkeypatch, updates, notices):
@@ -956,8 +927,8 @@ def test_the_list_names_the_server_being_set_up(monkeypatch):
 
     assert (opening, stay) == ("newcomer", False)  # the highlight moves there, wherever it was
     assert {row.slug: row.state for row in rows} == {
-        tui.BARE_SETUP_ID: "ready", "aporia": "ready", "lazarus": "active", "newcomer": "setup",
-        tui_server_setup.CUSTOM_SERVER_ID: "custom"}
+        tui.BARE_SETUP_ID: "ready", "aporia": "ready", "lazarus": "active", "newcomer": "setting_up",
+        tui_server_setup.CUSTOM_SERVER_ID: "available"}
     line = tui_servers.row_prompt(rows[3], 60).plain
     assert line.startswith("\u25cb Newcomer ") and line.endswith(" setting up ")
 
@@ -969,7 +940,7 @@ def test_a_custom_server_being_set_up_is_listed_before_it_has_an_entry(monkeypat
         monkeypatch, active="lazarus", setting_up="thegrind", label="The Grind", opened_on="lazarus")
 
     assert (opening, stay) == ("thegrind", False)
-    assert tui_servers.ServerRow("thegrind", "The Grind", "setup") in rows
+    assert tui_servers.ServerRow("thegrind", "The Grind", "setting_up") in rows
 
 
 def test_the_servers_to_add_come_after_yours(monkeypatch):
@@ -978,7 +949,7 @@ def test_the_servers_to_add_come_after_yours(monkeypatch):
     rows, _opening, _stay = _rebuild(monkeypatch, active="lazarus")
     assert [(row.slug, row.state) for row in rows] == [
         (tui.BARE_SETUP_ID, "ready"), ("aporia", "ready"), ("lazarus", "active"),
-        ("newcomer", "available"), (tui_server_setup.CUSTOM_SERVER_ID, "custom")]
+        ("newcomer", "available"), (tui_server_setup.CUSTOM_SERVER_ID, "available")]
 
     rows, _opening, _stay = _rebuild(monkeypatch, active="lazarus", stacked=True)
     assert [row.slug for row in rows] == [tui.BARE_SETUP_ID, "aporia", "lazarus"]
@@ -1035,25 +1006,6 @@ def test_settings_recompute_latches_until_the_rebuild():
     assert reached == []
 
 
-def test_recompose_recomputes_once_the_children_are_back(monkeypatch):
-    """Awaited, so the recompute lands after the mount; call_after_refresh ran it
-    during the teardown instead."""
-    order = []
-    tab = tui_settings.SettingsTab()
-
-    async def recompose(self):
-        order.append(("recompose", tab._rebuilding))
-
-    monkeypatch.setattr(tui_settings.ScrollableContainer, "recompose", recompose)
-    monkeypatch.setattr(tui_settings.SettingsTab, "children", (object(),))
-    tab._recompute = lambda: order.append(("recompute", tab._rebuilding))
-    tab._rebuilding = True  # _recompute set it when it queued the rebuild
-
-    asyncio.run(tui_settings.SettingsTab.recompose(tab))
-
-    assert order == [("recompose", True), ("recompute", False)]
-
-
 def test_recompose_derives_nothing_when_the_mount_was_skipped():
     """A quit mid-rebuild leaves the tab pruned, and Widget.mount silently no-ops
     while it is -- so the children the recompute wants never arrive."""
@@ -1067,21 +1019,20 @@ def test_recompose_derives_nothing_when_the_mount_was_skipped():
 
 def test_picking_a_clean_source_asks_file_or_folder_first():
     """One button for both source kinds: the chooser modal picks the picker."""
-    pushed = []
-    picked = []
-    app = SimpleNamespace(push_screen=lambda modal, callback=None: pushed.append((modal, callback)))
+    def pick(*answers):
+        asked, left = [], list(answers)
 
-    tui_widgets.pick_clean_source(app, "", picked.append)
-    chooser, chosen = pushed[0]
-    assert isinstance(chooser, tui_widgets.SourceTypeScreen)
+        async def push_screen_wait(modal):
+            asked.append(type(modal))
+            return left.pop(0)
 
-    chosen("file")
-    chosen("folder")
-    chosen(None)  # cancelled: no picker
-    assert [type(modal) for modal, _ in pushed[1:]] == [tui_widgets.FileOpen, tui_widgets.FolderPicker]
-    pushed[1][1](Path("rof2.zip"))
-    pushed[2][1](None)
-    assert picked == ["rof2.zip"]
+        app = SimpleNamespace(push_screen_wait=push_screen_wait)
+        return asyncio.run(tui_widgets.pick_clean_source(app, "")), asked
+
+    chooser = tui_widgets.SourceTypeScreen
+    assert pick("file", Path("rof2.zip")) == ("rof2.zip", [chooser, tui_widgets.FileOpen])
+    assert pick("folder", None) == (None, [chooser, tui_widgets.FolderPicker])
+    assert pick(None) == (None, [chooser])  # cancelled: no picker
 
 
 def test_rows_keep_brackets_and_mark_the_active_server(monkeypatch):

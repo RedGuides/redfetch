@@ -25,11 +25,11 @@ from redfetch import shortcuts
 from redfetch import utils
 from redfetch.tui_log import LogPanel
 from redfetch.tui_shortcuts import ShortcutRows
-from redfetch.tui_widgets import first_fit, with_help
+from redfetch.tui_widgets import CHECKBOX_CELLS, first_fit, level_words
 
 
-EASY_UPDATE_HELP = """
-To add more MacroQuest scripts, "watch" them [on RedGuides](https://www.redguides.com/community/resources).
+EASY_UPDATE_HELP = f"""
+To add more MacroQuest scripts, "watch" them [on RedGuides]({utils.COMMUNITY_URL}/resources).
 """
 AUTO_RUN_HELP = """
 If MQ is already running when Very Vanilla updates, redfetch always asks before restarting it.
@@ -55,7 +55,7 @@ VVMQ = shortcuts.find_runnable("vvmq")
 # Where a line has two wordings, the second is for a card too narrow for the first.
 PATCH = ("Very Vanilla MQ is down for the patch 💔", "VV MQ is down for the patch 💔")
 PATCH_DETAIL = Content.from_markup(
-    "Check [@click=app.link('https://www.redguides.com/community')]redguides.com[/] for news."
+    f"Check [@click=app.link('{utils.COMMUNITY_URL}')]redguides.com[/] for news."
 )
 SETUP_DETAIL = (
     Content.from_markup(
@@ -125,6 +125,7 @@ class UpdateButton(Button):
     """The big button. During an update it is the progress bar too, filling from the left."""
 
     COMPONENT_CLASSES = {"update-button--fill"}
+    HELP = EASY_UPDATE_HELP
 
     progress: reactive[float | None] = reactive(None)
 
@@ -147,8 +148,8 @@ class UpdateButton(Button):
 class FetchTab(ScrollableContainer):
     """Content for the Fetch tab."""
 
-    HELP = """
-    Updates *Very Vanilla MQ*, anything you [watch on RedGuides](https://www.redguides.com/community/watched/resources), your licensed resources, and staff picks.
+    HELP = f"""
+    Updates *Very Vanilla MQ*, anything you [watch on RedGuides]({utils.WATCHED_URL}), your licensed resources, and staff picks.
 
     For a single resource, enter its URL or ID.
     """
@@ -164,10 +165,11 @@ class FetchTab(ScrollableContainer):
                 with HorizontalGroup(id="fetch_detail_row"):
                     yield Label("", id="fetch_detail")
                     yield Label("", id="fetch_percent")
-                yield with_help(EASY_UPDATE_HELP, UpdateButton("", id="update_watched"))  # _recompute fills it in
+                yield UpdateButton("", id="update_watched")  # _recompute fills it in
                 with HorizontalGroup(id="fetch_options"):
-                    yield with_help(
-                        AUTO_RUN_HELP, Checkbox(AUTO_RUN_LABEL, id="auto_run_vvmq", compact=True))
+                    auto_run = Checkbox(AUTO_RUN_LABEL, id="auto_run_vvmq", compact=True)
+                    auto_run.HELP = AUTO_RUN_HELP
+                    yield auto_run
                     yield Label("", id="also_starts")
                     yield Button(
                         "Update anyway",
@@ -237,11 +239,9 @@ class FetchTab(ScrollableContainer):
             text = LEVEL_1
         elif not app.username:
             return  # blank, or what the startup check said, until the name arrives
-        elif app.is_level_2:
-            text = Content.from_markup("[italic]Hail, [bold]$name![/][/] · Level 2 💛", name=app.username)
         else:
             text = Content.from_markup(
-                "[italic]Hail, [bold]$name![/][/] · couldn't verify your level", name=app.username)
+                "[italic]Hail, [bold]$name![/][/] · $level", name=app.username, level=level_words(app))
         self.query_one("#account_label", Label).update(text)
 
     def _can_start(self) -> bool:
@@ -311,7 +311,8 @@ class FetchTab(ScrollableContainer):
             if self._can_start():
                 return CardState(
                     "Everything is up to date", Content(""), "Start Very Vanilla MQ 🍦",
-                    shortcuts.runnable_tooltip(VVMQ), "success", False, tone, press="start",
+                    shortcuts.runnable_tooltip(VVMQ), variant="success", disabled=False, tone=tone,
+                    press="start",
                 )
             ready["variant"] = "default"
             return CardState("Everything is up to date", Content(""), tone=tone, **ready)
@@ -357,9 +358,8 @@ class FetchTab(ScrollableContainer):
 
         with self.prevent(Checkbox.Changed):
             checkbox.value = app.auto_run_vvmq() == "always"
-        # Beside its label the box takes three cells, and a space either side of the label.
         room = self.query_one("#fetch_card").size.width or CARD_WIDTH
-        label = first_fit((AUTO_RUN_LABEL, AUTO_RUN_LABEL_NARROW), room - 5)
+        label = first_fit((AUTO_RUN_LABEL, AUTO_RUN_LABEL_NARROW), room - CHECKBOX_CELLS)
         if checkbox.label.plain != label:
             checkbox.label = label
 
@@ -388,7 +388,7 @@ class FetchTab(ScrollableContainer):
 
     @on(Checkbox.Changed, "#auto_run_vvmq")
     def handle_auto_run_changed(self, event: Checkbox.Changed) -> None:
-        self.app.handle_toggle_auto_run_vvmq("always" if event.value else "never")
+        self.app.handle_toggle_auto_run_vvmq(event.value)
 
     @on(Input.Submitted, "#resource_id_input")
     def handle_resource_id_submitted(self, event: Input.Submitted) -> None:

@@ -36,7 +36,7 @@ class _TuiPostUpdate:
         self.app.notify(message, severity="error" if error else "information", markup=False)
 
     async def confirm_restart(self) -> bool:
-        return await self.app.push_screen_wait(RestartVVMQScreen()) == "yes"
+        return await self.app.push_screen_wait(RestartVVMQScreen())
 
     async def ask_cold_start(self) -> post_update.ColdStartChoice:
         return "no"  # never asked: the checkbox on Fetch decides a cold start
@@ -85,18 +85,18 @@ class CloseEQScreen(QuestionScreen[bool]):
             self.dismiss(False)
 
 
-class RestartVVMQScreen(QuestionScreen[str]):
+class RestartVVMQScreen(QuestionScreen[bool]):
     """Ask whether to restart a running Very Vanilla MQ."""
 
-    BINDINGS = [("escape", "dismiss('no')", "Not now")]
+    BINDINGS = [("escape", "dismiss(False)", "Not now")]
     HINT = "Esc Not now"
 
     def compose_question(self) -> ComposeResult:
         yield Label("Very Vanilla MQ was updated", id="question_title")
         yield Label("It's running. Restart it now?", id="question_about")
         with Grid(id="answers", classes="-pair"):
-            yield Button("Restart", variant="primary", id="yesmq", action="screen.dismiss('yes')")
-            yield Button("Not now", id="nomq", action="screen.dismiss('no')")
+            yield Button("Restart", variant="primary", id="yesmq", action="screen.dismiss(True)")
+            yield Button("Not now", id="nomq", action="screen.dismiss(False)")
 
 
 class MapsScreen(QuestionScreen[str | None]):
@@ -154,7 +154,7 @@ class EQFolderScreen(QuestionScreen[str | None]):
             *(Option(Content.assemble(candidate.path, "\n", (f"  {candidate.source}", "dim")),
                      id=candidate.path)
               for candidate in self._candidates),
-            id="eq_folder_list",
+            id="eq_folder_list", compact=True,
         )
         with Grid(id="answers"):
             if self._can_decline:

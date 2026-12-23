@@ -281,15 +281,14 @@ def test_the_rg_interface_key_is_hidden_during_a_provision():
     assert tui.Redfetch.check_action(app, "start_interface", ()) is False
 
 
-def test_switching_servers_refuses_during_a_provision(monkeypatch):
+def test_switching_servers_refuses_during_a_provision():
     """The chain writes config at its end; a switch mid-run would race it."""
     started = []
-    monkeypatch.setattr(tui.servers, "switch_to_generic", lambda env: started.append(env))
     app = FakeApp(
         provision_running=True,
         current_env="EMU", notify=lambda *a, **k: None,
     )
-    tui.Redfetch.switch_to_bare_setup(app, "EMU")
+    tui.Redfetch._switch_server(app, lambda: started.append("EMU"), None)
 
     assert started == []
 
@@ -306,7 +305,7 @@ class FakeRow(SimpleNamespace):
 
 def _setup(monkeypatch, *, slug="lazarus", name="", short="", source="", destination=""):
     """A ServerSetup stand-in carrying the rows its handlers reach for. Returns it with its rows,
-    what it handed over, and what it refused as (message, row)."""
+    what it handed over to be made, and what it refused as (message, row)."""
     posted, refused = [], []
     rows = {
         "#setup_slug_row": FakeRow(value=short),
@@ -326,19 +325,19 @@ def _setup(monkeypatch, *, slug="lazarus", name="", short="", source="", destina
                         lambda slug: f"D:/downloads/EverQuest_{slug}")
     # No settings are loaded, so there are no server folders for a source to overlap.
     monkeypatch.setattr(tui_servers.provision, "clean_source_conflicts", lambda path: [])
+    made = lambda payload, switch_after: posted.append(SimpleNamespace(payload=payload, switch_after=switch_after))
     setup = SimpleNamespace(
-        app=FakeApp(),
+        app=FakeApp(provision_server=made),
         slug=slug, custom=slug == tui_server_setup.CUSTOM_SERVER_ID, label=name,
         query_one=lambda selector, _type=None: widgets[selector],
         query=lambda selector: SimpleNamespace(set=lambda **changes: None),
         set_class=lambda add, name: None,
-        post_message=posted.append,
         _mark=lambda: None,
-        _refuse=lambda message="", row=None: refused.append((message, row)) if message else None,
+        _refuse=lambda message, row=None: refused.append((message, row)),
+        _clear_refusal=lambda: None,
         _server=tui.servers.ServerContext(label="Project Lazarus", eqpath=""),
         _refused=None, _worked_out="", _default_destination="", _saved_source="",
-        Ready=ServerSetup.Ready, CLEAN=ServerSetup.CLEAN,
-        BROWSE=ServerSetup.BROWSE, PROVISION=ServerSetup.PROVISION,
+        CLEAN=ServerSetup.CLEAN,
     )
     setup._details = lambda: ServerSetup._details(setup)
     return setup, rows, posted, refused
@@ -427,7 +426,7 @@ def test_create_carries_the_source_and_destination_in_the_payload(monkeypatch, t
 
     assert refused == []
     assert posted[0].payload == {
-        "mode": ServerSetup.PROVISION, "slug": "lazarus", "label": "",
+        "slug": "lazarus", "label": "",
         "source": str(archive), "destination": str(destination),
         "patcher_url": "", "patcher_exe": ""}
     assert posted[0].switch_after is True  # the row it was made from becomes the server you're on

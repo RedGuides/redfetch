@@ -14,6 +14,7 @@ import pytest
 from rich.cells import cell_len
 from textual.color import Color
 from textual.geometry import Size
+from textual_fspicker import FileOpen
 from textual_fspicker.parts import DirectoryNavigation
 from textual.screen import ModalScreen
 from textual.widgets import (
@@ -1272,7 +1273,10 @@ def test_a_folder_is_made_from_rows_in_the_panel(app, tmp_path, monkeypatch):
     Until there's a copy its row has the ! and the filled Choose, and Create waits."""
     archive = tmp_path / "RoF2.zip"
     archive.write_bytes(b"PK")
-    monkeypatch.setattr(tui_server_setup, "pick_clean_source", lambda app, start, picked: picked(str(archive)))
+    async def pick(app, start):
+        return str(archive)
+
+    monkeypatch.setattr(tui_server_setup, "pick_clean_source", pick)
     started = []
     monkeypatch.setattr(app, "provision_server",
                         lambda payload, switch_after=False: started.append((payload, switch_after)))
@@ -1315,7 +1319,7 @@ def test_a_folder_is_made_from_rows_in_the_panel(app, tmp_path, monkeypatch):
         create.press()
         await _until(pilot, lambda: started)
         assert started == [({
-            "mode": "provision", "slug": "ascendant", "label": "", "patcher_url": "", "patcher_exe": "",
+            "slug": "ascendant", "label": "", "patcher_url": "", "patcher_exe": "",
             "source": str(archive), "destination": str(tmp_path / "EverQuest_ascendant")}, True)]
 
     _drive(app, steps, size=(120, 30))
@@ -1363,7 +1367,9 @@ def test_a_narrow_footer_leaves_back_to_the_button(app):
         setup = await _setup_of(pilot, app, "ascendant")
         setup.query_one("#server_make_folder", Button).press()
         await _until(pilot, lambda: setup.making)
-        assert app.screen.active_bindings["escape"].binding.show is False
+        await _until(pilot, lambda: app.query("FooterKey"))
+        assert "back" not in {key.action for key in app.query("FooterKey") if key.display}
+        assert app.screen.active_bindings["escape"].binding.description == "Back"  # the help panel names it
         await pilot.press("escape")
         await _until(pilot, lambda: not setup.making)
 
@@ -1759,7 +1765,10 @@ def test_the_rof2_copy_is_the_same_on_servers_and_settings(app, tmp_path, monkey
     first, second = tmp_path / "RoF2.zip", tmp_path / "Other.zip"
     for archive in (first, second):
         archive.write_bytes(b"PK")
-    monkeypatch.setattr(tui_server_setup, "pick_clean_source", lambda app, start, picked: picked(str(first)))
+    async def pick(app, start):
+        return str(first)
+
+    monkeypatch.setattr(tui_server_setup, "pick_clean_source", pick)
 
     async def steps(pilot):
         tabs = app.query_one(TabbedContent)
@@ -1772,13 +1781,41 @@ def test_the_rof2_copy_is_the_same_on_servers_and_settings(app, tmp_path, monkey
         await _press(pilot, app, "#server_make_folder")
         on_servers = setup.query_one("#setup_source", FolderValue)
         await _press(pilot, app, "#setup_source_change")
-        assert on_servers.path == str(first)
+        await _until(pilot, lambda: on_servers.path == str(first))
         tabs.active = "settings"
         await _until(pilot, lambda: on_settings.path == str(first))
 
         app.set_clean_source(str(second))
         tabs.active = "servers"
         await _until(pilot, lambda: on_servers.path == str(second))
+
+    _drive(app, steps)
+
+
+def test_changing_the_rof2_copy_asks_file_or_folder_then_opens_that_picker(app, tmp_path):
+    """Two dialogs in a row, each waited on by the worker that Change starts."""
+    archive = tmp_path / "RoF2.zip"
+    archive.write_bytes(b"PK")
+
+    async def steps(pilot):
+        app.query_one(TabbedContent).active = "settings"
+        await pilot.pause()
+        row = app.query_one("#clean_source", FolderValue)
+
+        await _press(pilot, app, "#select_clean_source")
+        await _until(pilot, lambda: app.screen.query("#source_file"))  # the question, once it's built
+        app.screen.query_one("#source_file", Button).press()
+        await _until(pilot, lambda: isinstance(app.screen, FileOpen))
+        app.screen.dismiss(archive)
+        await _until(pilot, lambda: row.path == str(archive))
+        assert tui.provision.clean_source() == str(archive)
+
+        # Escape at the question opens no picker and changes nothing.
+        await _press(pilot, app, "#select_clean_source")
+        await _until(pilot, lambda: app.screen.query("#source_file"))
+        await pilot.press("escape")
+        await _until(pilot, lambda: not isinstance(app.screen, ModalScreen))
+        assert row.path == tui.provision.clean_source() == str(archive)
 
     _drive(app, steps)
 
@@ -1812,7 +1849,7 @@ def test_the_old_console_gets_a_band_above_the_footer(app, old_console, size, ro
     async def steps(pilot):
         notice, footer = app.query_one("#terminal_notice"), app.query_one(Footer)
         sentence = notice.query_one(Label)
-        link, dismiss = notice.query_one(Link), notice.query_one("#terminal_dismiss", Button)
+        link, dismiss = notice.query_one(Link), notice.query_one(Button)
         assert (notice.region.height, notice.region.bottom) == (rows, footer.region.y)
         assert str(sentence.render()) == LOOKS_BETTER
         assert sentence.region.width * sentence.region.height >= cell_len(LOOKS_BETTER)  # not cut off
@@ -1830,7 +1867,7 @@ def test_dismissing_the_band_is_for_good(app, old_console):
     async def steps(pilot):
         notice, tabs = app.query_one("#terminal_notice"), app.query_one(TabbedContent)
         room = tabs.region.height
-        notice.query_one("#terminal_dismiss", Button).press()
+        notice.query_one(Button).press()
         await _until(pilot, lambda: not notice.region)
         assert tabs.region.height == room + 1  # the tabs have the row back
         assert not tui.utils.terminal_offer_wanted()  # what the next start asks
@@ -1958,7 +1995,8 @@ def test_the_footer_lists_the_keys_it_has_room_for(app, width, listed):
         footer = app.query_one(Footer)
 
         def keys():
-            return [key for key in footer.query("FooterKey") if not key.has_class("-command-palette")]
+            return [key for key in footer.query("FooterKey")
+                    if key.display and not key.has_class("-command-palette")]
 
         # The footer redraws itself a moment after the window gets its size.
         await _until(pilot, lambda: "|".join(
@@ -2557,8 +2595,8 @@ def test_each_dialog_button_gives_its_answer(app):
     """The buttons name their answer in an action string, which nothing checks until
     it's pressed."""
     expected = [
-        (tui_modals.RestartVVMQScreen, "#yesmq", "yes"),
-        (tui_modals.RestartVVMQScreen, "#nomq", "no"),
+        (tui_modals.RestartVVMQScreen, "#yesmq", True),
+        (tui_modals.RestartVVMQScreen, "#nomq", False),
         (tui_modals.SourceTypeScreen, "#source_file", "file"),
         (tui_modals.SourceTypeScreen, "#source_folder", "folder"),
         (tui_modals.SourceTypeScreen, "#source_cancel", None),
@@ -2643,7 +2681,7 @@ def test_every_question_fits_the_smallest_window(app, monkeypatch):
 
 
 @pytest.mark.parametrize("question, answer", [
-    (tui_modals.RestartVVMQScreen, "no"),
+    (tui_modals.RestartVVMQScreen, False),
     (tui_modals.UninstallScreen, False),
     (tui_modals.SourceTypeScreen, None),
 ], ids=["restart", "uninstall", "source"])
@@ -3131,7 +3169,9 @@ def test_a_wide_settings_tab_says_what_each_is_for(app, width, described):
 def test_a_narrow_settings_tab_shortens_and_stacks(app):
     """40 wide as drawn: shorter names in a narrower column, and no Detect, so a path keeps some
     room. What starts with MacroQuest goes under its name, and in two columns where a line
-    can't hold it: RoF2 has four. At 64 wide the other clients' three fit beside the name."""
+    can't hold it: RoF2 has four, and the other clients' three need 34 cells. "Custom" was cut
+    to "Cust" at 40x10, where the scrollbar leaves them 32. At 64 wide the three fit beside
+    the name."""
     async def steps(pilot):
         tab = await _settings(pilot, app, 38)
         names = [str(row.query_one(".setting_name").render()) for row in tab.query("Setting.-folder")]
@@ -3153,7 +3193,7 @@ def test_a_narrow_settings_tab_shortens_and_stacks(app):
         assert all(tab.region.contains_region(box) for box in boxes())
 
         app.current_env = "LIVE"
-        await _until(pilot, lambda: (len(boxes()), rows()) == (3, [1]))
+        await _until(pilot, lambda: (len(boxes()), rows()) == (3, [1, 2]))
         assert all(tab.region.contains_region(box) for box in boxes())
 
         await pilot.resize_terminal(64, 40)
@@ -3480,8 +3520,8 @@ def test_the_directx_notice_can_be_dismissed(app, monkeypatch):
 
     async def steps(pilot):
         tab = await _servers(pilot, app, 59)  # three more rows than 64x18 holds, so a scrollbar
-        notice, link = tab.query_one("#dx9_notice").region, tab.query_one("#dx9_link", Link)
-        dismiss = tab.query_one("#dx9_dismiss", Button)
+        notice, link = tab.query_one("#dx9_notice").region, tab.query_one("#dx9_notice Link", Link)
+        dismiss = tab.query_one("#dx9_notice Button", Button)
         assert (notice.y, notice.height) == (3, 2)
         assert link.url == tui.utils.DX9_INSTALLER_URL
         assert link.region.y == dismiss.region.y == 4 and dismiss.region.right == notice.right - 1

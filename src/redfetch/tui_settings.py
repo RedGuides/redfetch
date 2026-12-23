@@ -7,9 +7,9 @@ from pathlib import Path
 from rich.cells import cell_len
 
 # textual framework
-from textual import events, on
+from textual import events, on, work
 from textual.app import ComposeResult
-from textual.containers import HorizontalGroup, ScrollableContainer, VerticalGroup
+from textual.containers import HorizontalGroup, VerticalGroup, VerticalScroll
 from textual.content import Content
 from textual.widgets import Button, Checkbox, Label, Link, Select, Switch
 
@@ -23,7 +23,7 @@ from redfetch import shortcuts
 from redfetch import utils
 from redfetch.tui_modals import FolderPicker
 from redfetch.tui_widgets import (
-    RESOURCE_LINK, FolderValue, HintLine, Setting, folder_setting, pick_clean_source,
+    CHECKBOX_CELLS, SNUG, FolderValue, HintLine, Setting, folder_setting, level_words, pick_clean_source,
 )
 
 
@@ -34,6 +34,7 @@ SWITCH_SETTINGS = {
     "auto_update": ("AUTO_UPDATE", "Background updates"),
 }
 
+RESOURCE_LINK = f"[The redfetch resource]({utils.COMMUNITY_URL}/resources/redfetch.3177/)"
 # Help for the items a tooltip can't cover, worded like the README.
 VVMQ_HELP = """
 Assign your MQ folder here, regardless of where you obtain it.
@@ -62,8 +63,10 @@ RESET_HELP = """
 Your next update will re-download everything for this client.
 """
 
-# The width from which each row has a column for its description, and under which names are shortened.
-DESCRIBED, SNUG = 100, 48
+# The width from which each row has a column for its description.
+DESCRIBED = 100
+# The cells a row loses to its section's sides, and the gap between a row's parts.
+SECTION_SIDES, GAP = 3, 2
 LAUNCH_NAME = "Also start"
 # What locks the settings, first match first, and the banner's line for each.
 LOCKED = (
@@ -71,14 +74,13 @@ LOCKED = (
     ("is_updating", "Locked while an update runs."),
     ("interface_running", "Locked while the RedGuides interface runs."),
 )
-COMMUNITY = "https://www.redguides.com/community"
 # id, link text, name in the command palette, URL, tooltip
 ACCOUNT_LINKS = (
-    ("btn_watched", "Watched 👀", "Watched resources", f"{COMMUNITY}/watched/resources",
+    ("btn_watched", "Watched 👀", "Watched resources", utils.WATCHED_URL,
      "Manage the resources you're watching."),
-    ("btn_licensed", "Licenses 🎫", "Licensed resources", f"{COMMUNITY}/resources/market-place-user/licenses",
-     "Manage your purchased resources."),
-    ("btn_account", "Membership 🧾", "Membership", f"{COMMUNITY}/amember-sso/?to=member",
+    ("btn_licensed", "Licenses 🎫", "Licensed resources",
+     f"{utils.COMMUNITY_URL}/resources/market-place-user/licenses", "Manage your purchased resources."),
+    ("btn_account", "Membership 🧾", "Membership", f"{utils.COMMUNITY_URL}/amember-sso/?to=member",
      "Manage your RedGuides level 2 subscription."),
 )
 
@@ -100,7 +102,13 @@ def staff_picks_enabled(env: str) -> bool:
     return bool(staff_ids) and all(specials.get(rid, {}).get("opt_in", False) for rid in staff_ids)
 
 
-class SettingsTab(ScrollableContainer):
+def myseq_enabled(env: str) -> bool:
+    """True when the client has a MySEQ and it's opted in."""
+    specials = config.settings.from_env(env).SPECIAL_RESOURCES
+    return specials.get(utils.get_current_myseq_id(), {}).get("opt_in", False)
+
+
+class SettingsTab(VerticalScroll):
     """Content for the Settings tab."""
 
     HELP = f"""
@@ -209,13 +217,9 @@ class SettingsTab(ScrollableContainer):
                 tooltip="Install the UI skins you watch into your EverQuest folder's uifiles.",
                 help=OVERWRITE_HELP,
             )
-            myseq_id = utils.get_current_myseq_id()
             yield Setting(
                 "MySEQ",
-                Switch(
-                    id="myseq",
-                    value=env_settings.SPECIAL_RESOURCES.get(myseq_id, {}).get("opt_in", False),
-                ),
+                Switch(id="myseq", value=myseq_enabled(env)),
                 id="myseq_row",
                 about="A real-time map viewer",
                 tooltip=(
@@ -285,7 +289,6 @@ class SettingsTab(ScrollableContainer):
                      "is_updating", "interface_running", "provision_running",
                      "username", "is_level_2"):
             self.watch(self.app, attr, self._recompute, init=False)
-        self.watch(self, "show_vertical_scrollbar", self._clear_scrollbar)
         self._recompute()
 
     def on_show(self) -> None:
@@ -297,18 +300,19 @@ class SettingsTab(ScrollableContainer):
         self.set_class(event.size.width < SNUG, "-snug")
         self._fit()
 
-    def _clear_scrollbar(self, scrolling: bool) -> None:
+    def watch_show_vertical_scrollbar(self, scrolling: bool) -> None:
         self.set_class(scrolling, "-scrolling")  # the rows end short of the bar
 
     def _fit(self) -> None:
         """Shorten the names, and stack what starts with MacroQuest, where a row has no room."""
         for row in self.query(Setting):
             row.shorten(self.has_class("-snug"))
-        # What a row can count on, whether or not the tab is scrolling, inside its section's sides.
-        room = self.size.width - self.styles.scrollbar_size_vertical - 3
+        # What a row can count on, whether or not the tab is scrolling.
+        room = self.size.width - self.styles.scrollbar_size_vertical - SECTION_SIDES
         boxes = [box for box in self.query("#post_update_launch Checkbox") if box.display]
-        wanted = sum(cell_len(box.label.plain) + 4 for box in boxes) + 2 * (len(boxes) - 1)
-        beside = self.has_class("-described") or cell_len(LAUNCH_NAME) + 2 + wanted <= room
+        # Less one: the space that ends the last box can hang over the edge.
+        wanted = sum(cell_len(box.label.plain) + CHECKBOX_CELLS for box in boxes) + GAP * (len(boxes) - 1) - 1
+        beside = self.has_class("-described") or cell_len(LAUNCH_NAME) + GAP + wanted <= room
         for row in self.query("#post_update_launch"):
             row.set_class(not beside, "-stacked")
             row.set_class(wanted > room, "-wrapped")
@@ -371,15 +375,12 @@ class SettingsTab(ScrollableContainer):
             self.query_one("#ui_downloads", Switch).value = env_settings.get("UI_DOWNLOADS")
             self.query_one("#auto_update", Switch).value = utils.is_auto_update_enabled()
             self.query_one("#staff_picks", Switch).value = staff_picks_enabled(env)
-            self.query_one("#myseq", Switch).value = bool(
-                myseq_id and env_settings.SPECIAL_RESOURCES[myseq_id]["opt_in"])
+            self.query_one("#myseq", Switch).value = myseq_enabled(env)
 
         with self.prevent(Select.Changed):
             self.query_one("#eq_maps", Select).value = app.get_current_eq_maps_value()
 
-        level = {True: "Level 2 💛", False: "Level 1 😞"}.get(app.is_level_2, "")
-        if app.username and not level:
-            level = "couldn't verify your level"
+        level = level_words(app)
         self.query_one("#settings_username", Label).update(Content(app.username))
         self.query_one("#settings_level", Label).update(level)
         self.query_one("#account_who").display = bool(level)
@@ -428,12 +429,12 @@ class SettingsTab(ScrollableContainer):
         self.query_one("#select_vvmq_path").focus()  # Default goes, and would take the focus with it
 
     @on(Button.Pressed, "#select_clean_source")
-    def handle_change_source_pressed(self, event: Button.Pressed) -> None:
-        def picked(path: str) -> None:
+    @work
+    async def handle_change_source_pressed(self) -> None:
+        path = await pick_clean_source(self.app, provision.clean_source())
+        if path:
             self.app.set_clean_source(path)
             self._recompute()
-
-        pick_clean_source(self.app, provision.clean_source(), picked)
 
     @on(Switch.Changed, "#myseq")
     def handle_myseq_changed(self, event: Switch.Changed) -> None:
