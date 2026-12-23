@@ -440,7 +440,7 @@ def _copy_stream(reader, writer, label: str, tick, is_cancelled) -> int:
     copied = 0
     while True:
         if is_cancelled():
-            raise ProvisionCancelled("Setup was cancelled, so nothing was created.")
+            raise ProvisionCancelled("Setup was canceled, so nothing was created.")
         chunk = reader.read(_COPY_CHUNK)
         if not chunk:
             return copied

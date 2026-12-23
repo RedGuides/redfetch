@@ -5,6 +5,7 @@ import sys
 import threading
 import traceback
 from collections.abc import Callable
+from functools import partial
 from pathlib import Path
 
 # third-party
@@ -46,7 +47,7 @@ from redfetch.tui_log import LogPanel, PrintCapturingLog
 from redfetch.tui_modals import EQFolderScreen, MapsScreen, UninstallScreen, _TuiPostUpdate
 from redfetch.tui_server_setup import ServerSetup
 from redfetch.tui_servers import ProvisionProgress, ServersTab
-from redfetch.tui_settings import SettingsTab
+from redfetch.tui_settings import ACCOUNT_LINKS, SettingsTab
 from redfetch.tui_shortcuts import ShortcutsTab
 from redfetch.tui_widgets import BARE_SETUP_ID, BUSY_MESSAGE, ClientHeader, ItemHelpPanel, TextButton
 
@@ -178,9 +179,9 @@ class Redfetch(App):
     BINDINGS = [
         ("ctrl+q", "quit", "Quit"),
         ("ctrl+s", "cycle_env", "Client"),
-        Binding("ctrl+r", "start_interface", "RG.com Interface", tooltip="Download resources while you browse redguides.com"),
-        Binding("ctrl+r", "stop_interface", "Stop Interface", tooltip="Other buttons are disabled until you stop the interface"),
-        ("ctrl+f", "focus_search", "Search Log"),
+        Binding("ctrl+r", "start_interface", "RG.com interface", tooltip="Download resources while you browse redguides.com."),
+        Binding("ctrl+r", "stop_interface", "Stop interface", tooltip="Other buttons are disabled until you stop the interface."),
+        ("ctrl+f", "focus_search", "Search log"),
         ("ctrl+t", "cycle_theme", "Theme"),
         ("escape", "back", "Back"),
         # The same keys again, for a window whose footer has no room to list them.
@@ -270,68 +271,52 @@ class Redfetch(App):
         yield from super().get_system_commands(screen)
 
         yield SystemCommand(
-            "Update Watched",
+            "Update",
             "Update all watched & special resources",
             self.handle_update_watched,
             discover=True,
         )
+        for _, _, name, url, about in ACCOUNT_LINKS:
+            yield SystemCommand(name, about.rstrip("."), partial(self.action_link, url), discover=True)
         yield SystemCommand(
-            "Manage Watched Resources",
-            "Manage the resources you're watching",
-            lambda: self.action_link("https://www.redguides.com/community/watched/resources"),
-            discover=True,
-        )
-        yield SystemCommand(
-            "Manage Licensed Resources",
-            "Manage your purchased resources",
-            lambda: self.action_link("https://www.redguides.com/community/resources/market-place-user/licenses"),
-            discover=True,
-        )
-        yield SystemCommand(
-            "Manage Account",
-            "Manage your RedGuides 'Level 2' subscription",
-            lambda: self.action_link("https://www.redguides.com/community/amember-sso/?to=member"),
-            discover=True,
-        )
-        yield SystemCommand(
-            "Start RedGuides Interface",
-            "Start the RedGuides.com interface",
+            "Start RedGuides interface",
+            "Download resources while you browse redguides.com",
             self.action_start_interface,
             discover=not self.interface_running,
         )
         yield SystemCommand(
-            "Stop RedGuides Interface",
-            "Stop the RedGuides.com interface",
+            "Stop RedGuides interface",
+            "Stop downloading from redguides.com",
             self.action_stop_interface,
             discover=self.interface_running,
         )
         if self.query_one("#fetch_single").display:  # its box is on Fetch only where there's room
             yield SystemCommand(
-                "Update Single Resource",
+                "Update one resource",
                 "Update a single resource by its ID or URL",
                 self.handle_update_resource_id,
                 discover=False,
             )
         yield SystemCommand(
-            "Copy Log",
+            "Copy log",
             "Copy the entire log to your clipboard",
             self.action_copy_log,
             discover=False,
         )
         yield SystemCommand(
-            "Clear Log",
+            "Clear log",
             "Clear all text from the log",
             self.action_clear_log,
             discover=False,
         )
         yield SystemCommand(
-            "Open RedGuides Website",
+            "Open RedGuides",
             "Open the RedGuides website",
             lambda: self.action_link("https://www.redguides.com/community"),
             discover=False,
         )
         yield SystemCommand(
-            "Upgrade to Level 2",
+            "Upgrade to level 2",
             "Upgrade your RedGuides account to level 2",
             lambda: self.action_link("https://www.redguides.com/community/amember-sso/?to=signup"),
             discover=False,
@@ -462,12 +447,12 @@ class Redfetch(App):
             self.notify("Download folder updated")
             if detecteq.is_valid_eq_dir(path):
                 self.notify(
-                    "Heads up: eqgame.exe is in this folder, which looks like your EverQuest directory. That's a bad place for downloads.",
+                    "Heads up: eqgame.exe is in this folder, so it looks like your EverQuest folder. That's a bad place for downloads.",
                     severity="warning",
                 )
             self._notify_next_sync()
         except ValidationError as e:
-            self.notify(f"Invalid Download Folder: {e}", severity="error", markup=False)
+            self.notify(f"Invalid download folder: {e}", severity="error", markup=False)
 
     def set_eq_path(self, path: str) -> None:
         """Save the EverQuest folder, if eqgame.exe is in it."""
@@ -487,7 +472,7 @@ class Redfetch(App):
                 self._notify_next_sync()
                 self._offer_maps()
             except ValidationError as e:
-                self.notify(f"Invalid EverQuest Path: {e}", severity="error", markup=False)
+                self.notify(f"Invalid EverQuest folder: {e}", severity="error", markup=False)
         else:
             self.notify(
                 f"Invalid EverQuest folder: eqgame.exe not found. {detecteq.FIND_FOLDER_TIP}",
@@ -502,7 +487,7 @@ class Redfetch(App):
             # A source redfetch can't read, or a folder that's already serving a server.
             self.notify(str(exc), severity="error", markup=False)
             return
-        self.notify("Clean RoF2 copy updated" if path else "Clean RoF2 copy cleared")
+        self.notify("RoF2 copy updated" if path else "RoF2 copy cleared")
 
     def set_vvmq_path(self, path: str) -> None:
         """Save where Very Vanilla MQ lives, or go back to the default when the path is empty."""
@@ -515,12 +500,12 @@ class Redfetch(App):
                     "Very Vanilla MQ folder updated" if path else "Very Vanilla MQ folder back to the default")
                 if detecteq.is_valid_eq_dir(path):
                     self.notify(
-                        "Heads up: eqgame.exe is in this folder, which looks like your EverQuest directory. MacroQuest shouldn't live inside EverQuest.",
+                        "Heads up: eqgame.exe is in this folder, so it looks like your EverQuest folder. MacroQuest shouldn't live inside EverQuest.",
                         severity="warning",
                     )
                 self._notify_next_sync()
             except ValidationError as e:
-                self.notify(f"Invalid VVMQ Path: {e}", severity="error", markup=False)
+                self.notify(f"Invalid Very Vanilla MQ folder: {e}", severity="error", markup=False)
 
     @work(exit_on_error=False)  # not worth closing the app over
     async def _offer_eq_folder(self) -> None:
@@ -568,15 +553,12 @@ class Redfetch(App):
     def update_selected_directory(self, selected_path: Path | None, setter: Callable[[str], None]) -> None:
         """Hand the folder a picker closed with to one of the setters above."""
         if selected_path:
-            self.notify(f"Directory selected: {selected_path}", markup=False)
             setter(str(selected_path))
-        else:
-            self.notify("No directory selected", severity="warning")
 
     def _notify_next_sync(self) -> None:
         if self.is_updating:
             return
-        self.notify(f"Settings updated for {config.ENVS[self.current_env]}; changes will apply on next sync.")
+        self.notify(f"This takes effect on {config.ENVS[self.current_env]}'s next update.")
 
     #
     # Settings updaters
@@ -601,7 +583,7 @@ class Redfetch(App):
         if selected_value in labels:
             self.notify(f"Maps: {labels[selected_value]}")
         else:
-            self.notify("EQ Maps settings cleared")
+            self.notify("Maps: none")
 
     def get_current_eq_maps_value(self) -> str:
         if not self.eq_path:
@@ -677,7 +659,7 @@ class Redfetch(App):
             return
         self.server_files_eqpath = context.eqpath
         self.patcher_install_running = True
-        self.notify(f"Downloading the {context.label} patcher...", markup=False)
+        self.notify(f"Downloading the {context.label} patcher…", markup=False)
         self._install_patcher_worker(context)
 
     @work
@@ -792,7 +774,7 @@ class Redfetch(App):
             self.notify("Too late to cancel — finishing setup.", severity="warning")
             return
         self._provision_cancel.set()
-        self.notify("Cancelling...")
+        self.notify("Canceling…")
 
     def on_provision_progress(self, message: ProvisionProgress) -> None:
         if message.label == provision.FINISHING_LABEL:
@@ -941,7 +923,7 @@ class Redfetch(App):
         if self.mq_down:
             # Only the palette gets here on patch day; the button is disabled.
             self.notify("MQ appears to be down for a patch, so it's not likely to work.", severity="warning")
-        self.notify("Updating watched resources...")
+        self.notify("Updating watched resources…")
         self.is_updating = True
         self._update_watched_worker()
 
@@ -1043,7 +1025,7 @@ class Redfetch(App):
 
         input_value = self.query_one("#resource_id_input", Input).value.strip()
         if not input_value:
-            self.notify("Please enter a Resource ID or URL", severity="error")
+            self.notify("Enter a resource URL or ID first.", severity="error")
             return
 
         try:
@@ -1053,7 +1035,7 @@ class Redfetch(App):
             return
 
         print("Downloading resource please wait...")
-        self.notify(f"Updating Resource ID: {resource_id}")
+        self.notify(f"Updating resource {resource_id}…")
         self.is_updating = True
         self._update_single_resource_worker(resource_id)
 
@@ -1072,28 +1054,27 @@ class Redfetch(App):
     def action_reset_downloads(self) -> None:
         if self.updates_busy:
             return
-        self.notify("Resetting all download dates...")
         self.is_updating = True
         self._reset_downloads_worker()
 
     @work
     async def _reset_downloads_worker(self) -> None:
         try:
-            print("Resetting all download dates")
+            print("Clearing the download cache")
             db_name = store.db_name(self.current_env)
             db_path = store.get_db_path(db_name)
             await store.reset_download_dates_async(db_path)
             self.forget_update_count()
-            self.notify("All download dates have been reset successfully.")
+            self.notify("Download cache cleared.")
         except Exception as e:
             print(f"Error in _reset_downloads_worker: {e}")
-            self.notify("Failed to reset download dates.", severity="error")
+            self.notify("Couldn't clear the download cache.", severity="error")
         finally:
             self.is_updating = False
 
     def action_stop_interface(self) -> None:
         if self.workers.cancel_group(self, "interface_group"):
-            self.notify("RedGuides Interface stopped.")
+            self.notify("RedGuides interface stopped.")
 
     def action_start_interface(self) -> None:
         if self.provision_running:
@@ -1103,7 +1084,7 @@ class Redfetch(App):
         if self.interface_running:
             return
         self.interface_running = True
-        self.notify("Starting RedGuides Interface...")
+        self.notify("Starting RedGuides interface…")
         self._redguides_interface_worker()
 
     @work(group="interface_group")
@@ -1117,7 +1098,7 @@ class Redfetch(App):
         except Exception as exc:
             # Such as an expired login, or another program on the port.
             traceback.print_exc()
-            self.notify(f"Couldn't run the RedGuides Interface: {exc}", severity="error", markup=False)
+            self.notify(f"Couldn't run the RedGuides interface: {exc}", severity="error", markup=False)
         finally:
             if self.is_running:  # on quit, the screens can be gone before the server has closed
                 self.interface_running = False
@@ -1171,7 +1152,7 @@ class Redfetch(App):
 
     def action_ding_check(self) -> None:
         """Check if user has upgraded to level 2 and update UI accordingly."""
-        self.notify("Checking your level... 🎲")
+        self.notify("Checking your level… 🎲")
         self._check_ding_level_worker()
 
     @work(exclusive=True, group="ding_check_group")
@@ -1205,7 +1186,7 @@ class Redfetch(App):
             self.load_startup_status()  # the big button counts what just unlocked
         else:
             # Still level 1, send them to the signup page
-            self.notify("You're still level 1. Opening upgrade page...", severity="warning")
+            self.notify("You're still level 1. Opening the upgrade page…", severity="warning")
             self.action_link("https://www.redguides.com/community/amember-sso/?to=signup")
 
 

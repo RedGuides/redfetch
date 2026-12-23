@@ -64,7 +64,7 @@ MAPS_MAP = {
 }
 
 # (label, value) of the Maps setting
-MAPS_CHOICES = [("Brewall's Maps", "brewall"), ("Good's Maps", "good"), ("Both", "all")]
+MAPS_CHOICES = [("Brewall's maps", "brewall"), ("Good's maps", "good"), ("All maps", "all")]
 
 # to make settings.local.toml easier to read, names are added in comments
 RESOURCE_NAMES = {

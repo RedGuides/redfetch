@@ -785,7 +785,7 @@ def test_a_picked_folder_that_isnt_everquest_is_refused(monkeypatch, tmp_path):
     plain.mkdir()
     posted, refused = _use_folder(monkeypatch, plain)
     assert not posted
-    assert refused == [(f"No eqgame.exe in {plain}, so it isn't an EverQuest folder.", None)]
+    assert refused == [(f"No eqgame.exe in {plain}.", None)]
 
 
 def test_a_cancelled_folder_picker_changes_nothing(monkeypatch):

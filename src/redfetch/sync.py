@@ -359,5 +359,5 @@ async def run_sync(
 
                 return result
     except (KeyboardInterrupt, asyncio.CancelledError):
-        print("Download cancelled by user.")
+        print("Download canceled by user.")
         return SyncOutcome(success=False, status="cancelled")

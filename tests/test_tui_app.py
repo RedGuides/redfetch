@@ -188,7 +188,7 @@ def test_stopping_the_interface_says_it_stopped(app, monkeypatch):
 
         await pilot.press("ctrl+r")  # the same key stops it
         await _until(pilot, lambda: not app.interface_running)
-        assert app.toasts == ["RedGuides Interface stopped."]
+        assert app.toasts == ["RedGuides interface stopped."]
 
     _drive(app, steps)
 
@@ -455,7 +455,7 @@ def test_the_restart_question_holds_the_update_until_its_answered(app, monkeypat
         await _until(pilot, lambda: isinstance(app.screen, tui_modals.RestartVVMQScreen))
         await pilot.pause()  # laid out, so the click lands
         assert app.is_updating and not app.progress_visible
-        assert _card(app) == ("Finishing update… 🏁", "Waiting on a question.", "", "Stop")
+        assert _card(app) == ("Finishing update… 🏁", "", "", "Stop")
         assert app.query_one("#update_watched", Button).disabled
         await pilot.click("#yesmq")
         await _until(pilot, lambda: not app.is_updating)
@@ -480,7 +480,7 @@ def test_the_checkbox_answers_for_the_popup(app, monkeypatch, stored, ticked):
         await pilot.pause()
         assert bool(started) is ticked
         assert not isinstance(app.screen, ModalScreen)
-        assert app.toasts == ["Updating watched resources...", "All resources updated successfully."]
+        assert app.toasts == ["Updating watched resources…", "All resources updated successfully."]
 
     _drive(app, steps)
 
@@ -863,18 +863,15 @@ def _shown_toasts(app):
     return [str(toast.render()) for toast in app.screen.query("Toast")]
 
 
-def test_toasts_keep_brackets(app, tmp_path):
+def test_toasts_keep_brackets(app):
     """Toasts parse markup by default, which reads "[TAKP]" as a style tag and drops it. A
     "[/]" is worse: it closes a tag that isn't open, and the error took the app down."""
-    folder = _eq_folder(tmp_path, "EQ [TAKP]")
-
     async def steps(pilot):
-        app.update_selected_directory(folder, app.set_eq_path)
-        await _until(pilot, lambda: f"Directory selected: {folder}" in _shown_toasts(app))
         tab = app.query_one("#log_panel", tui.LogPanel)
-        tab.query_one(Input).value = "[/]"
-        tab.action_search_next()
-        await _until(pilot, lambda: "'[/]' not found in log." in _shown_toasts(app))
+        for term in ("[TAKP]", "[/]"):
+            tab.query_one(Input).value = term
+            tab.action_search_next()
+            await _until(pilot, lambda: f"'{term}' not found in log." in _shown_toasts(app))
 
     _drive(app, steps, notifications=True)
 
@@ -1184,7 +1181,7 @@ def test_the_panel_is_about_the_highlighted_server(app, monkeypatch):
 
         assert await highlight(tui.BARE_SETUP_ID) == ("ANY EMU SERVER", " ● Playing here ")
         assert shown(*parts) == [False, False, True, True, True, False, False]
-        assert _text(app, "#server_about") == "One thing left before you play here."
+        assert _text(app, "#server_about") == "1 thing left to do."
 
         assert await highlight("takp") == ("PEQ [TAKP]", " 1 to do ")
         assert shown(*parts) == [True, False, True, False, False, True, True]
@@ -1195,13 +1192,13 @@ def test_the_panel_is_about_the_highlighted_server(app, monkeypatch):
 
         assert await highlight("lazarus") == ("PROJECT LAZARUS", " Not set up ")
         assert shown(*parts) == [False, True, False, False, False, False, False]
-        assert _text(app, "#server_about").endswith("gets its own EverQuest folder, maps and patcher.")
+        assert _text(app, "#server_about") == "Set it up with its own EverQuest folder, maps and patcher."
         assert app.query_one("#guide_row").region and _status(app, "guide") == "lazaruseq.com"
 
         assert await highlight(tui_server_setup.CUSTOM_SERVER_ID) == ("NEW SERVER", " Not set up ")
         assert shown(*parts, "guide_row") == [False, True, False, False, False, False, False, False]
         assert _text(app, "#server_about") == (
-            "A server redfetch doesn't know. Name it, then give it an EverQuest folder.")
+            "Name it, then give it an EverQuest folder.")
 
         # Setup owns the list while it runs.
         app.provision_running = True
@@ -1250,7 +1247,7 @@ def test_use_a_folder_i_have_is_the_folder_picker(app, tmp_path):
         assert app.screen.query_one("Dialog").border_title == "Project Lazarus's EverQuest folder"
         app.screen.dismiss(plain)
         await _until(pilot, lambda: error.region)
-        assert str(error.render()) == f"No eqgame.exe in {plain}, so it isn't an EverQuest folder."
+        assert str(error.render()) == f"No eqgame.exe in {plain}."
         assert error.region.bottom == setup.query_one("#server_choices").region.y - 1
         assert not tui.servers.is_server_configured("lazarus", "EMU")
 
@@ -1507,15 +1504,15 @@ def test_a_custom_server_is_named_in_its_panel(app):
         slug = setup.query_one("#setup_slug_row", tui_server_setup.Choice)
         error, line = setup.query_one("#setup_error", Label), setup.query_one("#setup_error_row")
         assert _shown(setup, *parts) == ["setup_name_row", "server_choices"]
-        assert (setup.query_one("#setup_name_row").region.y, buttons[0].region.y) == (9, 11)
+        assert (setup.query_one("#setup_name_row").region.y, buttons[0].region.y) == (8, 10)
         assert name.region.x == 69 and name.placeholder == "e.g. The Grind"
         assert all(button.disabled for button in buttons)
 
         name.focus()
         await pilot.press(*"The Grind")
-        await _until(pilot, lambda: _text(app, "#server_title") == "THE GRIND" and buttons[0].region.y == 13)
+        await _until(pilot, lambda: _text(app, "#server_title") == "THE GRIND" and buttons[0].region.y == 12)
         assert _shown(setup, *parts) == ["setup_name_row", "setup_slug_row", "setup_patcher_row", "server_choices"]
-        assert [setup.query_one(f"#{row}").region.y for row in parts[:3]] == [9, 10, 11]
+        assert [setup.query_one(f"#{row}").region.y for row in parts[:3]] == [8, 9, 10]
         assert (slug.value, _text(setup, "#setup_patcher_status")) == ("thegrind", "None")
         assert not any(button.disabled for button in buttons)
 
@@ -1580,7 +1577,7 @@ def test_a_custom_server_gets_its_patcher_and_a_folder(app, tmp_path):
         assert tui.servers.list_servers("EMU")["thegrind"] == {
             "label": "The Grind", "opt_in": True, "eqpath": app.eq_path,
             "patcher_url": "https://thegrind.example/patcher.zip", "patcher_exe": "GrindPatcher.exe"}
-        assert app.active_server is None and "Server 'thegrind' added." in app.toasts
+        assert app.active_server is None and "The Grind added." in app.toasts
         assert app.query_one("#server_switch", Button).label.plain == "Switch to The Grind"
         await _until(pilot, lambda: not setup.region)
         assert _text(app, "#server_title") == "THE GRIND"
@@ -1602,18 +1599,18 @@ def test_a_custom_server_made_from_the_copy_has_its_rows_in_order(app):
         setup.query_one("#setup_name", Input).value = "The Grind"
         await _until(pilot, lambda: not setup.query_one("#server_make_folder", Button).disabled)
         await _press(pilot, app, "#server_make_folder")
-        await _until(pilot, lambda: setup.query_one("#setup_confirm").region.y == 17)
+        await _until(pilot, lambda: setup.query_one("#setup_confirm").region.y == 16)
         rows = ("setup_name_row", "setup_slug_row", "setup_source_row", "setup_destination_row",
                 "setup_patcher_row", "setup_confirm")
-        assert [setup.query_one(f"#{row}").region.y for row in rows] == [9, 10, 12, 13, 15, 17]
+        assert [setup.query_one(f"#{row}").region.y for row in rows] == [8, 9, 11, 12, 14, 16]
         assert not setup.query_one("#setup_note").region and not setup.query_one("#server_choices").region
         assert setup.query_one("#setup_destination", FolderValue).path.endswith("EverQuest_thegrind")
-        assert _text(app, "#server_about").startswith("A server redfetch doesn't know.")
+        assert _text(app, "#server_about") == "Name it, then give it an EverQuest folder."
 
         setup.query_one("#setup_patcher_add", Button).press()
-        await _until(pilot, lambda: setup.query_one("#setup_confirm").region.y == 18)
+        await _until(pilot, lambda: setup.query_one("#setup_confirm").region.y == 17)
         rows = ("setup_patcher_url_row", "setup_patcher_exe_row", "setup_confirm")
-        assert [setup.query_one(f"#{row}").region.y for row in rows] == [15, 16, 18]
+        assert [setup.query_one(f"#{row}").region.y for row in rows] == [14, 15, 17]
 
     _drive(app, steps, size=(120, 30))
 
@@ -1949,8 +1946,8 @@ def test_the_card_fits_its_window(app, size, left):
 
 @pytest.mark.parametrize("width, listed", [
     (40, "^q Quit|^s Client"),
-    (64, "^q Quit|^s Client|^r RG.com Interface|^t Theme"),
-    (115, "^q Quit|^s Client|^r RG.com Interface|^f Search Log|^t Theme"),
+    (64, "^q Quit|^s Client|^r RG.com interface|^t Theme"),
+    (115, "^q Quit|^s Client|^r RG.com interface|^f Search log|^t Theme"),
 ])
 def test_the_footer_lists_the_keys_it_has_room_for(app, width, listed):
     """Quit leads, as in any Textual app, then Client. A key the footer drops still works."""
@@ -2209,7 +2206,7 @@ def test_the_palette_updates_one_resource_only_where_its_box_shows(app, size, of
         app.update_count = 3
         await _until(pilot, lambda: bool(app.query_one("#fetch_single").region) is offered)
         commands = [command.title for command in app.get_system_commands(app.screen)]
-        assert ("Update Single Resource" in commands) is offered
+        assert ("Update one resource" in commands) is offered
         assert app.query_one("#fetch_scroll").max_scroll_y == 0
 
     _drive(app, steps, size=size)
@@ -2344,21 +2341,20 @@ def test_the_help_panel_shows_the_focused_items_tooltip(app):
         await pilot.pause()
         app.update_count = 3
         await pilot.pause()
-        assert box.display and "3 resources ready" in box.content
-        assert box.content == button.tooltip
+        assert box.display and box.content == button.tooltip
 
         app.is_updating = True  # an update starting and ending changes it too
         await pilot.pause()
         assert box.content == button.tooltip == "Update in progress. Click to cancel."
         app.is_updating = False
         await pilot.pause()
-        assert box.content == button.tooltip and "3 resources ready" in box.content
+        assert box.content == button.tooltip == tui_fetch.UPDATE_TOOLTIP
 
         app.query_one(TabbedContent).active = "settings"
         tab_help = dedent(app.query_one(tui.SettingsTab).HELP.rstrip())
-        app.query_one("#auto_update", Switch).focus()  # the tooltip is its row's
+        app.query_one("#select_dl_path", Button).focus()  # the tooltip is its row's
         await _until(pilot, lambda: help.source == tab_help)
-        assert box.content == "Run an update silently when MacroQuest is launched."
+        assert box.content == app.query_one("#dl_path_row").tooltip
 
         app.query_one("#launch_custom", Checkbox).focus()  # its row has the tooltip and the help
         await _until(pilot, lambda: help.source == LAUNCH_HELP.rstrip())
@@ -2516,10 +2512,10 @@ def test_fetch_names_the_server_being_set_up(app, monkeypatch, label, named):
 
 
 @pytest.mark.parametrize("size, patch, interface, nothing, setup", [
-    ((40, 10), "VV MQ is down for the patch 💔", "Stop it with ^r to update here.",
+    ((40, 10), "VV MQ is down for the patch 💔", "Stop it with Ctrl+R to update here.",
      "Turn on maps, or watch a UI.", "Wait for it to finish on Servers."),
     ((64, 18), "Very Vanilla MQ is down for the patch 💔",
-     "Update from redguides.com, or stop it with ^r.",
+     "Update from redguides.com, or stop it with Ctrl+R.",
      "Turn on maps in Settings, or watch a UI on RedGuides.",
      "Wait for the server setup on Servers to finish."),
 ])
@@ -2621,7 +2617,7 @@ def test_a_question_takes_a_small_window_whole(app, monkeypatch, size, panel):
             if size[1] < 18:  # its row goes to the question
                 assert not hint.display
             else:
-                assert str(hint.render()) and hint.region.bottom == asked.region.bottom
+                assert hint.region.bottom == asked.region.bottom
             app.pop_screen()
             await pilot.pause()
 
@@ -2830,7 +2826,7 @@ def test_a_small_window_keeps_the_log_search(app):
         assert (log.region.y, log.region.bottom) == (4, app.query_one(Footer).region.y)
         assert log.styles.scrollbar_size_vertical == 1
         commands = [command.title for command in app.get_system_commands(app.screen)]
-        assert {"Copy Log", "Clear Log"} <= set(commands)
+        assert {"Copy log", "Clear log"} <= set(commands)
 
     _drive(app, steps, size=(40, 10))
 
@@ -2919,9 +2915,6 @@ def test_the_shortcuts_tab_lists_them_in_two_columns(app):
         for button in buttons:
             hint = getattr(button, "hint", None) or button.tooltip
             assert 0 < hint.cell_length <= line.width, hint
-        vvmq = tab.query_one("#run_vvmq", Button)
-        assert vvmq.hint.plain == "Add-on platform for EverQuest, plus what starts with it"
-        assert "The legendary add-on platform" in vvmq.tooltip.plain
 
         game = tab.query_one("#run_eqgame", Button)
         game.focus()
@@ -2930,7 +2923,7 @@ def test_the_shortcuts_tab_lists_them_in_two_columns(app):
         assert game.tooltip.plain == f"eqgame.exe - {_hint(app)}"
         tab.query_one("#open_eq", Button).focus()
         await pilot.pause()
-        assert _hint(app) == "Open EverQuest game folder"
+        assert _hint(app) == "Open the EverQuest folder."
         dropdown = app.query_one("#server_select", Select)
         dropdown.focus()  # it has a tooltip too, but it isn't on this tab
         await pilot.pause()
@@ -3039,7 +3032,7 @@ def test_settings_is_a_line_a_setting(app):
         await _until(pilot, lambda: _settings_hint(app) == "Ready-made meshes for the Nav plugin")
         tab.query_one("#select_eq_path", Button).focus()
         await _until(
-            pilot, lambda: _settings_hint(app) == "The EverQuest directory, the one with eqgame.exe.")
+            pilot, lambda: _settings_hint(app) == "The EverQuest folder, the one with eqgame.exe.")
 
     _drive(app, steps, size=(64, 18))
 
@@ -3330,7 +3323,7 @@ def test_a_wide_servers_tab_has_the_panel_beside_the_list(app):
         assert not tab.query_one("#server_add").region and not tab.query_one(tui_widgets.HintLine).region
 
         assert tab.query_one("#server_title").region.y == 5
-        assert _text(app, "#server_about") == "One thing left before you play here."
+        assert _text(app, "#server_about") == "1 thing left to do."
         names = ("server_eq_path", "patcher", "laa", "eqhost", "guide")
         assert [tab.query_one(f"#{row}_row").region.y for row in names] == [8, 9, 10, 11, 12]
         assert _marks(tab, *names) == ["\u2713", "\u2713", "!", "", ""]

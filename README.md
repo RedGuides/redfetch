@@ -164,7 +164,7 @@ All settings are prefixed with the environment,
 
 ### General settings reference
 
-These can all be managed from the settings tab in the TUI, or directly in `settings.local.toml`:
+You can change these in the TUI, or directly in `settings.local.toml`:
 
 ```toml
 [DEFAULT]                  # These settings will be used on all clients, unless overriden.

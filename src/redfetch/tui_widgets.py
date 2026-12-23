@@ -249,9 +249,7 @@ class ServerSelect(Select[str]):
             prompt="Select server",
             allow_blank=False,
             compact=True,
-            tooltip=(
-                "The emu server you intend to play on."
-            ),
+            tooltip="The emu server you intend to play on.",
         )
         self.server_rows = options
 

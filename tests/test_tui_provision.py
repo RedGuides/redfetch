@@ -101,13 +101,13 @@ def test_worker_clears_the_latch_before_switching(monkeypatch):
 def test_worker_styles_a_cancel_as_a_notice(monkeypatch):
     """ProvisionCancelled subclasses ProvisionError, so it has to be caught first."""
     app, log = _provision_app(monkeypatch, provision_running=True)
-    cancelled = tui.provision.ProvisionCancelled("Setup was cancelled, so nothing was created.")
+    cancelled = tui.provision.ProvisionCancelled("Setup was canceled, so nothing was created.")
 
     _run_worker(monkeypatch, app, cancelled, switch_after=True)
 
     message, kwargs = log.notices[0]
     assert kwargs["severity"] == "warning"
-    assert "cancelled" in message
+    assert "canceled" in message
     assert log.switched == []  # nothing was created to switch to
 
 

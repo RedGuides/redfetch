@@ -884,7 +884,7 @@ def _sigint_cancellation(too_late: threading.Event):
         if too_late.is_set():
             console.print("[yellow]Too late to cancel, finishing setup.[/yellow]")
         else:
-            console.print("[yellow]Cancelling![/yellow]")
+            console.print("[yellow]Canceling![/yellow]")
 
     # Ctrl+C has to reach the copy loop, cancelling the await isn't enough
     signal.signal(signal.SIGINT, on_interrupt)

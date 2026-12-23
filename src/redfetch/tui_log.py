@@ -47,13 +47,13 @@ class LogPanel(Vertical):
                 "<-",
                 id="log_search_prev",
                 compact=True,
-                tooltip="Previous log match (N)",
+                tooltip="Previous log match (N).",
             )
             yield Button(
                 "->",
                 id="log_search_next",
                 compact=True,
-                tooltip="Next log match (n)",
+                tooltip="Next log match (n).",
             )
             yield Button(
                 "Copy 📋",

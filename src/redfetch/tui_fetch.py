@@ -63,8 +63,8 @@ SETUP_DETAIL = (
     Content.from_markup("Wait for it to finish on [@click=app.show_tab('servers')]Servers[/]."),
 )
 INTERFACE_DETAIL = (
-    Content("Update from redguides.com, or stop it with ^r."),
-    Content("Stop it with ^r to update here."),
+    Content("Update from redguides.com, or stop it with Ctrl+R."),
+    Content("Stop it with Ctrl+R to update here."),
 )
 NO_FOLDER_DETAIL = Content.from_markup(
     "It's in [@click=app.show_tab('settings')]Settings[/], under Folders."
@@ -167,12 +167,8 @@ class FetchTab(ScrollableContainer):
                     yield Label("", id="fetch_percent")
                 yield with_help(EASY_UPDATE_HELP, UpdateButton("", id="update_watched"))  # _recompute fills it in
                 with HorizontalGroup(id="fetch_options"):
-                    yield with_help(AUTO_RUN_HELP, Checkbox(
-                        AUTO_RUN_LABEL,
-                        id="auto_run_vvmq",
-                        compact=True,
-                        tooltip="Start Very Vanilla MQ after an update.",
-                    ))
+                    yield with_help(
+                        AUTO_RUN_HELP, Checkbox(AUTO_RUN_LABEL, id="auto_run_vvmq", compact=True))
                     yield Label("", id="also_starts")
                     yield Button(
                         "Update anyway",
@@ -274,16 +270,10 @@ class FetchTab(ScrollableContainer):
         if app.is_updating:
             if app._offer_active:
                 # The update is past its cancellable phase.
-                return CardState(
-                    "Finishing update… 🏁", Content("Waiting on a question."), "Stop",
-                    "Waiting on the post-update prompts.",
-                )
+                return CardState("Finishing update… 🏁", Content(""), "Stop", "Finishing the update.")
             return self._progress_state()
         if app.mq_down is None:
-            return CardState(
-                "Checking MQ status… 📞", Content("One moment."), "Update",
-                "Please wait while we check MQ status.",
-            )
+            return CardState("Checking MQ status… 📞", Content(""), "Update", "Checking MQ status.")
         if app.mq_down:
             return CardState(
                 first_fit(PATCH, room), PATCH_DETAIL, "Update",
@@ -315,7 +305,6 @@ class FetchTab(ScrollableContainer):
             return CardState("Nothing to update yet", first_fit(NOTHING_DETAIL, room), **ready)
         if count:
             s = "" if count == 1 else "s"
-            ready["tooltip"] = f"{count} resource{s} ready to fetch. {UPDATE_TOOLTIP}"
             client = config.ENVS[app.current_env]
             return CardState(f"update{s} ready for {client}", Content(""), count=str(count), **ready)
         if count == 0:

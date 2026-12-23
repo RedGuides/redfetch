@@ -73,8 +73,6 @@ class QuestionScreen(ModalScreen[ScreenResultType]):
 class CloseEQScreen(QuestionScreen[bool]):
     """Wait for the user to close EverQuest; dismisses True once it's gone, False on Cancel."""
 
-    HINT = "Waiting for EverQuest to close"
-
     def compose_question(self) -> ComposeResult:
         yield Label("Close EverQuest to finish restarting Very Vanilla MQ", id="question_title")
         yield Label("This closes by itself once EverQuest has exited.", id="question_about")

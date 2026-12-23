@@ -942,18 +942,18 @@ def test_cli_prints_the_switch_hint_and_any_notices(cli, tmp_path, monkeypatch, 
 
 def test_cli_styles_a_cancel_as_a_notice(cli, monkeypatch, capsys):
     async def cancelling(*args, **kwargs):
-        raise provision.ProvisionCancelled("Setup was cancelled, so nothing was created.")
+        raise provision.ProvisionCancelled("Setup was canceled, so nothing was created.")
 
     monkeypatch.setattr(provision, "clean_source", lambda: "remembered.zip")
     monkeypatch.setattr(provision, "provision", cancelling)
     with pytest.raises(typer.Exit) as caught:
         main.provision_command(server="lazarus", source=None, destination=None)
     assert caught.value.exit_code == 1
-    assert "cancelled" in capsys.readouterr().out.lower()
+    assert "canceled" in capsys.readouterr().out.lower()
 
 
 def test_cli_says_when_ctrl_c_comes_too_late_to_cancel(cli, monkeypatch, capsys):
-    """Only the copy can be cancelled; "Cancelling…" after it would promise what won't happen."""
+    """Only the copy can be cancelled; "Canceling…" after it would promise what won't happen."""
     async def interrupted_while_finishing(slug, *, env, source, destination,
                                           progress=None, cancelled=None):
         progress(provision.FINISHING_LABEL, None)
@@ -975,14 +975,14 @@ def test_cli_still_cancels_when_ctrl_c_comes_during_the_copy(cli, monkeypatch, c
         progress("Copying", 0.5)
         signal.raise_signal(signal.SIGINT)
         assert cancelled()
-        raise provision.ProvisionCancelled("Setup was cancelled, so nothing was created.")
+        raise provision.ProvisionCancelled("Setup was canceled, so nothing was created.")
 
     monkeypatch.setattr(provision, "clean_source", lambda: "remembered.zip")
     monkeypatch.setattr(provision, "provision", cancelled_while_copying)
     with pytest.raises(typer.Exit):
         main.provision_command(server="lazarus", source=None, destination=None)
     printed = capsys.readouterr().out
-    assert "Cancelling" in printed and "Too late" not in printed
+    assert "Canceling" in printed and "Too late" not in printed
 
 
 def test_cli_names_the_folder_a_second_ctrl_c_leaves_without_its_server(

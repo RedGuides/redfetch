@@ -27,10 +27,10 @@ from redfetch.tui_widgets import (
 )
 
 
-# Switches that only save a setting: id -> (setting, name in the toast).
+# Switches that only save a setting: id -> (setting, the row's name).
 SWITCH_SETTINGS = {
-    "navmesh": ("NAVMESH_DOWNLOADS", "navmesh downloads"),
-    "ui_downloads": ("UI_DOWNLOADS", "UI downloads"),
+    "navmesh": ("NAVMESH_DOWNLOADS", "Nav meshes"),
+    "ui_downloads": ("UI_DOWNLOADS", "EverQuest UIs"),
     "auto_update": ("AUTO_UPDATE", "Background updates"),
 }
 
@@ -41,7 +41,7 @@ Assign your MQ folder here, regardless of where you obtain it.
 CLEAN_SOURCE_HELP = """
 redfetch can create a server's EverQuest folder from this, then set it up.
 
-On the *Servers* tab, click *Add*.
+On the *Servers* tab, pick a server under *Add a server*.
 """
 OVERWRITE_HELP = f"""
 If there are specific files you don't want overwritten, you can protect them.
@@ -64,7 +64,7 @@ Your next update will re-download everything for this client.
 
 # The width from which each row has a column for its description, and under which names are shortened.
 DESCRIBED, SNUG = 100, 48
-LAUNCH_NAME = "Start with it"
+LAUNCH_NAME = "Also start"
 # What locks the settings, first match first, and the banner's line for each.
 LOCKED = (
     ("provision_running", "Locked while a server is set up."),
@@ -72,13 +72,14 @@ LOCKED = (
     ("interface_running", "Locked while the RedGuides interface runs."),
 )
 COMMUNITY = "https://www.redguides.com/community"
+# id, link text, name in the command palette, URL, tooltip
 ACCOUNT_LINKS = (
-    ("btn_watched", "Watched 👀", f"{COMMUNITY}/watched/resources",
+    ("btn_watched", "Watched 👀", "Watched resources", f"{COMMUNITY}/watched/resources",
      "Manage the resources you're watching."),
-    ("btn_licensed", "Licenses 🎫", f"{COMMUNITY}/resources/market-place-user/licenses",
+    ("btn_licensed", "Licenses 🎫", "Licensed resources", f"{COMMUNITY}/resources/market-place-user/licenses",
      "Manage your purchased resources."),
-    ("btn_account", "Membership 🧾", f"{COMMUNITY}/amember-sso/?to=member",
-     "Manage your RedGuides 'Level 2' subscription."),
+    ("btn_account", "Membership 🧾", "Membership", f"{COMMUNITY}/amember-sso/?to=member",
+     "Manage your RedGuides level 2 subscription."),
 )
 
 
@@ -105,7 +106,7 @@ class SettingsTab(ScrollableContainer):
     HELP = f"""
     Saved per client.
 
-    For more, open `settings.local.toml` from *Shortcuts*. {RESOURCE_LINK} explains it.
+    For more, open `settings.local.toml` with its shortcut, under *Open a file*. {RESOURCE_LINK} explains it.
     """
 
     server_scoped = False  # whether the layout on screen has a section for the active server
@@ -125,7 +126,7 @@ class SettingsTab(ScrollableContainer):
             buttons.append(detect)
         return folder_setting(
             "EverQuest", "eq_path", *buttons,
-            tooltip="The EverQuest directory, the one with eqgame.exe.",
+            tooltip="The EverQuest folder, the one with eqgame.exe.",
         )
 
     def _maps(self) -> Setting:
@@ -171,7 +172,7 @@ class SettingsTab(ScrollableContainer):
                 ),
                 short="VV MQ",
                 absent="Not found for this client",
-                about="Your MacroQuest folder.",
+                about="Your MacroQuest folder",
                 tooltip=(
                     "The default should be fine, but if you already have a MQ "
                     "install you can select that here."
@@ -187,10 +188,9 @@ class SettingsTab(ScrollableContainer):
                 ),
             )
             yield folder_setting(
-                "RoF2 source", "clean_source",
-                short="RoF2 copy",
-                about="Your untouched copy of EverQuest RoF2",
-                tooltip="Your untouched copy of EverQuest RoF2. Can be a zip, an ISO, a folder, or DVD drive. ",
+                "RoF2 copy", "clean_source",
+                about="Your clean copy of EverQuest RoF2",
+                tooltip="Your clean copy of EverQuest RoF2: a zip, an iso, a DVD drive or a folder that no server has patched.",
                 help=CLEAN_SOURCE_HELP,
             )
         with VerticalGroup(id="download_settings", classes="settings_section") as section:
@@ -198,15 +198,15 @@ class SettingsTab(ScrollableContainer):
             if not server_scoped:
                 yield self._maps()
             yield Setting(
-                "Nav meshes",
+                SWITCH_SETTINGS["navmesh"][1],
                 Switch(id="navmesh", value=navmesh.is_navmesh_enabled()),
                 id="navmesh_row",
                 about="Ready-made meshes for the Nav plugin",
-                tooltip="Download pre-made navigation meshes for the Nav plugin (h/t mqmesh.com). ",
+                tooltip="Download pre-made navigation meshes for the Nav plugin (h/t mqmesh.com).",
                 help=OVERWRITE_HELP,
             )
             yield Setting(
-                "EverQuest UIs",
+                SWITCH_SETTINGS["ui_downloads"][1],
                 Switch(id="ui_downloads", value=env_settings.get("UI_DOWNLOADS")),
                 about="Installs the UI skins you watch",
                 tooltip="Install the UI skins you watch into your EverQuest folder's uifiles.",
@@ -230,7 +230,6 @@ class SettingsTab(ScrollableContainer):
                 "Staff picks",
                 Switch(id="staff_picks", value=staff_picks_enabled(env)),
                 about="Scripts RedGuides staff recommend",
-                tooltip="A collection of scripts for this client that RedGuides staff recommends.",
                 help=STAFF_PICKS_HELP,
             )
         with VerticalGroup(id="vvmq_settings", classes="settings_section") as section:
@@ -242,14 +241,13 @@ class SettingsTab(ScrollableContainer):
                     for value, label in shortcuts.POST_UPDATE_LABELS.items()
                 ),
                 id="post_update_launch",
-                tooltip="Launch extra programs after an update completes.",
+                tooltip="Programs to start along with Very Vanilla MQ.",
                 help=LAUNCH_HELP,
             )
             yield Setting(
-                "Background updates",
+                SWITCH_SETTINGS["auto_update"][1],
                 Switch(id="auto_update", value=utils.is_auto_update_enabled()),
                 about="Update quietly each time Very Vanilla MQ starts",
-                tooltip="Run an update silently when MacroQuest is launched.",
             )
         with VerticalGroup(id="redfetch_settings", classes="settings_section") as section:
             section.border_title = "redfetch"
@@ -258,7 +256,6 @@ class SettingsTab(ScrollableContainer):
                     "Desktop shortcut",
                     Switch(id="desktop_shortcut", value=desktop_shortcut.get_shortcut_path().exists()),
                     about="A shortcut to redfetch on your Desktop",
-                    tooltip="Create or remove a Desktop shortcut to run redfetch.",
                 )
             yield Setting(
                 "Download cache",
@@ -274,7 +271,6 @@ class SettingsTab(ScrollableContainer):
                 "Uninstall",
                 Button("Uninstall", id="uninstall", compact=True, action="app.uninstall"),
                 about="Removes redfetch and walks you through cleanup",
-                tooltip="Uninstall redfetch and guide through manual cleanup.",
             )
         with VerticalGroup(id="account_settings", classes="settings_section") as section:
             section.border_title = "Account"
@@ -283,7 +279,7 @@ class SettingsTab(ScrollableContainer):
                     yield Label("", id="settings_username", classes="setting_name")
                     yield Label("", id="settings_level")
                 with HorizontalGroup(id="account_links"):
-                    for link_id, text, url, tooltip in ACCOUNT_LINKS:
+                    for link_id, text, _, url, tooltip in ACCOUNT_LINKS:
                         yield Link(text, url=url, tooltip=tooltip, id=link_id)
         yield HintLine()
 
@@ -461,7 +457,7 @@ class SettingsTab(ScrollableContainer):
         env = self.app.current_env
         pack_ids = get_staff_pick_ids_for_env(env)
         if not pack_ids:
-            self.app.notify(f"No Staff Picks configured for {config.ENVS[env]}", severity="warning")
+            self.app.notify(f"No staff picks configured for {config.ENVS[env]}", severity="warning")
             return
 
         current_specials = config.settings.from_env(env).SPECIAL_RESOURCES
@@ -476,7 +472,7 @@ class SettingsTab(ScrollableContainer):
         if changed:
             self.app.forget_update_count()
             state = "enabled" if event.value else "disabled"
-            self.app.notify(f"Staff Picks for {config.ENVS[env]} are now {state}")
+            self.app.notify(f"Staff picks for {config.ENVS[env]} are now {state}")
 
     @on(Switch.Changed, "#navmesh, #ui_downloads, #auto_update")
     def handle_setting_switch_changed(self, event: Switch.Changed) -> None:
@@ -521,20 +517,12 @@ class SettingsTab(ScrollableContainer):
         if config.settings.from_env(env).get("POST_UPDATE_LAUNCH", {}).get("target"):
             config.update_setting(["POST_UPDATE_LAUNCH", "target"], None, env=env)
 
-        label = shortcuts.POST_UPDATE_LABELS[target]
-        if not enabled:
-            app.notify(f"Post-update launch of {label} disabled.")
-        elif target == "custom":
-            app.notify(
-                "Custom post-update launch is defined in settings.local.toml (see the redfetch resource for details)"
-            )
-        else:
-            app.notify(f"Post-update launch of {label} enabled.")
+        custom = target == "custom"
+        name = "Your custom command" if custom else shortcuts.POST_UPDATE_LABELS[target]
+        will = "will" if enabled else "won't"
+        where = " Set it in settings.local.toml." if enabled and custom else ""
+        app.notify(f"{name} {will} start with Very Vanilla MQ.{where}")
 
         if enabled and target == "myseq":
             if app.auto_run_vvmq() != "always":
-                app.notify(
-                    "RedGuides strongly recommends using MySEQ only with MQ. "
-                    "Consider ticking \"Start Very Vanilla MQ when it's done\" on Fetch.",
-                    severity="warning",
-                )
+                app.notify("RedGuides strongly recommends using MySEQ only with MQ.", severity="warning")

@@ -321,7 +321,7 @@ class ServerSetup(VerticalGroup):
             if path is None:
                 return
             if not detecteq.is_valid_eq_dir(str(path)):
-                self._refuse(f"No eqgame.exe in {path}, so it isn't an EverQuest folder.")
+                self._refuse(f"No eqgame.exe in {path}.")
                 return
             self.post_message(self.Ready(
                 {"mode": self.BROWSE, **details, "eqpath": str(path)}, switch_after=not self.custom))

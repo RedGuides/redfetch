@@ -106,7 +106,7 @@ def patcher_button(context: servers.ServerContext, installed: bool, app) -> RowB
         if app.laa_enable_running:
             tooltip = "Wait for the 4GB memory change to finish."
         elif downloading:
-            tooltip = f"Downloading the {label} patcher..."
+            tooltip = f"Downloading the {label} patcher…"
         elif installed:
             tooltip = f"The {label} patcher is already in its EverQuest folder."
         else:
@@ -159,7 +159,7 @@ def laa_button(context: servers.ServerContext, memory: laa.LaaStatus, app) -> Ro
         laa.LaaState.OFF: ("Off: eqgame.exe is limited to 2GB", "Off"),
     }[memory.state]
     if app.laa_enable_running:
-        tooltip = "Setting the 4GB flag on eqgame.exe..."
+        tooltip = "Setting the 4GB flag on eqgame.exe…"
         if app.server_files_eqpath == context.eqpath:
             wordings = ("Turning it on…",)
     elif app.patcher_install_running:
@@ -271,17 +271,16 @@ def row_prompt(row: ServerRow, width: int) -> Content:
 def panel_about(row: ServerRow, checks: Checks, making: bool) -> str:
     """The sentence under the panel's title: what setting the server up gets you, or how much is left before you play there."""
     if row.slug == CUSTOM_SERVER_ID:
-        return "A server redfetch doesn't know. Name it, then give it an EverQuest folder."
+        return "Name it, then give it an EverQuest folder."
     if row.state in NOT_SET_UP and making:
         return "Make its EverQuest folder from your clean RoF2 copy."
     if row.state in NOT_SET_UP:
         gets = "folder, maps and patcher" if checks.patcher is not None else "folder and maps"
-        whose = "redfetch knows this server." if row.state == "available" else "A server redfetch doesn't know."
-        return f"{whose} Set it up and it gets its own EverQuest {gets}."
+        return f"Set it up with its own EverQuest {gets}."
     left = checks.count(False)
     if not left:
         return "Ready to play."
-    return "One thing left before you play here." if left == 1 else f"{left} things left before you play here."
+    return "1 thing left to do." if left == 1 else f"{left} things left to do."
 
 
 class ServerList(OptionList):
@@ -360,12 +359,12 @@ class ServersTab(ScrollableContainer):
                         Button("Change", id="select_server_eq_path", compact=True),
                         short="EverQuest", id="server_eq_path_row", classes="-folder",
                         about="This server's folder, the one with eqgame.exe.",
-                        tooltip="This server's EverQuest directory, the one with eqgame.exe.",
+                        tooltip="This server's EverQuest folder, the one with eqgame.exe.",
                     )
                     get = Button("⇣ Get", id="server_patcher", compact=True)
                     get.hint = "Download this server's patcher into its folder."
                     run = Button("Run 🩹", id="server_run_patcher", compact=True)
-                    run.hint = shortcuts.runnable_hint(PATCHER_SHORTCUT)
+                    run.hint = PATCHER_SHORTCUT.tooltip
                     yield Check(
                         "Patcher", StatusValue(id="patcher_status"), get, run,
                         id="patcher_row", classes="-status",
@@ -557,8 +556,8 @@ class ServersTab(ScrollableContainer):
         delete.label = "Reset this server" if known else "Remove"
         delete.set_class(not known, "-danger")
         delete.tooltip = (
-            "Put this server back on the list of ones to add. The EverQuest folder is not deleted."
-            if known else "Remove this server from settings. The EverQuest folder is not deleted."
+            "Forget this server's settings. Nothing on disk is deleted."
+            if known else "Remove this server from settings. Nothing on disk is deleted."
         )
         self.query_one(HintLine).describe_focused()
 
@@ -648,10 +647,8 @@ class ServersTab(ScrollableContainer):
         except ValueError as exc:
             self.app.notify(str(exc), severity="error", markup=False)
             return
-        if event.switch_after:
-            self.app.notify(f"{servers.server_label(slug, env)} set up.", markup=False)
-        else:
-            self.app.notify(f"Server '{slug}' added.")
+        what = "set up" if event.switch_after else "added"
+        self.app.notify(f"{servers.server_label(slug, env)} {what}.", markup=False)
         self._adding = False  # it's one of yours now
         self.app.load_env_state()
         if event.switch_after:
@@ -781,8 +778,8 @@ class ConfirmDeleteServerScreen(QuestionScreen[bool | None]):
         if self._known:
             verb = "Reset"
             about = (
-                "redfetch forgets your folder and map choices for it, and it goes back under "
-                "Add a server. Nothing on disk is deleted."
+                "redfetch forgets its folder and map choices. It goes back under Add a server. "
+                "Nothing on disk is deleted."
             )
         else:
             verb = "Remove"

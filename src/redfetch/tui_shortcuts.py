@@ -38,7 +38,7 @@ def refresh_shortcuts(owner: Widget) -> None:
     for runnable in shortcuts.RUNNABLES:
         button = owner.query_one(f"#run_{runnable.key}", Button)
         button.tooltip = Content(shortcuts.runnable_tooltip(runnable))
-        button.hint = Content(shortcuts.runnable_hint(runnable))
+        button.hint = Content(runnable.tooltip)  # the row already names the exe
         # Entries this client or server has no use for hide instead of erroring.
         button.display = shortcuts.runnable_visible(runnable)
         button.disabled = not shortcuts.runnable_available(runnable)
