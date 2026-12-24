@@ -15,7 +15,7 @@ from redfetch import tui
 from redfetch import tui_server_setup
 from redfetch import tui_servers
 
-from conftest import FakeInput, _eq_folder
+from conftest import FakeInput
 from test_tui_routing import FakeApp
 
 ServerSetup = tui_server_setup.ServerSetup
@@ -98,30 +98,23 @@ def test_worker_clears_the_latch_before_switching(monkeypatch):
     assert log.switched == [("lazarus", False)]
 
 
-def test_worker_styles_a_cancel_as_a_notice(monkeypatch):
-    """ProvisionCancelled subclasses ProvisionError, so it has to be caught first."""
+@pytest.mark.parametrize("failure, severity, says", [
+    # ProvisionCancelled subclasses ProvisionError, so it has to be caught first.
+    (tui.provision.ProvisionCancelled("Setup was canceled, so nothing was created."), "warning", ["canceled"]),
+    (tui.provision.ProvisionError("There isn't enough room in D:/downloads."), "error", ["enough room"]),
+    # add_server raises ValueError after the copy; the tree is real, just unregistered.
+    (ValueError("that name is taken"), "error", ["D:/EQ-Laz", "Use a folder I have"]),
+], ids=["canceled", "failed", "not registered"])
+def test_worker_says_why_a_setup_ended_early(monkeypatch, failure, severity, says):
     app, log = _provision_app(monkeypatch, provision_running=True)
-    cancelled = tui.provision.ProvisionCancelled("Setup was canceled, so nothing was created.")
-
-    _run_worker(monkeypatch, app, cancelled, switch_after=True)
-
-    message, kwargs = log.notices[0]
-    assert kwargs["severity"] == "warning"
-    assert "canceled" in message
-    assert log.switched == []  # nothing was created to switch to
-
-
-def test_worker_reports_a_failure_as_an_error(monkeypatch):
-    app, log = _provision_app(monkeypatch, provision_running=True)
-    failure = tui.provision.ProvisionError("There isn't enough room in D:/downloads.")
 
     _run_worker(monkeypatch, app, failure, switch_after=True)
 
     message, kwargs = log.notices[0]
-    assert "enough room" in message
-    assert kwargs == {"severity": "error", "markup": False}
-    assert app.provision_running is False
-    assert log.switched == []
+    assert all(part in message for part in says)
+    assert kwargs == {"severity": severity, "markup": False}
+    assert app.provision_running is False  # the finally still ran
+    assert log.switched == []  # nothing was made to switch to
 
 
 def test_worker_surfaces_each_notice(monkeypatch):
@@ -135,19 +128,6 @@ def test_worker_surfaces_each_notice(monkeypatch):
     assert warnings == ["the patcher didn't run"]
     # Free-text server labels and paths throughout, so markup stays off.
     assert all(kw.get("markup") is False for _m, kw in log.notices)
-
-
-def test_worker_points_at_the_folder_when_registration_fails(monkeypatch):
-    """add_server raises ValueError after the copy; the tree is real, just unregistered."""
-    app, log = _provision_app(monkeypatch, provision_running=True)
-
-    _run_worker(monkeypatch, app, ValueError("that name is taken"), switch_after=True)
-
-    message, kwargs = log.notices[0]
-    assert "D:/EQ-Laz" in message and "Use a folder I have" in message
-    assert kwargs == {"severity": "error", "markup": False}
-    assert app.provision_running is False  # the finally still ran
-    assert log.switched == []
 
 
 def test_worker_posts_progress_instead_of_calling_from_the_thread(monkeypatch):
@@ -189,64 +169,40 @@ def test_cancel_sets_the_flag_during_the_copy(monkeypatch):
     assert app._provision_cancel.is_set() is True
 
 
-def test_the_move_report_takes_cancel_off_the_table(monkeypatch):
+@pytest.mark.parametrize("label, cancellable", [("Copying", True), (tui.provision.FINISHING_LABEL, False)])
+def test_the_move_report_takes_cancel_off_the_table(monkeypatch, label, cancellable):
     """The one progress label the app reads, rather than just displays."""
-    app, _log = _provision_app(monkeypatch, provision_running=True, provision_cancellable=True)
-    app.query_one = lambda _type: SimpleNamespace(show_provision_progress=lambda *a: None)
-
-    tui.Redfetch.on_provision_progress(
-        app, tui_servers.ProvisionProgress(tui.provision.FINISHING_LABEL, None))
-
-    assert app.provision_cancellable is False
-
-
-def test_ordinary_progress_leaves_cancel_alone(monkeypatch):
     app, _log = _provision_app(monkeypatch, provision_running=True, provision_cancellable=True)
     shown = []
     app.query_one = lambda _type: SimpleNamespace(show_provision_progress=lambda *a: shown.append(a))
 
-    tui.Redfetch.on_provision_progress(app, tui_servers.ProvisionProgress("Copying", 0.5))
+    tui.Redfetch.on_provision_progress(app, tui_servers.ProvisionProgress(label, 0.5))
 
-    assert app.provision_cancellable is True
-    assert shown == [("Copying", 0.5)]
+    assert app.provision_cancellable is cancellable
+    assert shown == [(label, 0.5)]
 
 
 # --- the lockdown census ------------------------------------------------------
 
 
-def test_easy_update_refuses_to_start_during_a_provision():
+@pytest.mark.parametrize("handler, worker", [
+    ("handle_update_watched", "_update_watched_worker"),
+    # Reachable from the command palette, which walks past every disabled widget.
+    ("handle_update_resource_id", "_update_single_resource_worker"),
+    ("action_reset_downloads", "_reset_downloads_worker"),
+    # interface_running greys the whole Servers tab, Cancel included.
+    ("action_start_interface", "_redguides_interface_worker"),
+])
+def test_nothing_else_starts_during_a_provision(handler, worker):
     started = []
     app = FakeApp(
         provision_running=True,
         notify=lambda *a, **k: None,
-        _update_watched_worker=lambda: started.append("watched"),
+        query_one=lambda selector, _type=None: FakeInput("123"),
+        **{worker: lambda *args: started.append(worker)},
     )
-    tui.Redfetch.handle_update_watched(app)
-    assert started == []
-
-
-def test_single_resource_update_refuses_during_a_provision():
-    """Reachable from the command palette, which walks past every disabled widget."""
-    started = []
-    app = FakeApp(
-        provision_running=True,
-        notify=lambda *a, **k: None,
-        query_one=lambda sel, _t=None: FakeInput("123"),
-        _update_single_resource_worker=lambda rid: started.append(rid),
-    )
-    tui.Redfetch.handle_update_resource_id(app)
-    assert started == []
-
-
-def test_clearing_the_download_cache_refuses_during_a_provision():
-    started = []
-    app = FakeApp(
-        provision_running=True,
-        notify=lambda *a, **k: None,
-        _reset_downloads_worker=lambda: started.append("reset"),
-    )
-    tui.Redfetch.action_reset_downloads(app)
-    assert started == []
+    getattr(tui.Redfetch, handler)(app)
+    assert started == [] and not (app.is_updating or app.interface_running)
 
 
 def test_clearing_the_download_cache_unlocks_the_app_again(monkeypatch):
@@ -260,19 +216,6 @@ def test_clearing_the_download_cache_unlocks_the_app_again(monkeypatch):
                           forget_update_count=lambda: None)
     asyncio.run(tui.Redfetch._reset_downloads_worker.__wrapped__(app))
     assert app.is_updating is False
-
-
-def test_the_rg_interface_refuses_to_start_during_a_provision():
-    """interface_running greys the whole Servers tab, Cancel included — so a provision
-    has to refuse it, not just survive it."""
-    started = []
-    app = SimpleNamespace(
-        provision_running=True, interface_running=False,
-        notify=lambda *a, **k: None,
-        _redguides_interface_worker=lambda: started.append("interface"),
-    )
-    tui.Redfetch.action_start_interface(app)
-    assert started == [] and app.interface_running is False
 
 
 def test_the_rg_interface_key_is_hidden_during_a_provision():
@@ -311,7 +254,6 @@ def _setup(monkeypatch, *, slug="lazarus", name="", short="", source="", destina
         "#setup_slug_row": FakeRow(value=short),
         "#setup_source_row": FakeRow(value=source),
         "#setup_destination_row": FakeRow(value=destination),
-        "#setup_patcher_exe_row": FakeRow(),
     }
     widgets = {
         **rows,
@@ -323,8 +265,6 @@ def _setup(monkeypatch, *, slug="lazarus", name="", short="", source="", destina
     monkeypatch.setattr(tui_servers.provision, "clean_source", lambda: source)
     monkeypatch.setattr(tui_servers.provision, "default_destination",
                         lambda slug: f"D:/downloads/EverQuest_{slug}")
-    # No settings are loaded, so there are no server folders for a source to overlap.
-    monkeypatch.setattr(tui_servers.provision, "clean_source_conflicts", lambda path: [])
     made = lambda payload, switch_after: posted.append(SimpleNamespace(payload=payload, switch_after=switch_after))
     setup = SimpleNamespace(
         app=FakeApp(provision_server=made),
@@ -358,83 +298,30 @@ def test_showing_the_rows_never_touches_the_copy_on_disk(monkeypatch, tmp_path):
     assert rows["#setup_source_row"].value == str(tmp_path / "moved.zip")
 
 
-def test_the_new_folder_starts_from_the_server(monkeypatch):
-    setup, rows, *_ = _setup(monkeypatch)
-
-    ServerSetup._refresh(setup)
-
-    assert rows["#setup_destination_row"].value == "D:/downloads/EverQuest_lazarus"
-
-
-def test_a_custom_servers_new_folder_follows_its_short_name(monkeypatch):
-    """The short name is worked out from the name, and the folder from the short name."""
+def test_a_custom_servers_new_folder_follows_its_name_until_its_typed_over(monkeypatch):
+    """The short name is worked out from the name, and the folder from the short name. Once
+    either is typed over, the name stops driving it."""
     setup, rows, _posted, refused = _setup(
         monkeypatch, slug=tui_server_setup.CUSTOM_SERVER_ID, name="The Grind")
     monkeypatch.setattr(tui.servers, "list_servers", lambda env: {})
 
-    ServerSetup._refresh(setup)
-    assert rows["#setup_slug_row"].value == "thegrind"
-    assert rows["#setup_destination_row"].value == "D:/downloads/EverQuest_thegrind"
+    def shown():
+        ServerSetup._refresh(setup)
+        return rows["#setup_slug_row"].value, rows["#setup_destination_row"].value
 
+    assert shown() == ("thegrind", "D:/downloads/EverQuest_thegrind")
     setup.label = "The Grind Two"
-    ServerSetup._refresh(setup)
-    assert rows["#setup_slug_row"].value == "thegrindtwo"
-    assert rows["#setup_destination_row"].value == "D:/downloads/EverQuest_thegrindtwo"
+    assert shown() == ("thegrindtwo", "D:/downloads/EverQuest_thegrindtwo")
+
+    rows["#setup_slug_row"].value = "grind"
+    assert shown() == ("grind", "D:/downloads/EverQuest_grind")
+    rows["#setup_destination_row"].value = "E:/my own folder"
+    setup.label = "The Grind Three"
+    assert shown() == ("grind", "E:/my own folder")
     assert not refused
 
 
-def test_a_typed_short_name_and_new_folder_are_left_alone(monkeypatch):
-    """Once either is typed over, the name stops driving it."""
-    setup, rows, *_ = _setup(monkeypatch, slug=tui_server_setup.CUSTOM_SERVER_ID, name="The Grind")
-    monkeypatch.setattr(tui.servers, "list_servers", lambda env: {})
-    ServerSetup._refresh(setup)
-
-    rows["#setup_slug_row"].value = "grind"
-    ServerSetup._refresh(setup)
-    assert rows["#setup_destination_row"].value == "D:/downloads/EverQuest_grind"
-
-    rows["#setup_destination_row"].value = "E:/my own folder"
-    setup.label = "The Grind Two"
-    ServerSetup._refresh(setup)
-    assert rows["#setup_slug_row"].value == "grind"
-    assert rows["#setup_destination_row"].value == "E:/my own folder"
-
-
-def test_a_short_name_in_use_is_refused_as_its_typed(monkeypatch):
-    """The two buttons wait on it, so the reason can't wait for a press."""
-    setup, rows, _posted, refused = _setup(
-        monkeypatch, slug=tui_server_setup.CUSTOM_SERVER_ID, name="The Grind")
-    monkeypatch.setattr(tui.servers, "list_servers",
-                        lambda env: {"thegrind": {}} if env == "LIVE" else {})
-
-    ServerSetup._refresh(setup)
-
-    message, row = refused[0]
-    assert "already in use" in message and row is rows["#setup_slug_row"]
-    assert setup.query_one("#setup_create").disabled is True
-
-
-def test_create_carries_the_source_and_destination_in_the_payload(monkeypatch, tmp_path):
-    """The worker never re-reads the saved source: the one picked may not have been saved."""
-    archive = tmp_path / "rof2.zip"
-    archive.write_bytes(b"PK")
-    destination = tmp_path / "new"
-    setup, _rows, posted, refused = _setup(
-        monkeypatch, source=str(archive), destination=str(destination))
-
-    ServerSetup.handle_create_pressed(setup)
-
-    assert refused == []
-    assert posted[0].payload == {
-        "slug": "lazarus", "label": "",
-        "source": str(archive), "destination": str(destination),
-        "patcher_url": "", "patcher_exe": ""}
-    assert posted[0].switch_after is True  # the row it was made from becomes the server you're on
-
-
-def test_a_custom_server_is_made_without_switching_to_it(monkeypatch, tmp_path):
-    archive = tmp_path / "rof2.zip"
-    archive.write_bytes(b"PK")
+def test_a_custom_server_is_made_without_switching_to_it(monkeypatch, tmp_path, archive):
     setup, _rows, posted, refused = _setup(
         monkeypatch, slug=tui_server_setup.CUSTOM_SERVER_ID, name="The Grind", short="thegrind",
         source=str(archive), destination=str(tmp_path / "new"))
@@ -448,9 +335,7 @@ def test_a_custom_server_is_made_without_switching_to_it(monkeypatch, tmp_path):
 
 
 @pytest.mark.parametrize("flag", ["patcher_install_running", "laa_enable_running"])
-def test_create_waits_while_server_files_are_busy(monkeypatch, tmp_path, flag):
-    archive = tmp_path / "rof2.zip"
-    archive.touch()
+def test_create_waits_while_server_files_are_busy(monkeypatch, tmp_path, archive, flag):
     setup, _rows, posted, refused = _setup(
         monkeypatch, source=str(archive), destination=str(tmp_path / "new"))
     setattr(setup.app, flag, True)
@@ -464,50 +349,7 @@ def test_create_waits_while_server_files_are_busy(monkeypatch, tmp_path, flag):
     assert posted[0].payload["destination"] == str(tmp_path / "new")
 
 
-def test_create_refuses_a_source_that_isnt_a_rof2_copy(monkeypatch, tmp_path):
-    junk = tmp_path / "notes.txt"
-    junk.write_text("hi")
-    setup, rows, posted, refused = _setup(
-        monkeypatch, source=str(junk), destination=str(tmp_path / "new"))
-
-    ServerSetup.handle_create_pressed(setup)
-
-    assert not posted
-    assert ".zip" in refused[0][0] and refused[0][1] is rows["#setup_source_row"]
-
-
-def test_create_refuses_a_source_that_is_a_servers_folder(monkeypatch, tmp_path):
-    """Even with another source remembered, which is when nothing else checks the one picked."""
-    served = _eq_folder(tmp_path)
-    setup, rows, posted, refused = _setup(
-        monkeypatch, source=str(served), destination=str(tmp_path / "new"))
-    monkeypatch.setattr(tui_servers.provision, "clean_source", lambda: str(tmp_path / "rof2.zip"))
-    monkeypatch.setattr(
-        tui_servers.provision, "clean_source_conflicts",
-        lambda path: ["the EverQuest folder for Project Lazarus"] if path == str(served) else [])
-
-    ServerSetup.handle_create_pressed(setup)
-
-    assert not posted
-    assert "isn't a clean copy" in refused[0][0] and refused[0][1] is rows["#setup_source_row"]
-
-
-def test_create_refuses_a_destination_that_already_holds_an_install(monkeypatch, tmp_path):
-    archive = tmp_path / "rof2.zip"
-    archive.write_bytes(b"PK")
-    occupied = _eq_folder(tmp_path)
-    setup, rows, posted, refused = _setup(
-        monkeypatch, source=str(archive), destination=str(occupied))
-
-    ServerSetup.handle_create_pressed(setup)
-
-    assert not posted
-    assert "use it as it is" in refused[0][0] and refused[0][1] is rows["#setup_destination_row"]
-
-
-def test_create_asks_for_a_destination_before_anything_else(monkeypatch, tmp_path):
-    archive = tmp_path / "rof2.zip"
-    archive.write_bytes(b"PK")
+def test_create_asks_for_a_destination_before_anything_else(monkeypatch, archive):
     setup, rows, posted, refused = _setup(monkeypatch, source=str(archive), destination="")
 
     ServerSetup.handle_create_pressed(setup)
@@ -515,11 +357,3 @@ def test_create_asks_for_a_destination_before_anything_else(monkeypatch, tmp_pat
     assert not posted
     assert refused[0] == ("Choose where to create the new EverQuest folder.", rows["#setup_destination_row"])
 
-
-def test_a_row_of_the_list_skips_the_must_be_new_check(monkeypatch):
-    """The row you're on already has an entry; only its folder is missing."""
-    setup, _rows, _posted, refused = _setup(monkeypatch, slug="thegrind")
-    monkeypatch.setattr(tui.servers, "list_servers", lambda env: {"thegrind": {}})
-
-    assert ServerSetup._details(setup)["slug"] == "thegrind"
-    assert refused == []

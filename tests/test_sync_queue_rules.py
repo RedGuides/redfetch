@@ -520,13 +520,8 @@ def test_a_plan_without_a_download_or_a_skip_has_nothing_installed(decisions, no
     assert _plan_with(*decisions).nothing_installed() is nothing
 
 
-@pytest.mark.parametrize("decisions, last_line", [
-    ((BLOCKED,), sync.NOTHING_TO_UPDATE),
-    ((BLOCKED, SKIPPED), "All resources are up-to-date; no downloads were necessary."),
-])
-def test_a_run_with_nothing_installed_says_what_to_do(capsys, decisions, last_line):
-    """A level 1 member with no maps and nothing watched was told everything is up to date,
-    when nothing of theirs was ever installed."""
+def _sync(*decisions, **kwargs):
+    """Run a sync of a plan with these decisions, with nothing fetched and nothing recorded."""
     prepared = PreparedSync(
         DesiredSet(mode="full"), RemoteSnapshot(), LocalSnapshot(), _plan_with(*decisions), SyncInfo(),
     )
@@ -537,9 +532,17 @@ def test_a_run_with_nothing_installed_says_what_to_do(capsys, decisions, last_li
     ), patch(
         "redfetch.sync.store.record_installed_state", new=AsyncMock(),
     ):
-        outcome = asyncio.run(sync.sync("db", headers={}))
+        return asyncio.run(sync.sync("db", headers={}, **kwargs))
 
-    assert outcome.success
+
+@pytest.mark.parametrize("decisions, last_line", [
+    ((BLOCKED,), sync.NOTHING_TO_UPDATE),
+    ((BLOCKED, SKIPPED), "All resources are up-to-date; no downloads were necessary."),
+])
+def test_a_run_with_nothing_installed_says_what_to_do(capsys, decisions, last_line):
+    """A level 1 member with no maps and nothing watched was told everything is up to date,
+    when nothing of theirs was ever installed."""
+    assert _sync(*decisions).success
     assert capsys.readouterr().out.splitlines()[-1] == last_line
 
 
@@ -551,19 +554,8 @@ DOWNLOAD = ("download", "outdated")
 def test_the_total_counts_what_will_download():
     """Skips and blocks are over at once. Counted in, they had the progress most of the
     way along before the first download began."""
-    prepared = PreparedSync(
-        DesiredSet(mode="full"), RemoteSnapshot(), LocalSnapshot(),
-        _plan_with(BLOCKED, SKIPPED, DOWNLOAD), SyncInfo(),
-    )
     events = []
-    with patch(
-        "redfetch.sync.prepare_sync", new=AsyncMock(return_value=prepared),
-    ), patch(
-        "redfetch.sync.sync_executor.execute_plan", new=AsyncMock(return_value=ExecutionResult()),
-    ), patch(
-        "redfetch.sync.store.record_installed_state", new=AsyncMock(),
-    ):
-        asyncio.run(sync.sync("db", headers={}, on_event=events.append))
+    _sync(BLOCKED, SKIPPED, DOWNLOAD, on_event=events.append)
 
     assert events == [("total", 1, None)]
 

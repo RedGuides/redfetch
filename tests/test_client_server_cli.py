@@ -176,14 +176,6 @@ def test_slug_from_live_switches_client_first(cli_env, monkeypatch):
     assert fake.ENV == "EMU"
 
 
-def _eq_folder(tmp_path):
-    """A real EverQuest folder — the prompt path now validates eqgame.exe."""
-    folder = tmp_path / "EverQuest"
-    folder.mkdir()
-    (folder / "eqgame.exe").write_bytes(b"MZ")
-    return folder
-
-
 def test_unconfigured_known_slug_prompts_then_configures(cli_env, monkeypatch, tmp_path):
     fake, calls = cli_env
     fake.ENV = "EMU"

@@ -3,17 +3,19 @@
 test_tui_routing.py and test_tui_provision.py drive single methods with stand-ins, so
 they can't see what Textual does between the pieces: workers ending, dialogs covering
 the tabs, markup in toasts. Each test pins something only the running app shows.
+How a screen looks is test_tui_snapshots.py's to say.
 """
 import asyncio
 import sys
 from pathlib import Path
 from textwrap import dedent
 from types import SimpleNamespace
+from unittest.mock import AsyncMock
 
 import pytest
 from rich.cells import cell_len
 from textual.color import Color
-from textual.geometry import Size
+from textual.content import Content
 from textual_fspicker import FileOpen
 from textual_fspicker.parts import DirectoryNavigation
 from textual.screen import ModalScreen
@@ -22,6 +24,7 @@ from textual.widgets import (
     OptionList, Select, Static, Switch, Tab, TabbedContent, TabPane, Tabs,
 )
 
+import preview
 from redfetch import config
 from redfetch import detecteq
 from redfetch import listener
@@ -34,16 +37,14 @@ from redfetch import tui_servers
 from redfetch import tui_widgets
 from redfetch.sync_types import SyncOutcome
 from redfetch.tui_settings import LAUNCH_HELP
-from redfetch.tui_widgets import FolderValue, Setting, StatusValue, path_tail
+from redfetch.tui_widgets import FolderValue, StatusValue
 
-from conftest import (
-    LIVE_HOST, TEST_HOST, _client_folder, _eq_folder, _install_settings, _plan_with,
-)
+from conftest import TEST_HOST, _client_folder, _eq_folder, _install_settings, _plan_with
 from test_laa import _eq
 
 SIZE = (130, 55)
 REAL_STARTUP_STATUS = tui.Redfetch.load_startup_status
-BLOCKED, SKIPPED, DOWNLOAD = ("block", "needs_level_2"), ("skip", "already_current"), ("download", "not_installed")
+BLOCKED, DOWNLOAD = ("block", "needs_level_2"), ("download", "not_installed")
 UPDATED = SyncOutcome(success=True, execution_plan=_plan_with(DOWNLOAD))  # a run that installed something
 
 
@@ -63,20 +64,8 @@ def app(tmp_path, monkeypatch):
     monkeypatch.setattr(tui.utils, "dx9_notice_wanted", lambda: False)
     monkeypatch.setattr(tui.utils, "in_old_console", lambda: False)
     monkeypatch.setattr(tui.Redfetch, "load_startup_status", lambda self: None)
-    monkeypatch.setattr(tui.store, "initialize_db", lambda db_name: None)
-
-    async def mq_is_up():
-        return False
-
-    async def headers():
-        return {}
-
-    async def no_offer(outcome):
-        return post_update.PendingOffer(post_update.Decision.NONE, None, None)
-
-    monkeypatch.setattr(tui.net, "is_mq_down", mq_is_up)
-    monkeypatch.setattr(tui.auth, "get_api_headers", headers)
-    monkeypatch.setattr(tui.post_update, "prepare", no_offer)
+    for (module, name), fake in preview.fakes(step=0).items():
+        monkeypatch.setattr(module, name, fake)
 
     app = tui.Redfetch()
     app.animation_level = "none"
@@ -140,16 +129,13 @@ def _client(app, env):
 
 
 def _expired_login(monkeypatch):
-    async def refuse():
-        raise RuntimeError("Your login expired.")
-    monkeypatch.setattr(tui.auth, "get_api_headers", refuse)
+    monkeypatch.setattr(tui.auth, "get_api_headers", AsyncMock(side_effect=RuntimeError("Your login expired.")))
     return "login expired"
 
 
 def _port_in_use(monkeypatch):
-    async def refuse(*args):
-        raise OSError("port 7734 is already in use")
-    monkeypatch.setattr(listener, "run_server_async", refuse)
+    monkeypatch.setattr(
+        listener, "run_server_async", AsyncMock(side_effect=OSError("port 7734 is already in use")))
     return "7734"
 
 
@@ -302,7 +288,11 @@ def test_a_finished_update_is_reported_under_a_dialog(app, monkeypatch):
         assert app.update_count == 0
         assert app.watched_flash == "success"
         assert _card(app) == ("Everything is up to date", "", "", "Update 🍦")
-        assert app.query_one("#fetch_sentence").has_class("-success")
+        # Green is the button that starts MacroQuest, so the sentence over it takes the colour.
+        sentence = app.query_one("#fetch_sentence", Label)
+        assert sentence.has_class("-success")
+        app._clear_watched_flash()  # what the timer runs
+        assert _card(app)[0] == "Everything is up to date" and not sentence.classes
 
     _drive(app, steps)
 
@@ -337,6 +327,12 @@ def test_an_update_that_didnt_happen_keeps_its_badge(app, monkeypatch, status, f
         await _until(pilot, lambda: not app.is_updating)
         assert toast in app.toasts
         assert (app.update_count, app.watched_flash) == (5, flash)
+        # Red is the button that updates, so the sentence takes it, and keeps it until the next update.
+        assert app.query_one("#fetch_sentence").has_class("-error") is (flash == "error")
+        if flash == "error":
+            assert _card(app)[0] == "Some resources failed to update"
+        app._clear_watched_flash()  # a timer left over from an update that worked
+        assert app.watched_flash == flash
 
         # The red button is about this client's update, not the next one's.
         await pilot.press("ctrl+s")
@@ -432,17 +428,13 @@ def _offer(monkeypatch, decision):
     """Finish the update with this post-update decision pending; returns what got executed."""
     _sync_returns(monkeypatch, UPDATED).set()
     pending = post_update.PendingOffer(decision, set(), "D:/MQ")
-
-    async def prepare(outcome):
-        return pending
-
     executed = []
 
     async def execute(offer, surface):
         assert offer is pending
         executed.append(await surface.confirm_restart() if decision is post_update.Decision.RESTART else offer)
 
-    monkeypatch.setattr(tui.post_update, "prepare", prepare)
+    monkeypatch.setattr(tui.post_update, "prepare", AsyncMock(return_value=pending))
     monkeypatch.setattr(tui.post_update, "execute", execute)
     return executed
 
@@ -512,14 +504,8 @@ def test_the_checkbox_saves_only_when_its_touched(app):
 
 def test_ding_survives_a_failed_username_lookup(app, monkeypatch):
     """The level check was guarded, but not the lookup that follows reaching level 2."""
-    async def level_2(headers):
-        return SimpleNamespace(is_level_2=True)
-
-    async def refuse():
-        raise RuntimeError("Username not found.")
-
-    monkeypatch.setattr(tui.api, "get_sync_info", level_2)
-    monkeypatch.setattr(tui.auth, "get_username", refuse)
+    monkeypatch.setattr(tui.api, "get_sync_info", AsyncMock(return_value=SimpleNamespace(is_level_2=True)))
+    monkeypatch.setattr(tui.auth, "get_username", AsyncMock(side_effect=RuntimeError("Username not found.")))
 
     async def steps(pilot):
         await _ding(app, pilot)
@@ -540,35 +526,12 @@ async def _ding(app, pilot):
 
 def test_the_name_line_says_when_the_lookup_failed(app, monkeypatch):
     """It said "Loading..." for as long as redfetch was open."""
-    async def refuse():
-        raise RuntimeError("Username not found.")
-
     monkeypatch.setattr(tui.Redfetch, "load_startup_status", REAL_STARTUP_STATUS)
-    monkeypatch.setattr(tui.auth, "get_username", refuse)
+    monkeypatch.setattr(tui.auth, "get_username", AsyncMock(side_effect=RuntimeError("Username not found.")))
 
     async def steps(pilot):
         label = app.query_one("#account_label", Label)
         await _until(pilot, lambda: "Couldn't verify" in str(label.render()))
-
-    _drive(app, steps)
-
-
-def test_no_toast_names_a_worker(app, monkeypatch):
-    """Cycling the client cancels the running MQ check, and "Worker check_mq_status_worker
-    was cancelled." means nothing to a user."""
-    async def slow():
-        await asyncio.sleep(0.2)
-        return False
-
-    monkeypatch.setattr(tui.net, "is_mq_down", slow)
-
-    async def steps(pilot):
-        for _ in range(3):
-            await pilot.press("ctrl+s")
-        assert app.current_env == "EMU"
-        await _until(pilot, lambda: app.mq_down is False)
-        assert len(app.toasts) == 3  # one per client
-        assert not [toast for toast in app.toasts if "worker" in toast.lower()]
 
     _drive(app, steps)
 
@@ -588,9 +551,6 @@ def _startup_finds(monkeypatch, *, level_2, gate=None):
     per map pack that's on. Returns the checks made. With a gate, each check waits for it."""
     checks = []
 
-    async def name():
-        return "Bob"
-
     async def prepare(db_path, headers):
         checks.append(db_path)
         if gate:
@@ -601,7 +561,7 @@ def _startup_finds(monkeypatch, *, level_2, gate=None):
         )
 
     monkeypatch.setattr(tui.Redfetch, "load_startup_status", REAL_STARTUP_STATUS)
-    monkeypatch.setattr(tui.auth, "get_username", name)
+    monkeypatch.setattr(tui.auth, "get_username", AsyncMock(return_value="Bob"))
     monkeypatch.setattr(tui.sync, "prepare_sync", prepare)
     return checks
 
@@ -672,29 +632,17 @@ def test_closing_the_maps_offer_is_a_no_thanks(app, monkeypatch):
     _drive(app, steps)
 
 
-def test_level_2_isnt_offered_maps(app, monkeypatch):
-    _startup_finds(monkeypatch, level_2=True)
-
-    async def steps(pilot):
-        await _no_dialog_after_startup(app, pilot)
-
-    _drive(app, steps)
-
-
 def _preview(monkeypatch, **kwargs):
     """The app as `hatch run dev:preview` runs it. The preview used to stand in for the
     app's own startup check and update, so it went stale with every change to them. Now it
     fakes only the network, and these tests break when the network calls it fakes change."""
-    import preview
-
     monkeypatch.setattr(tui.Redfetch, "load_startup_status", REAL_STARTUP_STATUS)
     for (module, name), fake in preview.fakes(step=0, **kwargs).items():
         monkeypatch.setattr(module, name, fake)
-    return preview
 
 
 def test_the_preview_counts_and_updates(app, monkeypatch):
-    preview = _preview(monkeypatch)
+    _preview(monkeypatch)
 
     async def steps(pilot):
         await _until(pilot, lambda: app.update_count == len(preview.WAITING))
@@ -707,7 +655,8 @@ def test_the_preview_counts_and_updates(app, monkeypatch):
 
 
 def test_the_level_1_preview_dings(app, monkeypatch):
-    preview = _preview(monkeypatch, level_2=False)
+    """Reaching level 2 recounts, so what Ding just unlocked is on the big button."""
+    _preview(monkeypatch, level_2=False)
 
     async def steps(pilot):
         await _until(pilot, lambda: app.update_count == len(preview.WAITING) - 1)
@@ -773,66 +722,20 @@ def test_a_count_for_the_client_you_left_is_dropped(app, monkeypatch):
     _drive(app, steps)
 
 
-@pytest.mark.parametrize("size, rows", [((64, 18), [3, 1]), ((40, 10), [2, 2])])
-def test_the_maps_offer_fits_a_small_window(app, size, rows):
-    """Three packs across, over No thanks. They don't fit across 40 cells, so there the
-    four go two by two. Each button keeps its three rows, under the link to the UI page."""
+@pytest.mark.parametrize("size", [(64, 18), (40, 10)])
+def test_the_maps_offer_fits_a_small_window(app, size):
+    """The link to the UI page, the three packs and No thanks, each with its label whole."""
     async def steps(pilot):
         app.push_screen(tui_modals.MapsScreen())
         await pilot.pause()
         link = app.screen.query_one(Link)
         buttons = list(app.screen.query(Button))
-        assert link.url == UI_PAGE
-        assert [button.region.height for button in buttons] == [3, 3, 3, 3]
-        tops = [button.region.y for button in buttons]
-        assert [tops.count(top) for top in sorted(set(tops))] == rows
+        assert link.url == UI_PAGE and len(buttons) == 4
         assert all(button.content_size.width >= cell_len(button.label.plain) for button in buttons)
         assert all(app.screen.region.contains_region(widget.region) for widget in (link, *buttons))
         assert app.screen.focused is buttons[0]  # not the link, which comes first
 
     _drive(app, steps, size=size)
-
-
-def test_reaching_level_2_recounts_the_updates(app, monkeypatch):
-    """What Ding just unlocked wasn't on the big button until the next start."""
-    async def level_2(headers):
-        return SimpleNamespace(is_level_2=True)
-
-    counted_as = []
-    monkeypatch.setattr(tui.api, "get_sync_info", level_2)
-    monkeypatch.setattr(tui.Redfetch, "load_startup_status", lambda self: counted_as.append(self.is_level_2))
-
-    async def steps(pilot):
-        app.username = "Bob"
-        await _ding(app, pilot)
-        await _until(pilot, lambda: len(counted_as) == 2)
-        assert counted_as == [None, True]
-
-    _drive(app, steps)
-
-
-@pytest.mark.parametrize("decisions, line", [
-    ((BLOCKED,), tui.sync.NOTHING_TO_UPDATE),
-    ((BLOCKED, SKIPPED), "Watched resources are up to date."),
-])
-def test_startup_says_when_nothing_is_installed(decisions, line):
-    """Someone with no maps and nothing watched was told their watched resources are up to
-    date. A skip means something of theirs is installed, so that line still fits."""
-    assert tui._startup_update_summary(_plan_with(*decisions)) == (0, line)
-
-
-@pytest.mark.parametrize("waiting, listed", [
-    (3, ["2", "1", "3"]),
-    (10, ["2", "1", *(str(n) for n in range(3, 11))]),
-    (12, ["2", "1", *(str(n) for n in range(3, 11)), "and 2 more"]),
-])
-def test_startup_names_what_will_update_in_the_log(monkeypatch, waiting, listed):
-    """Very Vanilla MQ first, then ten names at most."""
-    monkeypatch.setattr(tui.utils, "get_current_vvmq_id", lambda: "2")
-    count, summary = tui._startup_update_summary(_plan_with(*[DOWNLOAD] * waiting))
-    assert count == waiting
-    assert summary.splitlines() == [
-        f"{waiting} resources will download if you press the big button:", *(f"  {name}" for name in listed)]
 
 
 def test_an_update_of_nothing_says_what_to_do(app, monkeypatch):
@@ -848,16 +751,6 @@ def test_an_update_of_nothing_says_what_to_do(app, monkeypatch):
 
 
 # --- themes, toasts and labels ------------------------------------------------
-
-
-def test_the_theme_key_starts_from_the_current_theme():
-    """It used to start from the top of the list, so on the default theme the first press
-    did nothing."""
-    for start, after in [("a", "b"), ("c", "a")]:
-        app = SimpleNamespace(available_themes=dict.fromkeys("abc"), theme=start,
-                              notify=lambda *a, **k: None)
-        tui.Redfetch.action_cycle_theme(app)
-        assert app.theme == after
 
 
 def _shown_toasts(app):
@@ -938,31 +831,23 @@ def test_a_refused_server_pick_goes_back(app, monkeypatch):
     _drive(app, steps, notifications=True)
 
 
-def test_switching_mid_rebuild_keeps_the_settings_tab(app, monkeypatch):
-    """The tab rebuilds itself when a server comes or goes, and a slow computer gives you
-    time to switch again before it's done. Each of these used to crash: the first asked for
-    the label of no server at all, the second looked for a box that wasn't built."""
+def test_a_change_mid_rebuild_waits_for_the_settings_tab(app, monkeypatch):
+    """The tab rebuilds itself when a server comes or goes. A change that lands while its new
+    rows are still going in, here the account's name, used to look for a row that wasn't there
+    yet, and the app closed."""
     mount_all = tui.SettingsTab.mount_all
 
-    def slow_mount(self, widgets, **kwargs):
-        widgets = list(widgets)
-
-        async def later():
-            await asyncio.sleep(0.1)
-            await mount_all(self, widgets, **kwargs)
-        return later()
+    def mount_then_change(self, widgets, **kwargs):
+        mounting = mount_all(self, widgets, **kwargs)  # the real mount, under way
+        app.username = "Bob"
+        return mounting
 
     async def steps(pilot):
-        monkeypatch.setattr(tui.SettingsTab, "mount_all", slow_mount)
-        app.switch_active_server("takp")
-        app.switch_to_bare_setup("EMU")
-        await pilot.pause(0.05)  # the rebuild is under way, without a server
+        monkeypatch.setattr(tui.SettingsTab, "mount_all", mount_then_change)
         app.switch_active_server("takp")
         tab = app.query_one(tui.SettingsTab)
-        await _until(pilot, lambda: tab.query("#server_settings #eq_maps") and not tab._rebuilding)
+        await _until(pilot, lambda: tab.query("#server_settings") and _text(app, "#settings_username") == "Bob")
         assert app.query_one("#eq_path", FolderValue).path == app.eq_path
-        app.switch_to_bare_setup("EMU")
-        await _until(pilot, lambda: tab.query("#folder_settings #eq_path") and not tab._rebuilding)
 
     _drive(app, steps)
 
@@ -977,16 +862,17 @@ def test_the_header_takes_a_pick(app, size):
         await pilot.press("enter")
         options = servers.query_one("SelectOverlay")
         await _until(pilot, lambda: options.region)
-        assert options.region.width == 34 and app.screen.region.contains_region(options.region)
+        assert app.screen.region.contains_region(options.region)
         await pilot.press("down", "enter")
         await _until(pilot, lambda: app.active_server == "takp")
         await pilot.pause()
         await pilot.click(_client(app, "LIVE"))
         await _until(pilot, lambda: app.current_env == "LIVE")
         assert _client(app, "LIVE").has_class("-on") and not _client(app, "EMU").has_class("-on")
-        assert app.query_one(tui.ClientHeader).size.height == 1  # a click there didn't make it tall
-        tab = app.query_one(tui.SettingsTab)  # leaving RoF2 rebuilds Settings, which has to finish
-        await _until(pilot, lambda: tab.query("#folder_settings #eq_path") and not tab._rebuilding)
+        assert not app.query_one(tui.ClientHeader).has_class("-tall")  # which a click on a header does
+        # Leaving RoF2 rebuilds Settings, which has to finish. Live has no row for a RoF2 copy.
+        tab = app.query_one(tui.SettingsTab)
+        await _until(pilot, lambda: [row.display for row in tab.query("#clean_source_row")] == [False])
 
     _drive(app, steps, size=size)
 
@@ -1153,25 +1039,13 @@ def test_detect_says_what_to_do_when_it_finds_nothing(app):
     _drive(app, steps)
 
 
-@pytest.mark.skipif(sys.platform != "win32", reason="the search reads Windows' own records")
-def test_the_detect_button_detects(app):
-    async def steps(pilot):
-        app.query_one(TabbedContent).active = "settings"
-        await pilot.pause()
-        await pilot.click("#detect_eq_path")
-        await _until(pilot, lambda: any("press Detect again" in toast for toast in app.toasts))
-
-    _drive(app, steps)
-
-
-def test_the_panel_is_about_the_highlighted_server(app, monkeypatch):
+def test_the_panel_is_about_the_highlighted_server(app):
     """Moving along the list changes whose rows the panel has and what it offers: nothing more
     for the server you're on, a switch for one that's set up, the two ways to set up one that
     isn't. Change follows the server you're on, and Remove the one that's highlighted."""
     async def steps(pilot):
         app.query_one(TabbedContent).active = "servers"
         server_list = app.query_one("#server_list", OptionList)
-        shown = lambda *ids: [bool(app.query_one(f"#{name}").region) for name in ids]
         parts = ("server_switch", "server_choices", "server_eq_path_row", "select_server_eq_path",
                  "eqhost_row", "server_rename", "server_delete")
 
@@ -1181,11 +1055,11 @@ def test_the_panel_is_about_the_highlighted_server(app, monkeypatch):
             return _text(app, "#server_title"), _text(app, "#server_chip")
 
         assert await highlight(tui.BARE_SETUP_ID) == ("ANY EMU SERVER", " ● Playing here ")
-        assert shown(*parts) == [False, False, True, True, True, False, False]
+        assert _shown(app, *parts) == ["server_eq_path_row", "select_server_eq_path", "eqhost_row"]
         assert _text(app, "#server_about") == "1 thing left to do."
 
         assert await highlight("takp") == ("PEQ [TAKP]", " 1 to do ")
-        assert shown(*parts) == [True, False, True, False, False, True, True]
+        assert _shown(app, *parts) == ["server_switch", "server_eq_path_row", "server_rename", "server_delete"]
         assert app.query_one("#server_switch", Button).label.plain == "Switch to PEQ [TAKP]"
         assert app.query_one("#server_delete", Button).label.plain == "Remove"
         assert (app.query_one("#laa_row", tui_widgets.Check).done, _text(app, "#laa_row .check_mark")) == (False, "!")
@@ -1195,12 +1069,12 @@ def test_the_panel_is_about_the_highlighted_server(app, monkeypatch):
         assert allow.tooltip.plain.startswith("Let PEQ [TAKP]'s eqgame.exe use up to 4GB")
 
         assert await highlight("lazarus") == ("PROJECT LAZARUS", " Not set up ")
-        assert shown(*parts) == [False, True, False, False, False, False, False]
+        assert _shown(app, *parts) == ["server_choices"]
         assert _text(app, "#server_about") == "Set it up with its own EverQuest folder, maps and patcher."
         assert app.query_one("#guide_row").region and _status(app, "guide") == "lazaruseq.com"
 
         assert await highlight(tui_server_setup.CUSTOM_SERVER_ID) == ("NEW SERVER", " Not set up ")
-        assert shown(*parts, "guide_row") == [False, True, False, False, False, False, False, False]
+        assert _shown(app, *parts, "guide_row") == ["server_choices"]
         assert _text(app, "#server_about") == (
             "Name it, then give it an EverQuest folder.")
 
@@ -1223,8 +1097,9 @@ async def _setup_of(pilot, app, slug):
     return setup
 
 
-def _shown(setup, *ids):
-    return [name for name in ids if setup.query_one(f"#{name}").region]
+def _shown(within, *ids):
+    """Which of these are on screen."""
+    return [name for name in ids if within.query_one(f"#{name}").region]
 
 
 async def _press(pilot, app, button):
@@ -1238,8 +1113,9 @@ async def _press(pilot, app, button):
 
 
 def test_use_a_folder_i_have_is_the_folder_picker(app, tmp_path):
-    """And nothing else. A folder without eqgame.exe leaves a line over the two buttons, which
-    goes when either is pressed again. One with it sets the server up, and it's switched to."""
+    """And nothing else. Cancel changes nothing. A folder without eqgame.exe leaves a line over
+    the two buttons, which goes when either is pressed again. One with it sets the server up,
+    and it's switched to."""
     plain = tmp_path / "Old stuff"
     plain.mkdir()
 
@@ -1249,6 +1125,12 @@ def test_use_a_folder_i_have_is_the_folder_picker(app, tmp_path):
         use.press()
         await _until(pilot, lambda: isinstance(app.screen, tui_modals.FolderPicker))
         assert app.screen.query_one("Dialog").border_title == "Project Lazarus's EverQuest folder"
+        app.screen.dismiss(None)  # Cancel
+        await _until(pilot, lambda: not isinstance(app.screen, ModalScreen))
+        assert not error.region and not tui.servers.is_server_configured("lazarus", "EMU")
+
+        use.press()
+        await _until(pilot, lambda: isinstance(app.screen, tui_modals.FolderPicker))
         app.screen.dismiss(plain)
         await _until(pilot, lambda: error.region)
         assert str(error.render()) == f"No eqgame.exe in {plain}."
@@ -1267,16 +1149,11 @@ def test_use_a_folder_i_have_is_the_folder_picker(app, tmp_path):
     _drive(app, steps)
 
 
-def test_a_folder_is_made_from_rows_in_the_panel(app, tmp_path, monkeypatch):
-    """120x30 as drawn: "Make one from my RoF2 copy" swaps the two buttons for the copy and the
-    new folder, a sentence about what follows, then Create the folder and Back, over the guide.
-    Until there's a copy its row has the ! and the filled Choose, and Create waits."""
-    archive = tmp_path / "RoF2.zip"
-    archive.write_bytes(b"PK")
-    async def pick(app, start):
-        return str(archive)
-
-    monkeypatch.setattr(tui_server_setup, "pick_clean_source", pick)
+def test_a_folder_is_made_from_rows_in_the_panel(app, tmp_path, monkeypatch, archive):
+    """"Make one from my RoF2 copy" swaps the two buttons for the copy and the new folder, a
+    sentence about what follows, then Create the folder and Back. Until there's a copy its row
+    has the ! and the filled Choose, and Create waits."""
+    monkeypatch.setattr(tui_server_setup, "pick_clean_source", AsyncMock(return_value=str(archive)))
     started = []
     monkeypatch.setattr(app, "provision_server",
                         lambda payload, switch_after=False: started.append((payload, switch_after)))
@@ -1292,11 +1169,8 @@ def test_a_folder_is_made_from_rows_in_the_panel(app, tmp_path, monkeypatch):
         assert _shown(setup, *parts) == ["setup_source_row", "setup_destination_row", "setup_note", "setup_confirm"]
         assert _text(app, "#server_about") == "Make its EverQuest folder from your clean RoF2 copy."
         assert _text(app, "#server_chip") == " Not set up "
-        source, destination = setup.query_one("#setup_source_row"), setup.query_one("#setup_destination_row")
         create, back = setup.query_one("#setup_create", Button), setup.query_one("#setup_back", Button)
         choose = setup.query_one("#setup_source_change", Button)
-        assert [source.region.y, destination.region.y] == [8, 9]
-        assert (source.region.x, source.region.right) == (49, 113)
         assert (_text(setup, "#setup_source_row .check_mark"), _text(setup, "#setup_source"), choose.label.plain) == (
             "!", "Not chosen", "Choose")
         assert _text(setup, "#setup_note") == tui_server_setup.ServerSetup.CLEAN
@@ -1304,8 +1178,6 @@ def test_a_folder_is_made_from_rows_in_the_panel(app, tmp_path, monkeypatch):
         back.focus()
         await pilot.pause()
         assert choose.styles.background == app.query_one("#server_laa", Button).styles.background  # filled
-        assert tuple(create.region) == (49, 14, 34, 3) and tuple(back.region) == (85, 14, 12, 3)
-        assert app.query_one("#guide_row").region.y == 18
         assert setup.query_one("#setup_destination", FolderValue).path == str(tmp_path / "EverQuest_ascendant")
 
         # The first copy named is remembered, for the next server.
@@ -1394,7 +1266,6 @@ def test_the_new_folder_is_a_box_to_type_in(app, tmp_path):
         assert not shown.region and not change.region
         await _until(pilot, lambda: box.cursor_position == len(start))  # at its end, which is the part to change
         assert box.value == start
-        assert box.region.x == 69 and box.region.right == 113  # where the value was, to the row's end
         await pilot.press("x", "y")
         assert row.value == start + "xy"
         await pilot.press("escape")
@@ -1419,11 +1290,8 @@ def test_the_new_folder_is_a_box_to_type_in(app, tmp_path):
     _drive(app, steps, size=(120, 30))
 
 
-def test_create_says_no_under_the_row_its_about(app, tmp_path, monkeypatch):
-    """120x30 as drawn: the reason in red, starting where the row's value does, and the row gets
-    the !. It goes when something is changed."""
-    archive = tmp_path / "RoF2.zip"
-    archive.write_bytes(b"PK")
+def test_create_says_no_under_the_row_its_about(app, monkeypatch, archive):
+    """The reason is under the row, which gets the !. It goes when something is changed."""
     tui.provision.set_clean_source(str(archive))
     started = []
     monkeypatch.setattr(app, "provision_server", lambda payload, **kwargs: started.append(payload))
@@ -1440,17 +1308,15 @@ def test_create_says_no_under_the_row_its_about(app, tmp_path, monkeypatch):
         await _until(pilot, lambda: error.region)
         assert str(error.render()) == (
             f"{app.eq_path} already has files in it. If it's an EverQuest folder, use it as it is instead.")
-        assert (error.region.x, error.region.y, error.region.right) == (69, row.region.bottom, 113)
+        assert error.region.y == row.region.bottom
         assert _text(setup, "#setup_destination_row .check_mark") == "!"
-        assert row.query_one(Button).styles.background.a == 0  # Change stays plain: a folder is chosen
-        assert setup.query_one("#setup_note").region.y == error.region.bottom + 1
         assert not started
 
-        # A copy that isn't one is refused under its own row.
-        setup.query_one("#setup_source_row", tui_server_setup.Choice).value = str(tmp_path / "notes.txt")
+        # A server's own folder isn't a copy to make another from, with a copy remembered or not.
+        setup.query_one("#setup_source_row", tui_server_setup.Choice).value = app.eq_path
         create.press()
         await _until(pilot, lambda: error.region.y == setup.query_one("#setup_source_row").region.bottom)
-        assert "wasn't found" in str(error.render())
+        assert "isn't a clean copy" in str(error.render())
         assert _text(setup, "#setup_source_row .check_mark") == "!"
         assert _text(setup, "#setup_destination_row .check_mark") == ""
 
@@ -1502,9 +1368,9 @@ def test_enter_on_a_server_that_isnt_set_up_goes_to_its_panel(app):
 
 
 def test_a_custom_server_is_named_in_its_panel(app):
-    """120x30 as drawn: a Name box over the two buttons, which wait for a name. The title
-    follows it, and the short name is worked out from it until it's typed over. A short name
-    that's taken says so under its row."""
+    """A Name box over the two buttons, which wait for a name. The title follows it, and the
+    short name is worked out from it until it's typed over. A short name that's taken says so
+    under its row."""
     async def steps(pilot):
         setup = await _setup_of(pilot, app, tui_server_setup.CUSTOM_SERVER_ID)
         parts = ("setup_name_row", "setup_slug_row", "setup_patcher_row", "setup_patcher_url_row",
@@ -1513,15 +1379,13 @@ def test_a_custom_server_is_named_in_its_panel(app):
         slug = setup.query_one("#setup_slug_row", tui_server_setup.Choice)
         error, line = setup.query_one("#setup_error", Label), setup.query_one("#setup_error_row")
         assert _shown(setup, *parts) == ["setup_name_row", "server_choices"]
-        assert (setup.query_one("#setup_name_row").region.y, buttons[0].region.y) == (8, 10)
-        assert name.region.x == 69 and name.placeholder == "e.g. The Grind"
+        assert name.placeholder == "e.g. The Grind"
         assert all(button.disabled for button in buttons)
 
         name.focus()
         await pilot.press(*"The Grind")
-        await _until(pilot, lambda: _text(app, "#server_title") == "THE GRIND" and buttons[0].region.y == 12)
+        await _until(pilot, lambda: _text(app, "#server_title") == "THE GRIND" and slug.region)
         assert _shown(setup, *parts) == ["setup_name_row", "setup_slug_row", "setup_patcher_row", "server_choices"]
-        assert [setup.query_one(f"#{row}").region.y for row in parts[:3]] == [8, 9, 10]
         assert (slug.value, _text(setup, "#setup_patcher_status")) == ("thegrind", "None")
         assert not any(button.disabled for button in buttons)
 
@@ -1529,7 +1393,7 @@ def test_a_custom_server_is_named_in_its_panel(app):
         name.value = "Takp"
         await _until(pilot, lambda: error.region)
         assert str(error.render()) == "Server name 'takp' is already in use on RoF2."
-        assert (error.region.x, error.region.y) == (69, slug.region.bottom)
+        assert error.region.y == slug.region.bottom
         assert _text(setup, "#setup_slug_row .check_mark") == "!"
         assert all(button.disabled for button in buttons)
 
@@ -1553,7 +1417,7 @@ def test_a_custom_server_is_named_in_its_panel(app):
     _drive(app, steps, size=(120, 30))
 
 
-def test_a_custom_server_gets_its_patcher_and_a_folder(app, tmp_path):
+def test_a_custom_server_gets_its_patcher_and_a_folder(app):
     """Add opens the link and file-name boxes, which are checked when a button is pressed. The
     server is added and not switched to, so the highlight goes to its new row."""
     async def steps(pilot):
@@ -1601,74 +1465,81 @@ def test_a_custom_server_gets_its_patcher_and_a_folder(app, tmp_path):
 
 
 def test_a_custom_server_made_from_the_copy_has_its_rows_in_order(app):
-    """120x30 as drawn: the name and short name, the copy and the new folder, the patcher, then
-    Create the folder. Its patcher rows stand in for the sentence about what follows."""
+    """The name and short name, the copy and the new folder, the patcher, then Create the
+    folder. Its patcher rows stand in for the sentence about what follows."""
     async def steps(pilot):
         setup = await _setup_of(pilot, app, tui_server_setup.CUSTOM_SERVER_ID)
         setup.query_one("#setup_name", Input).value = "The Grind"
         await _until(pilot, lambda: not setup.query_one("#server_make_folder", Button).disabled)
         await _press(pilot, app, "#server_make_folder")
-        await _until(pilot, lambda: setup.query_one("#setup_confirm").region.y == 16)
-        rows = ("setup_name_row", "setup_slug_row", "setup_source_row", "setup_destination_row",
-                "setup_patcher_row", "setup_confirm")
-        assert [setup.query_one(f"#{row}").region.y for row in rows] == [8, 9, 11, 12, 14, 16]
-        assert not setup.query_one("#setup_note").region and not setup.query_one("#server_choices").region
+
+        def rows():
+            return [row.id for row in setup.children if row.region]  # as they are down the panel
+
+        await _until(pilot, lambda: "setup_confirm" in rows())
+        assert rows() == ["setup_name_row", "setup_slug_row", "setup_source_row", "setup_destination_row",
+                          "setup_patcher_row", "setup_confirm"]
         assert setup.query_one("#setup_destination", FolderValue).path.endswith("EverQuest_thegrind")
         assert _text(app, "#server_about") == "Name it, then give it an EverQuest folder."
 
         setup.query_one("#setup_patcher_add", Button).press()
-        await _until(pilot, lambda: setup.query_one("#setup_confirm").region.y == 17)
-        rows = ("setup_patcher_url_row", "setup_patcher_exe_row", "setup_confirm")
-        assert [setup.query_one(f"#{row}").region.y for row in rows] == [14, 15, 17]
+        await _until(pilot, lambda: "setup_patcher_url_row" in rows())
+        assert rows()[-3:] == ["setup_patcher_url_row", "setup_patcher_exe_row", "setup_confirm"]
 
     _drive(app, steps, size=(120, 30))
 
 
-def test_add_swaps_a_small_list_to_the_servers_to_add(app, tmp_path):
-    """64x18 as drawn: under its own column the list has no room for them, so Add swaps it to
-    them, the heading says so, and the button swaps it back. The rows a folder is made from
-    fit under it, with one-line buttons and no sentence."""
+def _to_add(*yours):
+    """The servers the list offers to add: the ones redfetch knows that aren't yours, then a custom one."""
+    known = sorted(slug for slug in tui.servers.list_servers("EMU") if slug not in yours)
+    return [*known, tui_server_setup.CUSTOM_SERVER_ID]
+
+
+def test_add_swaps_a_small_list_to_the_servers_to_add(app, archive):
+    """Under its own column the list has no room for them, so Add swaps it to them, the heading
+    says so, and the button swaps it back. So does a switch, which is to one of yours. The rows
+    a folder is made from fit under it, with no sentence."""
     async def steps(pilot):
         app.query_one(TabbedContent).active = "servers"
         await pilot.pause()
         tab = app.query_one(tui.ServersTab)
         servers, add = tab.query_one("#server_list", OptionList), tab.query_one("#server_add", Button)
-        yours = [tui.BARE_SETUP_ID, "takp"]
+        yours, to_add = [tui.BARE_SETUP_ID, "takp"], _to_add("takp")
         assert [option.id for option in servers.options] == yours
         assert (_text(tab, ".servers_heading"), add.label.plain) == ("YOUR SERVERS", "\uff0b Add")
 
         add.press()
         await _until(pilot, lambda: _text(tab, ".servers_heading") == "ADD A SERVER")
-        assert add.label.plain == "\u2039 Your servers" and add.region.right == 60
-        assert [option.id for option in servers.options] == [
-            "ascendant", "clumsysworld", "eqmight", "lazarus", "profusion", tui_server_setup.CUSTOM_SERVER_ID]
-        assert servers.highlighted_option.id == "ascendant" and app.focused is servers
-        assert (_text(app, "#server_title"), _text(app, "#server_chip")) == ("ASCENDANT", " Not set up ")
+        assert add.label.plain == "\u2039 Your servers"
+        assert [option.id for option in servers.options] == to_add
+        assert servers.highlighted_option.id == to_add[0] and app.focused is servers
+        assert (_text(app, "#server_title"), _text(app, "#server_chip")) == (
+            tui.servers.server_label(to_add[0], "EMU").upper(), " Not set up ")
 
         setup = tab.query_one(tui_server_setup.ServerSetup)
-        (tmp_path / "RoF2.zip").write_bytes(b"PK")
-        tui.provision.set_clean_source(str(tmp_path / "RoF2.zip"))
+        tui.provision.set_clean_source(str(archive))
         setup.query_one("#server_make_folder", Button).press()
         await _until(pilot, lambda: setup.query_one("#setup_confirm").region)
         await pilot.pause()
-        title = tab.query_one("#server_title").region.y
-        rows = ("setup_source_row", "setup_destination_row", "setup_confirm")
-        assert [setup.query_one(f"#{row}").region.y for row in rows] == [title + 1, title + 2, title + 4]
-        create, back = setup.query_one("#setup_create").region, setup.query_one("#setup_back").region
-        assert (create.x, create.height, back.x, back.height) == (5, 1, create.right + 2, 1)
-        assert not setup.query_one("#setup_note").region
-        assert tab.query_one("#guide_row").region.y == title + 6
+        assert _shown(setup, "setup_source_row", "setup_destination_row", "setup_note", "setup_confirm") == [
+            "setup_source_row", "setup_destination_row", "setup_confirm"]
         assert (tab.max_scroll_x, tab.max_scroll_y) == (0, 0)
 
         add.press()
         await _until(pilot, lambda: _text(tab, ".servers_heading") == "YOUR SERVERS")
         assert [option.id for option in servers.options] == yours and add.label.plain == "\uff0b Add"
 
+        add.press()
+        await _until(pilot, lambda: _text(tab, ".servers_heading") == "ADD A SERVER")
+        app.switch_active_server("takp")  # as the header's dropdown does
+        await _until(pilot, lambda: _text(tab, ".servers_heading") == "YOUR SERVERS")
+        assert [option.id for option in servers.options] == yours and servers.highlighted_option.id == "takp"
+
         # A window with a column for the list has both groups in it, and no Add.
         add.press()
-        await _until(pilot, lambda: servers.option_count == 6)
+        await _until(pilot, lambda: servers.option_count == len(to_add))
         await pilot.resize_terminal(120, 30)
-        await _until(pilot, lambda: servers.option_count == 9)
+        await _until(pilot, lambda: servers.option_count == len(yours) + 1 + len(to_add))  # and a heading
         assert _text(tab, ".servers_heading") == "YOUR SERVERS" and not add.region
 
     _drive(app, steps, size=(64, 18))
@@ -1728,17 +1599,14 @@ def test_shrinking_the_window_keeps_a_half_filled_setup(app):
 
 
 @pytest.mark.parametrize("size", [(120, 30), (64, 30)])
-def test_a_setup_that_fails_goes_back_to_its_form(app, tmp_path, monkeypatch, size):
+def test_a_setup_that_fails_goes_back_to_its_form(app, monkeypatch, archive, size):
     """A custom server isn't in the list until it's made, so when its setup failed or was
     cancelled the highlight went to the server you're on, and what was typed went with it."""
-    async def fail(slug, **kwargs):
-        raise tui.provision.ProvisionError("The copy has no eqgame.exe.")
-
-    monkeypatch.setattr(tui.provision, "provision", fail)
-    (tmp_path / "RoF2.zip").write_bytes(b"PK")
+    monkeypatch.setattr(tui.provision, "provision", AsyncMock(
+        side_effect=tui.provision.ProvisionError("The copy has no eqgame.exe.")))
 
     async def steps(pilot):
-        tui.provision.set_clean_source(str(tmp_path / "RoF2.zip"))
+        tui.provision.set_clean_source(str(archive))
         app.query_one(TabbedContent).active = "servers"
         tab = app.query_one(tui.ServersTab)
         await pilot.pause()
@@ -1760,15 +1628,11 @@ def test_a_setup_that_fails_goes_back_to_its_form(app, tmp_path, monkeypatch, si
     _drive(app, steps, size=size)
 
 
-def test_the_rof2_copy_is_the_same_on_servers_and_settings(app, tmp_path, monkeypatch):
+def test_the_rof2_copy_is_the_same_on_servers_and_settings(app, tmp_path, monkeypatch, archive):
     """Each tab kept the copy it first showed after the other one changed it."""
-    first, second = tmp_path / "RoF2.zip", tmp_path / "Other.zip"
-    for archive in (first, second):
-        archive.write_bytes(b"PK")
-    async def pick(app, start):
-        return str(first)
-
-    monkeypatch.setattr(tui_server_setup, "pick_clean_source", pick)
+    first, second = archive, tmp_path / "Other.zip"
+    second.write_bytes(b"PK")
+    monkeypatch.setattr(tui_server_setup, "pick_clean_source", AsyncMock(return_value=str(first)))
 
     async def steps(pilot):
         tabs = app.query_one(TabbedContent)
@@ -1792,11 +1656,8 @@ def test_the_rof2_copy_is_the_same_on_servers_and_settings(app, tmp_path, monkey
     _drive(app, steps)
 
 
-def test_changing_the_rof2_copy_asks_file_or_folder_then_opens_that_picker(app, tmp_path):
+def test_changing_the_rof2_copy_asks_file_or_folder_then_opens_that_picker(app, archive):
     """Two dialogs in a row, each waited on by the worker that Change starts."""
-    archive = tmp_path / "RoF2.zip"
-    archive.write_bytes(b"PK")
-
     async def steps(pilot):
         app.query_one(TabbedContent).active = "settings"
         await pilot.pause()
@@ -1806,6 +1667,7 @@ def test_changing_the_rof2_copy_asks_file_or_folder_then_opens_that_picker(app, 
         await _until(pilot, lambda: app.screen.query("#source_file"))  # the question, once it's built
         app.screen.query_one("#source_file", Button).press()
         await _until(pilot, lambda: isinstance(app.screen, FileOpen))
+        await pilot.pause()  # built too: closed while its filter dropdown mounts, the picker raises
         app.screen.dismiss(archive)
         await _until(pilot, lambda: row.path == str(archive))
         assert tui.provision.clean_source() == str(archive)
@@ -1833,11 +1695,10 @@ def old_console(monkeypatch):
     monkeypatch.setattr(config, "own_pyapp_exe", lambda: r"C:\Apps\redfetch.exe")
 
 
-@pytest.mark.parametrize("size, rows", [((120, 30), 1), ((64, 18), 2), ((40, 10), 3)])
-def test_the_old_console_gets_a_band_above_the_footer(app, old_console, size, rows):
+@pytest.mark.parametrize("size", [(120, 30), (64, 18), (40, 10)])
+def test_the_old_console_gets_a_band_above_the_footer(app, old_console, size):
     """A sentence, a link to the RedGuides post on getting Windows Terminal and making it the
-    default, and Dismiss at the right end. They share a row from 108 wide; under that the
-    sentence has its own, and two of them at 40.
+    default, and Dismiss at the right end. In a narrow window the sentence has rows of its own.
 
     It was a question at first. A double-click on its answer went on to answer the maps
     offer that took its place, and maps are only offered once. A band can't be in the way
@@ -1850,7 +1711,7 @@ def test_the_old_console_gets_a_band_above_the_footer(app, old_console, size, ro
         notice, footer = app.query_one("#terminal_notice"), app.query_one(Footer)
         sentence = notice.query_one(Label)
         link, dismiss = notice.query_one(Link), notice.query_one(Button)
-        assert (notice.region.height, notice.region.bottom) == (rows, footer.region.y)
+        assert notice.region.bottom == footer.region.y
         assert str(sentence.render()) == LOOKS_BETTER
         assert sentence.region.width * sentence.region.height >= cell_len(LOOKS_BETTER)  # not cut off
         assert (link.text, link.url) == ("Show me how", GUIDE)
@@ -1911,11 +1772,10 @@ def test_the_header_names_the_client_and_server(app):
     _drive(app, steps, size=(64, 18))
 
 
-@pytest.mark.parametrize("size, named, ends", [
-    ((40, 10), False, (11, 35)), ((64, 18), False, (9, 55)), ((107, 30), False, (30, 76)),
-    ((108, 30), True, (25, 82)), ((120, 30), True, (31, 88)), ((209, 50), True, (76, 133)),
+@pytest.mark.parametrize("size, named", [
+    ((40, 10), False), ((64, 18), False), ((107, 30), False), ((108, 30), True), ((209, 50), True),
 ])
-def test_the_header_keeps_to_the_middle(app, size, named, ends):
+def test_the_header_keeps_to_the_middle(app, size, named):
     """The name, the clients and the server are one group in the middle of the window. Under
     108 wide the name goes, and under 64 the server's dropdown, as before, along with the
     blank that balances the icon: the clients are then in the middle of what's beside it."""
@@ -1924,9 +1784,7 @@ def test_the_header_keeps_to_the_middle(app, size, named, ends):
         title, server = header.query_one("HeaderTitle"), header.query_one("#server_select")
         buttons = list(header.query(Button))
         assert (title.display, server.display) == (named, size[0] >= 64)
-        assert [button.region.width for button in buttons] == [8, 8, 8]
         group = [part.region for part in (title, *buttons, server) if part.display]
-        assert (group[0].x, group[-1].right) == ends
         assert all(left.right <= right.x for left, right in zip(group, group[1:]))
         if size[0] >= 64:
             assert abs(group[0].x + group[-1].right - size[0]) <= 1
@@ -1934,52 +1792,53 @@ def test_the_header_keeps_to_the_middle(app, size, named, ends):
     _drive(app, steps, size=size)
 
 
-@pytest.mark.parametrize("size, strip, page", [
-    ((64, 18), (4, 60), 58), ((120, 40), (4, 116), 116), ((160, 45), (24, 136), 136),
-    ((209, 50), (48, 160), 160),
-])
-def test_the_tabs_start_where_the_page_does(app, size, strip, page):
-    """Up to 120 wide the strip under the tabs is as wide as the tab's room. In a bigger window
-    it stops at 112, in the middle, and the tabs are at its left end. Settings stops widening
-    there too, so its sections start under the first tab and a folder's Change stays beside
-    its path."""
+@pytest.mark.parametrize("size", [(64, 18), (120, 40), (160, 45), (209, 50)])
+def test_the_tabs_start_where_the_page_does(app, size):
+    """The strip under the tabs stops widening in a big window, and stays in the middle with
+    the tabs at its left end. Settings stops there too, so its sections start under the first
+    tab and a folder's Change stays at the end of its row."""
     async def steps(pilot):
         bar, first = app.query_one("Tabs #tabs-list-bar").region, app.query(Tab).first().region
-        assert (bar.x, bar.right, first.x) == (*strip, strip[0])
-        tab = await _settings(pilot, app, page)
-        sections = [section.region for section in tab.query(".settings_section")]
-        assert {(section.x, section.right) for section in sections} == {(strip[0], page)}
+        assert first.x == bar.x and abs(bar.x - (size[0] - bar.right)) <= 1
+        app.query_one(TabbedContent).active = "settings"
+        tab = app.query_one(tui.SettingsTab)
+        sections = tab.query(".settings_section")
+        await _until(pilot, lambda: {section.region.x for section in sections} == {bar.x})
+        await pilot.pause()
+        assert all(section.region.right <= bar.right for section in sections)
         row = tab.query_one("#eq_path_row")
-        assert row.query_one("#select_eq_path").region.right == row.region.right == page - 1
+        assert row.query_one("#select_eq_path").region.right == row.region.right
         assert tab.max_scroll_x == 0
 
     _drive(app, steps, size=size)
 
 
-@pytest.mark.parametrize("size, left", [((64, 18), 4), ((80, 24), 4), ((93, 30), 4), ((115, 30), 10)])
-def test_the_card_fits_its_window(app, size, left):
-    """64x18 is the size it was drawn for: every row shows, with none to spare and nothing
-    to scroll. The card is as wide there as in any bigger window. Alone it's at the left; once
-    the shortcuts are beside it, the two are in the middle. The sentence with a count names
-    the client the button is about to update."""
+@pytest.mark.parametrize("size", [(40, 10), (64, 18), (80, 24), (115, 30)])
+def test_the_card_fits_its_window(app, size):
+    """Every row shows whole, with nothing to scroll. 64x18 is the size it was drawn for, and
+    there's no row to spare there, or at 40x10, which says it in fewer words and has no room
+    for the name line. The sentence with a count names the client the button is about to update."""
     async def steps(pilot):
         app.username = "A_Really_Quite_Long_Username"
         app.is_level_2 = True
-        card = app.query_one("#fetch_card")
+        tiny = size == (40, 10)
+        rows = ["#fetch_sentence", "#fetch_detail", "#update_watched", "#auto_run_vvmq"]
+        if not tiny:
+            rows.append("#account_label")
         for count in (3, 12):
             app.update_count = count
             await pilot.pause()
             assert _card(app)[0] == f"{count} updates ready for RoF2"
-            for row in ("#fetch_sentence", "#fetch_detail", "#update_watched", "#auto_run_vvmq",
-                        "#account_label"):
+            for row in rows:
                 widget = app.query_one(row)
                 assert app.screen.region.contains_region(widget.region), row
                 assert widget.content_size.width >= widget.render().cell_length, row
-        assert (card.region.x, card.region.width) == (left, 56)
-        assert app.query_one("#update_watched").region.height == 5
         assert app.query_one("#fetch_scroll").max_scroll_y == 0
-        if size == (64, 18):
-            assert app.query_one("#account_label").region.bottom == app.query_one(Footer).region.y
+        assert app.query_one("#fetch_account").display is not tiny
+        if tiny:
+            assert app.query_one("#auto_run_vvmq", Checkbox).label.plain == "Start VV MQ when it's done"
+        if size[1] <= 18:
+            assert app.query_one(rows[-1]).region.bottom == app.query_one(Footer).region.y
 
     _drive(app, steps, size=size)
 
@@ -2015,60 +1874,19 @@ def test_the_footer_lists_the_keys_it_has_room_for(app, width, listed):
     _drive(app, steps, size=(width, 18))
 
 
-def test_a_small_window_keeps_the_card_to_six_rows(app):
-    """40x10 as drawn: the sentence, a muted line, a three-row button and the checkbox fill what's
-    between the tabs and the footer. The name line and the server dropdown need a bigger window."""
-    async def steps(pilot):
-        app.username = "Redbot"
-        app.is_level_2 = True
-        app.update_count = 3
-        await pilot.pause()
-        rows = [app.query_one(row).region for row in (
-            "#fetch_sentence", "#fetch_detail", "#update_watched", "#auto_run_vvmq")]
-        assert [(row.y, row.height) for row in rows] == [(3, 1), (4, 1), (5, 3), (8, 1)]
-        assert rows[-1].bottom == app.query_one(Footer).region.y
-        assert _card(app)[0] == "3 updates ready for RoF2"
-
-        card, checkbox = app.query_one("#fetch_card"), app.query_one("#auto_run_vvmq", Checkbox)
-        assert (card.region.x, card.region.width) == (2, 36)
-        assert checkbox.label.plain == "Start VV MQ when it's done"
-        assert checkbox.region.right <= card.region.right
-        assert not app.query_one("#fetch_account").display
-        assert app.query_one("#client_switch").region and not app.query_one("#server_select").display
-        assert app.query_one("#fetch_scroll").max_scroll_y == 0
-
-    _drive(app, steps, size=(40, 10))
-
-
-def test_fetch_grows_at_the_sizes_it_was_drawn_for():
-    """A tab's room is its window less eight columns and four rows. More joins the card under
-    it from 64x40, and beside it from 94x25, where one column of shortcuts fits whole. From
-    158x40 the log runs under them."""
-    def layout(width, height):
-        return tui_fetch.fetch_layout(Size(width - 8, height - 4))
-
-    sizes = [(40, 10), (64, 18), (64, 39), (64, 40), (93, 40), (93, 25), (94, 24), (94, 25),
-             (120, 30), (157, 45), (158, 39), (158, 40), (160, 45)]
-    assert [layout(*size) for size in sizes] == [
-        "card", "card", "card", "stack", "stack", "card", "card", "columns",
-        "columns", "columns", "columns", "full", "full"]
-
-
 @pytest.mark.parametrize("size, layout, tabs", [
     ((64, 18), "card", "Fetch|Log|Shortcuts|Servers|Settings"),
     ((64, 40), "stack", "Fetch|Log|Servers|Settings"),
     ((94, 25), "columns", "Fetch|Log|Servers|Settings"),
-    ((100, 30), "columns", "Fetch|Log|Servers|Settings"),
-    ((115, 30), "columns", "Fetch|Log|Servers|Settings"),
     ((120, 30), "columns", "Fetch|Log|Servers|Settings"),
-    ((158, 40), "full", "Fetch|Servers|Settings"),
     ((160, 45), "full", "Fetch|Servers|Settings"),
 ])
 def test_a_bigger_window_adds_to_fetch(app, size, layout, tabs):
     """The count drawn big, the box for one resource and the shortcuts, with nothing cut off
     and nothing to scroll. Under the card the shortcuts are in two columns. Beside it they are
-    one, 34 cells at most, and the card and the column are in the middle as a pair. A tab has
-    no purpose once Fetch shows its content."""
+    one, and the card and the column are in the middle as a pair. A tab has no purpose once
+    Fetch shows its content. The box is there from a 20-row window, at any width, and the
+    palette offers to update one resource only where it is."""
     async def steps(pilot):
         app.username = "Redbot"
         app.is_level_2 = True
@@ -2082,6 +1900,8 @@ def test_a_bigger_window_adds_to_fetch(app, size, layout, tabs):
         assert _card(app)[0] == "3 updates ready for RoF2"
         assert app.query_one("#fetch_digits").display is more
         assert app.query_one("#fetch_single").display is (size[1] >= 20)  # by the height alone
+        commands = [command.title for command in app.get_system_commands(app.screen)]
+        assert ("Update one resource" in commands) is (size[1] >= 20)
         assert app.query_one("#fetch_more").display is more
         fetch = app.query_one("#fetch_scroll")
         assert (fetch.max_scroll_x, fetch.max_scroll_y) == (0, 0)
@@ -2105,8 +1925,7 @@ def test_a_bigger_window_adds_to_fetch(app, size, layout, tabs):
         if layout == "stack":
             assert (column.x, column.width) == (card.x, card.width) and column.y > card.bottom
         else:
-            assert (column.x, column.y) == (card.right + 4, card.y + 2)
-            assert column.width == min(34, room.width - 60)
+            assert column.x > card.right
             assert abs((card.x - room.x) - (room.right - column.right)) <= 1
         assert (rows.x, rows.y, rows.width) == (column.x, column.y, column.width)
         assert app.query_one("#fetch_shortcuts").has_class("-stacked") is (layout != "stack")
@@ -2165,7 +1984,6 @@ def test_resizing_moves_things_without_rebuilding_them(app, monkeypatch):
             assert any(worker.group == "update_group" and worker.is_running for worker in app.workers)
             assert _card(app) == (
                 f"Updating {done + 1} of 3", under_way, f"{100 * done // 3}%", "Stop 🛑")
-            assert button.size.height == (3 if height == 10 else 5)
             assert filled(button) == round(button.size.width * done / 3)
             assert all("needle" in log.lines for log in logs)
             assert bool(app.query_one("#log_band").region) is (layout == "full")
@@ -2192,14 +2010,26 @@ def test_resizing_moves_things_without_rebuilding_them(app, monkeypatch):
 
 
 def test_resizing_keeps_a_server_setup_in_view(app):
-    """A setup's step, its bar and Cancel are the same widgets at every size, beside the list
-    or under it, so a window dragged across a size mid-setup still says how far it is."""
+    """The list dims and names the server being set up, among yours, and the panel is that
+    server's: the step it's on, a bar and Cancel. They are the same widgets at every size,
+    beside the list or under it, so a window dragged across a size mid-setup still says how far
+    it is. Cancel works until the folder has landed."""
     async def steps(pilot):
         tab = await _servers(pilot, app, 60)
+        await _press(pilot, app, "#server_add")
+        await _setup_of(pilot, app, "ascendant")  # the form a setup starts from
         app.provision_label, app.provision_slug = "Ascendant", "ascendant"
         app.provision_cancellable = app.provision_running = True
         tab.show_provision_progress("Installing the Ascendant patcher", 0.8)
+        await pilot.pause()
+        servers = tab.query_one("#server_list", OptionList)
         bar, cancel = tab.query_one("#provision_progress"), tab.query_one("#provision_cancel", Button)
+        # The small list was on the servers to add. One being set up is among yours.
+        assert [option.id for option in servers.options] == [tui.BARE_SETUP_ID, "ascendant", "lazarus", "takp"]
+        assert servers.disabled and _text(tab, ".servers_heading") == "YOUR SERVERS"
+        prompt = servers.highlighted_option.prompt.plain
+        assert prompt.startswith("\u25cb Ascendant ") and prompt.endswith(" setting up ")
+        assert not _shown(tab, "server_rows", "server_switch", "server_foot")
         for width, height in ((120, 30), (40, 10), (64, 40), (160, 45), (64, 18)):
             await pilot.resize_terminal(width, height)
             await _until(pilot, lambda: app.size == (width, height) and tab.size.width == width - (
@@ -2207,15 +2037,26 @@ def test_resizing_keeps_a_server_setup_in_view(app):
             await pilot.pause()
             assert app.query_one(TabbedContent).active == "servers"
             assert tab.query_one("#provision_progress") is bar and bar.progress == 0.8
-            assert tab.query_one("#provision_cancel") is cancel and not cancel.disabled
+            assert tab.query_one("#provision_cancel") is cancel and not cancel.is_disabled
             assert _text(app, "#provision_status") == "Installing the Ascendant patcher"
             assert (_text(app, "#server_title"), _text(app, "#server_chip")) == ("ASCENDANT", " Setting up ")
-            assert tab.query_one("#server_list", OptionList).highlighted_option.id == "ascendant"
+            assert servers.highlighted_option.id == "ascendant"
             assert not tab.query_one("#server_rows").region
             assert tab.max_scroll_x == 0
             if height > 10:  # the smallest window scrolls down to it
                 for part in (bar, cancel, tab.query_one("#provision_status")):
                     assert app.screen.region.contains_region(part.region), part
+
+        # Past the move the setup finishes whatever happens, so there's nothing left to stop.
+        app.provision_cancellable = False
+        await pilot.pause()
+        assert cancel.disabled
+
+        # Nothing was made, so it's back on the form.
+        app.provision_running = False
+        await pilot.pause()
+        assert tab.query_one("#server_choices").region and not tab.query_one("#server_provision").region
+        assert (_text(app, "#server_title"), _text(tab, ".servers_heading")) == ("ASCENDANT", "ADD A SERVER")
 
     _drive(app, steps, size=(64, 18))
 
@@ -2238,21 +2079,6 @@ def test_the_help_panel_takes_the_room_back(app):
     _drive(app, steps, size=(120, 30))
 
 
-@pytest.mark.parametrize("size, offered", [
-    ((64, 18), False), ((64, 19), False), ((64, 20), True), ((40, 20), True), ((120, 30), True)])
-def test_the_palette_updates_one_resource_only_where_its_box_shows(app, size, offered):
-    """The box is on the card from a 20-row window, at any width. A row shorter and the tab
-    would scroll to fit it."""
-    async def steps(pilot):
-        app.update_count = 3
-        await _until(pilot, lambda: bool(app.query_one("#fetch_single").region) is offered)
-        commands = [command.title for command in app.get_system_commands(app.screen)]
-        assert ("Update one resource" in commands) is offered
-        assert app.query_one("#fetch_scroll").max_scroll_y == 0
-
-    _drive(app, steps, size=size)
-
-
 @pytest.mark.parametrize("size, log", [((120, 30), "#log_panel"), ((160, 45), "#log_band")])
 def test_the_failure_line_goes_to_the_log_thats_showing(app, size, log):
     """Where the log is under the card its tab is hidden, and the line still sent you there."""
@@ -2270,10 +2096,7 @@ def test_the_failure_line_goes_to_the_log_thats_showing(app, size, log):
 def test_changing_what_there_is_to_fetch_forgets_the_count(app, tmp_path, monkeypatch):
     """With maps just turned on, a folder changed or the download cache cleared, the card went
     on saying "Everything is up to date" and the big button started MacroQuest."""
-    async def reset(db_path):
-        pass
-
-    monkeypatch.setattr(tui.store, "reset_download_dates_async", reset)
+    monkeypatch.setattr(tui.store, "reset_download_dates_async", AsyncMock())
 
     async def steps(pilot):
         app.query_one(TabbedContent).active = "settings"
@@ -2305,7 +2128,7 @@ def test_changing_what_there_is_to_fetch_forgets_the_count(app, tmp_path, monkey
 
 
 @pytest.mark.skipif(sys.platform != "win32", reason="redfetch only starts MacroQuest on Windows")
-def test_up_to_date_offers_to_start_macroquest(app, tmp_path, monkeypatch):
+def test_up_to_date_offers_to_start_macroquest(app, monkeypatch):
     """With nothing waiting, the big button starts Very Vanilla MQ instead, and says what
     comes with it. Updating anyway is still one press away."""
     ran, updated = [], []
@@ -2465,63 +2288,42 @@ def _cells(strip):
 
 
 def test_the_button_fills_as_the_update_goes(app, monkeypatch):
-    """The big button is the progress bar. The fill takes all five of its rows, bevel included,
-    in one calm colour: the theme's primary, as the bar on Servers is. The label on it is in
-    the colour Textual picks for text on that background."""
+    """The big button is the progress bar. The fill takes all of its rows, bevel included, in
+    one calm colour: the theme's primary, as the bar on Servers is. The label on it is in the
+    colour Textual picks for text on that background."""
     finish = _sync_returns(monkeypatch, UPDATED)  # one of its two is done
 
     async def steps(pilot):
         button = app.query_one("#update_watched", Button)
         app.update_count = 5
         await pilot.pause()
-        assert (button.progress, button.size.height) == (None, 3)
+        assert button.progress is None
 
         app.handle_update_watched()
         await _until(pilot, lambda: app.progress_total)
         await pilot.pause()
-        assert (button.progress, button.size) == (0.5, Size(56, 5))
+        assert button.progress == 0.5
         assert _card(app)[2:] == ("50%", "Stop 🛑")
-        fill = Color.parse(app.theme_variables["primary"])
-        for y in range(5):
+        fill, half = Color.parse(app.theme_variables["primary"]), button.size.width // 2
+        for y in range(button.size.height):
             row = _cells(button.render_line(y))
             ground = row[-1][1].bgcolor
-            assert [style.bgcolor != ground for _, style in row] == [True] * 28 + [False] * 28
+            assert [style.bgcolor != ground for _, style in row] == [True] * half + [False] * (len(row) - half)
             # What the fill hasn't reached is the button as Textual draws it.
-            assert row[28:] == _cells(Button.render_line(button, y))[28:]
-            assert {style.bgcolor for _, style in row[:28]} == {fill.rich_color}
-        label = _cells(button.render_line(2))
-        assert "".join(char for char, _ in label).split() == ["Stop", "🛑🛑"]  # two cells wide
-        assert [char for char, _ in label[24:28]] == list("Stop")
+            assert row[half:] == _cells(Button.render_line(button, y))[half:]
+            assert {style.bgcolor for _, style in row[:half]} == {fill.rich_color}
+        label = _cells(button.render_line(button.size.height // 2))
+        text = "".join(char for char, _ in label)
+        assert text.split() == ["Stop", "🛑🛑"]  # two cells wide
+        stop = slice(text.index("Stop"), text.index("Stop") + 4)
+        assert stop.stop <= half  # on the fill
         ink = (fill + fill.get_contrast_text()).rich_color
-        assert all(style.color == ink for _, style in label[24:28])
+        assert all(style.color == ink for _, style in label[stop])
 
         finish.set()
         await _until(pilot, lambda: not app.is_updating)
         await pilot.pause()
-        assert (button.progress, button.size.height) == (None, 3)
-
-    _drive(app, steps)
-
-
-def test_the_sentence_takes_the_colour_of_how_the_update_went(app):
-    """The button used to turn green for six seconds after an update, and red after one that
-    failed. Green is now the button that starts MacroQuest and red the one that updates, so
-    the sentence over it takes the colour."""
-    async def steps(pilot):
-        sentence = app.query_one("#fetch_sentence", Label)
-        app.update_count = 0
-        app.watched_flash = "success"
-        await pilot.pause()
-        assert _card(app)[0] == "Everything is up to date" and sentence.has_class("-success")
-        app._clear_watched_flash()  # what the timer runs
-        assert _card(app)[0] == "Everything is up to date" and not sentence.classes
-
-        app.update_count = 5
-        app.watched_flash = "error"
-        await pilot.pause()
-        assert _card(app)[0] == "Some resources failed to update" and sentence.has_class("-error")
-        app._clear_watched_flash()  # a timer left over from an update that worked
-        assert app.watched_flash == "error"
+        assert button.progress is None
 
     _drive(app, steps)
 
@@ -2593,15 +2395,19 @@ def _delete_dialog():
 
 def test_each_dialog_button_gives_its_answer(app):
     """The buttons name their answer in an action string, which nothing checks until
-    it's pressed."""
+    it's pressed. Restart and uninstall had no Escape. The hint says what it answers, so it's
+    never yes."""
     expected = [
         (tui_modals.RestartVVMQScreen, "#yesmq", True),
         (tui_modals.RestartVVMQScreen, "#nomq", False),
+        (tui_modals.RestartVVMQScreen, "escape", False),
         (tui_modals.SourceTypeScreen, "#source_file", "file"),
         (tui_modals.SourceTypeScreen, "#source_folder", "folder"),
         (tui_modals.SourceTypeScreen, "#source_cancel", None),
+        (tui_modals.SourceTypeScreen, "escape", None),
         (tui_modals.UninstallScreen, "#yes_uninstall", True),
         (tui_modals.UninstallScreen, "#no_uninstall", False),
+        (tui_modals.UninstallScreen, "escape", False),
         (tui_modals.MapsScreen, "#maps_brewall", "brewall"),
         (tui_modals.MapsScreen, "#maps_good", "good"),
         (tui_modals.MapsScreen, "#maps_all", "all"),
@@ -2616,9 +2422,13 @@ def test_each_dialog_button_gives_its_answer(app):
             answers = []
             app.push_screen(dialog(), answers.append)
             await pilot.pause()
-            app.screen.query_one(button, Button).press()
+            if button == "escape":
+                assert _text(app.screen, "#question_hint").startswith("Esc ")
+                await pilot.press("escape")
+            else:
+                app.screen.query_one(button, Button).press()
             await _until(pilot, lambda: answers)
-            assert answers == [answer], button
+            assert answers == [answer], (dialog, button)
             assert not isinstance(app.screen, ModalScreen)
 
     _drive(app, steps)
@@ -2647,7 +2457,9 @@ def _questions(monkeypatch):
     ((40, 10), (0, 0, 40, 10)), ((64, 18), (0, 0, 64, 18)), ((120, 30), (28, 6, 64, 18)),
 ])
 def test_a_question_takes_a_small_window_whole(app, monkeypatch, size, panel):
-    """And in a bigger one it's a panel that size in the middle, its hint along the bottom."""
+    """And in a bigger one it's a panel that size in the middle, its hint along the bottom.
+    There's nothing to scroll to, even at 40x10: the sentence wraps, and the buttons close up
+    under it."""
     async def steps(pilot):
         for question in _questions(monkeypatch):
             app.push_screen(question())
@@ -2655,6 +2467,9 @@ def test_a_question_takes_a_small_window_whole(app, monkeypatch, size, panel):
             asked = app.screen.query_one("#question")
             hint = app.screen.query_one("#question_hint", Label)
             assert tuple(asked.region) == panel, app.screen
+            assert app.screen.query_one("#question_body").max_scroll_y == 0, app.screen
+            for button in app.screen.query(Button):
+                assert app.screen.region.contains_region(button.region), button
             if size[1] < 18:  # its row goes to the question
                 assert not hint.display
             else:
@@ -2663,40 +2478,6 @@ def test_a_question_takes_a_small_window_whole(app, monkeypatch, size, panel):
             await pilot.pause()
 
     _drive(app, steps, size=size)
-
-
-def test_every_question_fits_the_smallest_window(app, monkeypatch):
-    """Nothing to scroll to at 40×10: the sentence wraps, and the buttons close up under it."""
-    async def steps(pilot):
-        for question in _questions(monkeypatch):
-            app.push_screen(question())
-            await pilot.pause()
-            assert app.screen.query_one("#question_body").max_scroll_y == 0, app.screen
-            for button in app.screen.query(Button):
-                assert app.screen.region.contains_region(button.region), button
-            app.pop_screen()
-            await pilot.pause()
-
-    _drive(app, steps, size=(40, 10))
-
-
-@pytest.mark.parametrize("question, answer", [
-    (tui_modals.RestartVVMQScreen, False),
-    (tui_modals.UninstallScreen, False),
-    (tui_modals.SourceTypeScreen, None),
-], ids=["restart", "uninstall", "source"])
-def test_escape_is_the_answer_the_hint_names(app, question, answer):
-    """Restart and uninstall had no Escape. The hint says what it answers, so it's never yes."""
-    async def steps(pilot):
-        answers = []
-        app.push_screen(question(), answers.append)
-        await pilot.pause()
-        assert _text(app.screen, "#question_hint").startswith("Esc ")
-        await pilot.press("escape")
-        await _until(pilot, lambda: answers)
-        assert answers == [answer]
-
-    _drive(app, steps)
 
 
 def test_waiting_for_everquest_to_close_has_no_escape(app, monkeypatch):
@@ -2742,30 +2523,6 @@ def test_every_button_action_exists(app):
         for button in buttons:
             target, name, _ = app._parse_action(button.action, button.parent)
             assert hasattr(target, f"action_{name}"), button.id
-
-    _drive(app, steps)
-
-
-def test_account_links_open_in_the_browser(app, monkeypatch):
-    import webbrowser
-    opened = []
-    monkeypatch.setattr(webbrowser, "open", lambda address, *a, **k: opened.append(address))
-    community = "https://www.redguides.com/community"
-    links = {
-        "#btn_watched": f"{community}/watched/resources",
-        "#btn_licensed": f"{community}/resources/market-place-user/licenses",
-        "#btn_account": f"{community}/amember-sso/?to=member",
-    }
-
-    async def steps(pilot):
-        await _settings(pilot, app, 121)  # 112 wide, in the middle of the tab's 122
-        app.is_updating = True  # they aren't settings, so nothing locks them
-        await pilot.pause()
-        for link, url in links.items():
-            app.query_one(link, Link).focus()
-            await pilot.press("enter")
-            await _until(pilot, lambda: opened)
-            assert opened.pop() == url
 
     _drive(app, steps)
 
@@ -2829,22 +2586,7 @@ def test_the_log_is_on_screen_once(app, size, home, tabs):
         await _until(pilot, lambda: app.focused is panel.query_one(Input))
         await pilot.pause()
         assert [bool(log.region) for log in logs] == [log in panel.query(Log) for log in logs]
-        footer, shown = app.query_one(Footer).region, panel.region
-        assert (shown.x, shown.right) == (4, size[0] - 4)
-        if home == "#log_band":
-            assert app.query_one(TabbedContent).active == "fetch"
-            assert shown.y == app.query_one("#fetch_top").region.bottom + 1
-            assert shown.bottom == footer.y - 1  # a tall window leaves a row free
-        else:
-            assert app.query_one(TabbedContent).active == "log"
-            assert shown.bottom == footer.y
-        toolbar, log = panel.query_one("#log_toolbar").region, panel.query_one(Log).region
-        assert (toolbar.height, log.y, log.bottom) == (1, toolbar.bottom, shown.bottom)
-        for part in panel.query("#log_toolbar > *"):
-            assert part.region.height == 1 and part.content_size.width >= 2, part
-        search = panel.query_one("#log_search").region
-        assert search.width == 48  # where it stops, so Copy and Clear stay beside it
-        assert panel.query_one("#clear_log").region.right == search.right + 35
+        assert app.query_one(TabbedContent).active == ("fetch" if home == "#log_band" else "log")
 
         app.action_clear_log()
         assert [log.line_count for log in logs] == [0, 0]
@@ -2853,19 +2595,14 @@ def test_the_log_is_on_screen_once(app, size, home, tabs):
 
 
 def test_a_small_window_keeps_the_log_search(app):
-    """40x10 as drawn: the search box and its two arrows over five rows of log. Copy and Clear
-    are still in the palette."""
+    """40x10: the search box and its two arrows over the log. Copy and Clear are still in the
+    palette."""
     async def steps(pilot):
         app.query_one(TabbedContent).active = "log"
         await pilot.pause()
         panel = app.query_one("#log_panel", tui.LogPanel)
         shown = [part.id for part in panel.query("#log_toolbar > *") if part.display]
         assert shown == ["log_search", "log_search_prev", "log_search_next"]
-        search, log = panel.query_one(Input).region, panel.query_one(Log)
-        assert (search.x, search.y, search.height) == (2, 3, 1)
-        assert panel.query_one("#log_search_next").region.right == 38
-        assert (log.region.y, log.region.bottom) == (4, app.query_one(Footer).region.y)
-        assert log.styles.scrollbar_size_vertical == 1
         commands = [command.title for command in app.get_system_commands(app.screen)]
         assert {"Copy log", "Clear log"} <= set(commands)
 
@@ -2917,58 +2654,40 @@ def test_growing_the_window_takes_the_log_tab_to_fetch(app):
     _drive(app, steps, size=(120, 30))
 
 
-def _hint(app):
-    return _text(app, "#shortcuts_scroll HintLine")
+def _hint(app, tab):
+    """The line over the footer, on the tabs that have one."""
+    return _text(app, f"#{tab}_scroll HintLine")
 
 
 def test_the_shortcuts_tab_lists_them_in_two_columns(app):
-    """64x18 as drawn: what to run on the left, what to open on the right, a row each, with
-    nothing to scroll. A row is its icon, then its name, under a heading whose text starts
-    where the icons do. One that can be run or opened is filled; one redfetch can't find isn't.
-    The last row over the footer is about the focused one. It's the tooltip without the file's
-    name, which doesn't fit beside it, and every one fits whole."""
+    """64x18: what to run and what to open, a row each, with nothing to scroll. A row is its
+    icon, then its name. One redfetch can't find is switched off. The last row over the footer
+    is about the focused one. It's the tooltip without the file's name, which doesn't fit
+    beside it."""
     async def steps(pilot):
         app.query_one(TabbedContent).active = "shortcuts"
         await pilot.pause()
-        tab, footer = app.query_one(tui.ShortcutsTab), app.query_one(Footer).region
-        run, folder, file = (
-            tab.query_one(f".shortcut_heading.-{kind}").region for kind in ("run", "folder", "file"))
-        assert (run.x, run.y, run.right) == (4, 3, 31)
-        assert (folder.x, folder.y, folder.right) == (33, 3, 60)
-        assert file.x == folder.x and file.y > folder.y
+        tab = app.query_one(tui.ShortcutsTab)
         buttons = list(tab.query(Button))
         assert len(buttons) == len(tui.shortcuts.RUNNABLES) + len(tui.shortcuts.OPENABLES)
-        assert all(button.region.height == 1 for button in buttons if button.display)
         assert (tab.max_scroll_x, tab.max_scroll_y) == (0, 0)
         labels = [button.label.plain for button in tab.query(".executable")]
         assert labels[0] == "🍦 Very Vanilla MQ" and "🐲 EQGame 🩹" in labels
-        heading = tab.query_one(".shortcut_heading.-run")
-        for button in tab.query(".executable"):
-            if button.display:
-                assert button.content_region.x + 1 == heading.content_region.x == 6
-                assert bool(button.styles.background.a) is not button.disabled
         assert {button.disabled for button in buttons} == {True, False}
-        assert not heading.styles.background.a
-
-        line = tab.query_one(tui_widgets.HintLine).region
-        assert (line.x, line.y, line.bottom, line.width) == (4, footer.y - 1, footer.y, 56)
-        assert _hint(app) == ""  # the tab bar has the focus
-        for button in buttons:
-            hint = getattr(button, "hint", None) or button.tooltip
-            assert 0 < hint.cell_length <= line.width, hint
+        assert _hint(app, "shortcuts") == ""  # the tab bar has the focus
 
         game = tab.query_one("#run_eqgame", Button)
         game.focus()
         await pilot.pause()
-        assert _hint(app) == "Run EverQuest *WITHOUT* updating. (aka PATCHME)."
-        assert game.tooltip.plain == f"eqgame.exe - {_hint(app)}"
+        assert _hint(app, "shortcuts") == "Run EverQuest *WITHOUT* updating. (aka PATCHME)."
+        assert game.tooltip.plain == f"eqgame.exe - {_hint(app, "shortcuts")}"
         tab.query_one("#open_eq", Button).focus()
         await pilot.pause()
-        assert _hint(app) == "Open the EverQuest folder."
+        assert _hint(app, "shortcuts") == "Open the EverQuest folder."
         dropdown = app.query_one("#server_select", Select)
         dropdown.focus()  # it has a tooltip too, but it isn't on this tab
         await pilot.pause()
-        assert dropdown.tooltip and _hint(app) == ""
+        assert dropdown.tooltip and _hint(app, "shortcuts") == ""
 
     _drive(app, steps, size=(64, 18))
 
@@ -2983,30 +2702,26 @@ def test_a_hint_follows_what_its_shortcut_points_at(app):
         await pilot.pause()
         app.query_one("#shortcuts_scroll #open_eqhost", Button).focus()
         await pilot.pause()
-        assert _hint(app) == "Currently pointed at login.example:5998."
+        assert _hint(app, "shortcuts") == "Currently pointed at login.example:5998."
 
         eqhost.write_text("[LoginServer]\nHost=login.takp.example:6000\n")
         app.switch_active_server("takp")
-        await _until(pilot, lambda: _hint(app) == "Currently pointed at login.takp.example:6000.")
+        await _until(pilot, lambda: _hint(app, "shortcuts") == "Currently pointed at login.takp.example:6000.")
 
     _drive(app, steps, size=(64, 18))
 
 
 def test_a_small_window_stacks_the_shortcuts(app):
-    """40x10 as drawn: one column under a thin scrollbar, with a gap before it, and the heading
-    and five rows showing. There's no row to spare for the line about the focused one. A taller
-    window has it, and the last shortcut scrolls clear of it."""
+    """40x10: one column, what to open under what to run, and the rest a scroll down. There's
+    no row to spare for the line about the focused one. A taller window has it, and the last
+    shortcut scrolls clear of it."""
     async def steps(pilot):
         app.query_one(TabbedContent).active = "shortcuts"
         await pilot.pause()
         tab, footer = app.query_one(tui.ShortcutsTab), app.query_one(Footer)
         run, opens = (tab.query_one(f".shortcut_column.-{kind}") for kind in ("run", "open"))
         line, last = tab.query_one(tui_widgets.HintLine), tab.query_one("#open_eqhost", Button)
-        assert (run.region.x, run.region.y, run.region.right) == (2, 3, 35)
-        assert (opens.virtual_region.x, opens.virtual_region.y) == (0, run.virtual_region.bottom + 1)
-        shown = [button.id for button in run.query(Button) if button.display]
-        assert len(shown) == 5 and run.region.bottom == footer.region.y
-        assert tab.styles.scrollbar_size_vertical == 1
+        assert opens.virtual_region.y >= run.virtual_region.bottom
         assert tab.max_scroll_x == 0 and tab.max_scroll_y > 0
         assert not line.display
 
@@ -3018,7 +2733,7 @@ def test_a_small_window_stacks_the_shortcuts(app):
         await _until(pilot, lambda: line.region)
         tab.scroll_end(animate=False)
         await pilot.pause()
-        assert last.region.bottom == line.region.y == footer.region.y - 1
+        assert last.region.bottom == line.region.y
 
     _drive(app, steps, size=(40, 10))
 
@@ -3036,57 +2751,23 @@ async def _settings(pilot, app, right):
     return tab
 
 
-def _settings_hint(app):
-    return _text(app, "#settings_scroll HintLine")
-
-
 def test_settings_is_a_line_a_setting(app):
-    """64x18 as drawn: a heading for each group, then a row a setting, its name on the left and
-    its control beside it, lined up with the rest. A folder's row is its path and Change, out to
-    the right. The rows end two cells short of a thin scrollbar, and the last row over the
-    footer is about the focused one."""
+    """64x18: a heading for each group, then a row a setting. They scroll down and not
+    sideways, and the last row over the footer is about the focused one."""
     async def steps(pilot):
-        tab, footer = await _settings(pilot, app, 58), app.query_one(Footer).region
+        tab = await _settings(pilot, app, 58)
         headings = [str(section.border_title) for section in tab.query(".settings_section")]
         assert headings == ["Folders", "Downloads", "Very Vanilla MQ", "redfetch", "Account"]
-        rows = list(tab.query(Setting))
-        stacked = tab.query_one("#post_update_launch")  # RoF2's four don't fit beside the name
-        assert all(row.region.height == 1 for row in rows if row.region and row is not stacked)
-        assert (tab.styles.scrollbar_size_vertical, tab.max_scroll_x) == (1, 0)
-        assert tab.max_scroll_y > 0
+        assert tab.max_scroll_x == 0 and tab.max_scroll_y > 0
 
-        folder = tab.query_one("#eq_path_row")
-        name, path = folder.query_one(".setting_name").region, folder.query_one(FolderValue).region
-        assert (folder.region.x, folder.region.y, folder.region.right) == (5, 4, 57)
-        assert (name.x, name.width, path.x) == (5, 18, 25)
-        assert folder.query_one("#select_eq_path").region.right == 57
-        switch = tab.query_one("#navmesh", Switch).region
-        assert (switch.width, switch.height, switch.x) == (4, 1, 25)
-        assert {tab.query_one(control).region.x for control in ("#eq_maps", "#uninstall")} == {25}
-
-        line = tab.query_one(tui_widgets.HintLine).region
-        assert (line.x, line.y, line.bottom, line.width) == (4, footer.y - 1, footer.y, 55)
-        assert _settings_hint(app) == ""  # the tab bar has the focus
-        for row in rows:
-            assert 0 < len(row.hint or row.tooltip) <= line.width, row
+        assert _hint(app, "settings") == ""  # the tab bar has the focus
         tab.query_one("#navmesh", Switch).focus()
-        await _until(pilot, lambda: _settings_hint(app) == "Ready-made meshes for the Nav plugin")
+        await _until(pilot, lambda: _hint(app, "settings") == "Ready-made meshes for the Nav plugin")
         tab.query_one("#select_eq_path", Button).focus()
         await _until(
-            pilot, lambda: _settings_hint(app) == "The EverQuest folder, the one with eqgame.exe.")
+            pilot, lambda: _hint(app, "settings") == "The EverQuest folder, the one with eqgame.exe.")
 
     _drive(app, steps, size=(64, 18))
-
-
-def test_a_long_path_shows_its_end():
-    """Cut from the left, at a folder's name where that leaves any of it."""
-    path = r"C:\Users\Public\Daybreak Game Company\Installed Games\EverQuest"
-    assert path_tail(path, 80) == path
-    assert path_tail(path, 29) == r"…\Installed Games\EverQuest"
-    assert path_tail(path, 14) == r"…\EverQuest"
-    assert path_tail(path, 8) == "…erQuest"
-    assert path_tail("/home/redbot/Games/EverQuest", 20) == "…/Games/EverQuest"
-    assert path_tail(path, 0) == "…"
 
 
 def test_change_opens_the_picker_where_the_folder_is(app, tmp_path):
@@ -3151,14 +2832,9 @@ def test_a_wide_settings_tab_says_what_each_is_for(app, width, described):
             return
 
         abouts = [label for label in tab.query(".setting_about") if label.region]
-        assert len(abouts) > 6 and {label.region.x for label in abouts} == {47}
+        assert len(abouts) > 6 and len({label.region.x for label in abouts}) == 1  # a column of them
         assert all(label.content_size.width >= label.render().cell_length for label in abouts)
         assert str(about.render()) == "Ready-made meshes for the Nav plugin"
-        controls = {tab.query_one(control).region.x for control in ("#navmesh", "#eq_maps", "#uninstall")}
-        assert controls == {25}
-        assert tab.query_one("#eq_path").region.x == tab.query_one("#launch_eqbcs").region.x == 25
-        level, links = tab.query_one("#settings_level").region, tab.query_one("#account_links").region
-        assert (level.x, level.y, links.right) == (25, links.y, width - 5)
 
         app.action_show_help_panel()
         await _until(pilot, lambda: line.region and not about.region)
@@ -3176,7 +2852,6 @@ def test_a_narrow_settings_tab_shortens_and_stacks(app):
         tab = await _settings(pilot, app, 38)
         names = [str(row.query_one(".setting_name").render()) for row in tab.query("Setting.-folder")]
         assert names == ["EverQuest", "VV MQ", "Downloads", "RoF2 copy"]
-        assert tab.query_one("#eq_path").region.x == 15
         assert not any(button.region for button in tab.query("#detect_eq_path"))
         assert (tab.max_scroll_x, tab.max_scroll_y) == (0, 0)
 
@@ -3197,7 +2872,7 @@ def test_a_narrow_settings_tab_shortens_and_stacks(app):
         assert all(tab.region.contains_region(box) for box in boxes())
 
         await pilot.resize_terminal(64, 40)
-        await _until(pilot, lambda: rows() == [0] and boxes()[0].x == name.region.right + 2)
+        await _until(pilot, lambda: rows() == [0] and boxes()[0].x > name.region.right)
         await _until(
             pilot, lambda: str(tab.query_one("#vvmq_path_row .setting_name").render()) == "Very Vanilla MQ")
 
@@ -3221,10 +2896,11 @@ def test_settings_lock_while_redfetch_is_busy(app):
             assert _text(app, "#settings_locked") == line
             assert [section.id for section in sections if not section.disabled] == ["account_settings"]
             assert not tab.query_one("#navmesh").focusable
+            top = banner.region.y
             tab.scroll_end(animate=False)
             await _until(pilot, lambda: tab.scroll_y > 0)
             await pilot.pause()
-            assert banner.region.y == 3
+            assert banner.region.y == top
             setattr(app, busy, False)
             await _until(pilot, lambda: not banner.region)
             assert not any(section.disabled for section in sections)
@@ -3240,14 +2916,15 @@ def test_a_setting_that_cant_be_used_says_why(app, tmp_path):
         tab = await _settings(pilot, app, 60)
         maps, about = tab.query_one("#eq_maps"), tab.query_one("#maps_row .setting_about")
         assert maps.region and not about.region
+        place = maps.region.x
         app.eq_path = ""
         await _until(pilot, lambda: about.region and not maps.region)
         assert maps.disabled
-        assert (str(about.render()), about.region.x) == ("Needs an EverQuest folder", 25)
+        assert (str(about.render()), about.region.x) == ("Needs an EverQuest folder", place)
         assert _text(app, "#myseq_row .setting_about") == "Not for this client"  # RoF2 has none
 
         await pilot.resize_terminal(120, 40)
-        await _until(pilot, lambda: maps.region and about.region.x == 47)
+        await _until(pilot, lambda: maps.region and about.region.x > maps.region.x)
         assert maps.disabled and str(about.render()) == "Needs an EverQuest folder"
 
         app.eq_path = str(tmp_path / "EQ")
@@ -3288,57 +2965,42 @@ def _marks(tab, *rows):
 
 
 def test_a_small_servers_tab_has_the_panel_under_the_list(app):
-    """64x18 as drawn: a heading with Add at its right end, your servers with a chip each, then
-    a panel about the highlighted one. Each of its rows is a mark, a name, where it stands and
-    a button where there's something to do. Nothing scrolls, and the line over the footer says
-    what Enter does to the highlighted server."""
+    """64x18: your servers with a chip each, then a panel about the highlighted one. Each of
+    its rows is a mark, a name, where it stands in few words, and a button where there's
+    something to do. Nothing scrolls, and the line over the footer says what Enter does to the
+    highlighted server."""
     async def steps(pilot):
-        tab, footer = await _servers(pilot, app, 60), app.query_one(Footer).region
-        heading, add = tab.query_one(".servers_heading").region, tab.query_one("#server_add", Button).region
-        assert (heading.x, heading.y) == (4, 3) and (add.y, add.right) == (3, 60)
-
+        tab = await _servers(pilot, app, 60)
         servers = tab.query_one("#server_list", OptionList)
         assert [option.id for option in servers.options] == [tui.BARE_SETUP_ID, "lazarus", "takp"]
-        assert tuple(servers.region) == (4, 4, 56, 3)
         assert servers.highlighted_option.id == "lazarus"
-        assert servers.get_option("lazarus").prompt.plain == "\u25cf Project Lazarus" + " " * 28 + " playing "
+        playing = servers.get_option("lazarus").prompt.plain
+        assert playing.startswith("\u25cf Project Lazarus ") and playing.endswith(" playing ")
         assert servers.get_option("takp").prompt.plain.endswith("  1 to do ")
 
-        panel = tab.query_one("#server_panel").region
-        assert (panel.x, panel.y, panel.right) == (4, 8, 60)
         assert (_text(app, "#server_title"), _text(app, "#server_chip")) == (
             "PROJECT LAZARUS", " \u25cf Playing here ")
         assert not tab.query_one("#server_about").region and not tab.query_one("#server_switch").region
         names = ("server_eq_path", "patcher", "laa", "eqhost", "guide")
-        rows = [tab.query_one(f"#{row}_row").region for row in names]
-        assert [(row.x, row.y, row.right, row.height) for row in rows] == [
-            (5, y, 59, 1) for y in (9, 10, 11, 12, 13)]
+        assert _shown(tab, *(f"{row}_row" for row in names)) == [f"{row}_row" for row in names]
         assert _marks(tab, *names) == ["\u2713", "!", "!", "", ""]
-        assert tab.query_one("#server_eq_path", FolderValue).region.x == 24  # past the mark and a 16-cell name
         assert [_status(tab, row) for row in names[1:]] == ["Not installed", "Off", "Login server", "lazaruseq.com"]
-        buttons = {button.id: button.region.right for button in tab.query("#server_rows Button") if button.region}
-        assert buttons == dict.fromkeys(
-            ("select_server_eq_path", "server_patcher", "server_laa", "server_eqhost", "server_guide"), 59)
+        buttons = [button.id for button in tab.query("#server_rows Button") if button.region]
+        assert buttons == ["select_server_eq_path", "server_patcher", "server_laa", "server_eqhost", "server_guide"]
         reset = tab.query_one("#server_delete", Button)
-        assert (reset.label.plain, reset.region.x, reset.region.y) == ("Reset this server", 5, 15)
+        assert reset.region and reset.label.plain == "Reset this server"
         assert not tab.query_one("#server_rename").region  # redfetch names the servers it knows
-
-        line = tab.query_one(tui_widgets.HintLine).region
-        assert (line.y, line.bottom) == (footer.y - 1, footer.y)
         assert (tab.max_scroll_x, tab.max_scroll_y) == (0, 0)
 
         # Moving along the list changes what Enter does, and what the panel is about.
-        hint = lambda: _text(app, "#servers_scroll HintLine")
-        assert hint() == ""  # the tab bar has the focus
+        assert _hint(app, "servers") == ""  # the tab bar has the focus
         servers.focus()
         await pilot.pause()
-        assert hint() == "This is the active server."
+        assert _hint(app, "servers") == "This is the active server."
         servers.highlighted = servers.get_option_index("takp")
-        await _until(pilot, lambda: hint() == "Enter switches to the highlighted server.")
+        await _until(pilot, lambda: _hint(app, "servers") == "Enter switches to the highlighted server.")
         await pilot.pause()
-        switch = tab.query_one("#server_switch", Button).region
-        assert (switch.x, switch.y, switch.height) == (5, 9, 1)
-        assert tab.query_one("#server_eq_path_row").region.y == 11
+        assert tab.query_one("#server_switch").region
 
         # A refresh mid-browse can't yank the highlight back to the active server.
         tab._recompute()
@@ -3348,46 +3010,38 @@ def test_a_small_servers_tab_has_the_panel_under_the_list(app):
 
 
 def test_a_wide_servers_tab_has_the_panel_beside_the_list(app):
-    """120x30 as drawn: the list in a 42-cell column, with the servers to add under a heading of
-    their own, and the panel in the rest. There the rows say where they stand in more words,
-    the panel says what's left to do, and a path shows its end."""
+    """120x30: the list in a column of its own, with the servers to add under a heading, and
+    the panel beside it. There the rows say where they stand in more words, and the panel says
+    what's left to do."""
     async def steps(pilot):
         tab = await _servers(pilot, app, 46, patcher=True)
         browser, panel = tab.query_one("#server_browser").region, tab.query_one("#server_panel").region
-        assert (browser.x, browser.y, browser.width) == (4, 4, 42)
-        assert (panel.x, panel.y, panel.right) == (46, 4, 116)
-        servers = tab.query_one("#server_list", OptionList)
-        assert [option.id for option in servers.options] == [
-            tui.BARE_SETUP_ID, "lazarus", "takp", None, "ascendant", "clumsysworld", "eqmight", "profusion",
-            tui_server_setup.CUSTOM_SERVER_ID]
+        assert panel.x >= browser.right and panel.y == browser.y
+        servers, to_add = tab.query_one("#server_list", OptionList), _to_add("lazarus", "takp")
+        assert [option.id for option in servers.options] == [tui.BARE_SETUP_ID, "lazarus", "takp", None, *to_add]
         assert servers.options[3].disabled and servers.options[3].prompt == "\nADD A SERVER"
-        assert servers.region.height == 10  # all of them, with rows to spare
-        assert servers.get_option("lazarus").prompt.plain == "\u25cf Project Lazarus" + " " * 14 + " playing "
+        assert servers.max_scroll_y == 0  # all of them
+        playing = servers.get_option("lazarus").prompt.plain
+        assert playing.startswith("\u25cf Project Lazarus ") and playing.endswith(" playing ")
         assert not tab.query_one("#server_add").region and not tab.query_one(tui_widgets.HintLine).region
 
-        assert tab.query_one("#server_title").region.y == 5
         assert _text(app, "#server_about") == "1 thing left to do."
         names = ("server_eq_path", "patcher", "laa", "eqhost", "guide")
-        assert [tab.query_one(f"#{row}_row").region.y for row in names] == [8, 9, 10, 11, 12]
         assert _marks(tab, *names) == ["\u2713", "\u2713", "!", "", ""]
-        assert tab.query_one("#server_eq_path", FolderValue).region.x == 69
         assert [_status(tab, row) for row in names[1:]] == [
             "LazarusPatcherCLI.exe", "Off: eqgame.exe is limited to 2GB",
             "Which login server EverQuest uses", "lazaruseq.com"]
         shown = [button.id for button in tab.query("#server_rows Button") if button.region]
         assert shown == ["select_server_eq_path", "server_run_patcher", "server_laa", "server_eqhost", "server_guide"]
-        assert all(tab.query_one(f"#{button}").region.right == 113 for button in shown)
 
         # Down from the last of yours steps over the heading, onto the first to add.
         servers.focus()
         await pilot.press("down", "down")
-        assert servers.highlighted_option.id == "ascendant"
-        switch, choices = tab.query_one("#server_switch").region, tab.query_one("#server_choices").region
-        assert not switch and (choices.x, choices.right, choices.height) == (49, 113, 3)
+        assert servers.highlighted_option.id == to_add[0]
+        assert _shown(tab, "server_switch", "server_choices") == ["server_choices"]
         await pilot.press("up")
         assert servers.highlighted_option.id == "takp"
-        switch = tab.query_one("#server_switch").region
-        assert (switch.x, switch.width, switch.height) == (49, 34, 3)
+        assert _shown(tab, "server_switch", "server_choices") == ["server_switch"]
 
         # The bare setup has no patcher and no guide, so it has no rows for them.
         app.switch_to_bare_setup("EMU")
@@ -3417,67 +3071,19 @@ def test_the_panel_goes_beside_the_list_where_its_buttons_fit(app, width, beside
     _drive(app, steps, size=(width, 30))
 
 
-def test_a_big_window_keeps_servers_to_the_page(app):
-    """209x50, a maximised 1080p screen: the list and the panel stop at 112 cells, in the middle."""
-    async def steps(pilot):
-        tab = await _servers(pilot, app, 90)
-        body = tab.query_one("#servers_body").region
-        assert (body.x, body.right) == (48, 160)
-        assert tab.query_one("#server_panel").region.right == 160
-
-    _drive(app, steps, size=(209, 50))
-
-
 def test_a_small_window_keeps_the_server_list(app):
     """40x10: the heading with Add, your servers, and the top of the panel. The rest of it is a
     scroll away, under shorter names."""
     async def steps(pilot):
         tab = await _servers(pilot, app, 35)
-        assert tab.query_one("#server_add").region
+        assert _shown(tab, "server_add", "server_list", "server_title") == ["server_add", "server_list", "server_title"]
         servers = tab.query_one("#server_list", OptionList)
-        assert (servers.region.y, servers.region.bottom) == (4, 7)
         assert servers.get_option("takp").prompt.plain.startswith("\u25cb PEQ [TAKP] ")
-        assert tab.query_one("#server_title").region.y == 8
         assert tab.max_scroll_x == 0 and tab.max_scroll_y > 0
         names = [str(name.render()) for name in tab.query("#server_rows .setting_name")]
         assert names[:3] == ["EverQuest", "Patcher", "4GB memory"]
 
     _drive(app, steps, size=(40, 10))
-
-
-def test_setting_up_a_server_shows_how_far_it_is(app):
-    """64x18: the list dims and names the server being set up, and the panel is that server's:
-    the step it's on, a bar, Cancel and what the setup does."""
-    async def steps(pilot):
-        tab = await _servers(pilot, app, 60)
-        await _press(pilot, app, "#server_add")
-        await _setup_of(pilot, app, "ascendant")  # the form a setup starts from
-        app.provision_label, app.provision_slug = "Ascendant", "ascendant"
-        app.provision_cancellable = app.provision_running = True
-        tab.show_provision_progress("Installing the Ascendant patcher", None)
-        await pilot.pause()
-
-        servers = tab.query_one("#server_list", OptionList)
-        assert servers.disabled and servers.highlighted_option.id == "ascendant"
-        prompt = servers.highlighted_option.prompt.plain
-        assert prompt.startswith("\u25cb Ascendant ") and prompt.endswith(" setting up ")
-        assert (_text(app, "#server_title"), _text(app, "#server_chip")) == ("ASCENDANT", " Setting up ")
-        assert not any(tab.query_one(f"#{part}").region for part in ("server_rows", "server_switch", "server_foot"))
-        status, bar, cancel = (tab.query_one(f"#provision_{name}").region
-                               for name in ("status", "progress", "cancel"))
-        assert status.y == bar.y == cancel.y == 11
-        assert (status.x, cancel.right) == (5, 59) and bar.width >= 8
-        assert tab.query_one("#provision_steps").region.height == 3
-        assert tab.query_one("#provision_cancel", Button).disabled is False
-        assert (tab.max_scroll_x, tab.max_scroll_y) == (0, 0)
-
-        # Nothing was made, so it's back on the form.
-        app.provision_cancellable = app.provision_running = False
-        await pilot.pause()
-        assert tab.query_one("#server_choices").region and not tab.query_one("#server_provision").region
-        assert (_text(app, "#server_title"), _text(tab, ".servers_heading")) == ("ASCENDANT", "ADD A SERVER")
-
-    _drive(app, steps, size=(64, 18))
 
 
 def test_a_custom_server_being_set_up_has_the_panel_too(app):
@@ -3522,9 +3128,8 @@ def test_the_directx_notice_can_be_dismissed(app, monkeypatch):
         tab = await _servers(pilot, app, 59)  # three more rows than 64x18 holds, so a scrollbar
         notice, link = tab.query_one("#dx9_notice").region, tab.query_one("#dx9_notice Link", Link)
         dismiss = tab.query_one("#dx9_notice Button", Button)
-        assert (notice.y, notice.height) == (3, 2)
         assert link.url == tui.utils.DX9_INSTALLER_URL
-        assert link.region.y == dismiss.region.y == 4 and dismiss.region.right == notice.right - 1
+        assert link.region.y == dismiss.region.y == notice.bottom - 1
         dismiss.press()
         await _until(pilot, lambda: not tab.query_one("#dx9_notice").region)
         assert dismissed == [True]
@@ -3565,18 +3170,98 @@ def test_copy_log_only_claims_what_it_copied(app, monkeypatch):
         copied = _clipboard(monkeypatch)
         app.action_copy_log()
         assert copied == ["one\ntwo\n"]
+        assert app.clipboard == "one\ntwo\n"  # Textual's own copy, which Ctrl+C on selected text reads back
         assert app.toasts == ["Log contents copied to clipboard"]
         assert {button.variant for button in buttons} == {"success"}
 
     _drive(app, steps)
 
 
-def test_copied_text_reaches_the_windows_clipboard(app, monkeypatch):
-    """Ctrl+C on selected text goes through the same method as the Copy Log button. Textual
-    copies with OSC 52, which the old Windows console ignores."""
-    copied = _clipboard(monkeypatch)
+# --- rules that depend on what's on this PC ------------------------------------------
+#
+# A snapshot shows one PC. These hold for any server's name and any folder's path.
 
-    app.copy_to_clipboard("some log")
 
-    assert copied == ["some log"]
-    assert app.clipboard == "some log"
+@pytest.mark.parametrize("height", [10, 40])
+def test_nothing_scrolls_sideways_in_the_narrowest_window(app, height):
+    """40 wide is the narrowest window redfetch was drawn for, and every tab fits across it."""
+    async def steps(pilot):
+        for tab in ("fetch", "shortcuts", "servers", "settings"):
+            app.query_one(TabbedContent).active = tab
+            await pilot.pause()
+            assert app.query_one(f"#{tab}_scroll").max_scroll_x == 0, tab
+
+    _drive(app, steps, size=(40, height))
+
+
+def _hints(app, tab):
+    """What the tab's line over the footer could say, as (item, cells): the hint or the tooltip of
+    each thing on the tab that takes the focus."""
+    found = []
+    for item in app.query_one(f"#{tab}_scroll").query("Button, Input, Select, Switch, Checkbox, OptionList"):
+        hint = tui_widgets.item_text(item, "hint", "tooltip") or ""
+        found.append((item, (Content.from_markup(hint) if isinstance(hint, str) else hint).cell_length))
+    return found
+
+
+def test_every_hint_fits_its_line(app):
+    """The line has one row. At 64 wide, the size it was drawn at, nothing it says is cut off:
+    every shortcut and setting has a hint that fits, switched off or not, and so does whatever
+    the Servers tab shows for each server in its list."""
+    async def steps(pilot):
+        tabs = app.query_one(TabbedContent)
+        for tab in ("shortcuts", "settings"):
+            tabs.active = tab
+            line = app.query_one(f"#{tab}_scroll HintLine")
+            await _until(pilot, lambda: line.region)
+            for item, cells in _hints(app, tab):
+                assert 0 < cells <= line.size.width, item
+
+        tabs.active = "servers"
+        line, servers = app.query_one("#servers_scroll HintLine"), app.query_one("#server_list", OptionList)
+        await _until(pilot, lambda: line.region)
+        for _ in range(2):  # yours, then the servers to add
+            for option in servers.options:
+                servers.highlighted = servers.get_option_index(option.id)
+                await pilot.pause()
+                for item, cells in _hints(app, "servers"):
+                    assert cells <= line.size.width, (option.id, item)
+            await _press(pilot, app, "#server_add")  # swaps the small list to the other group
+
+    _drive(app, steps, size=(64, 18))
+
+
+@pytest.mark.parametrize("size", [(40, 30), (64, 18), (120, 30)])
+def test_a_long_name_or_path_cuts_no_button_off(app, tmp_path, size):
+    """A server's name and a folder's path are as long as someone made them. What's beside a
+    button gives way to it, so the button keeps its whole label and stays in the window. A name
+    of 21 cells is the longest that "Switch to" has room for in the narrowest window."""
+    deep = tmp_path / "A folder with quite a long name" / "And another one inside of it"
+    deep.mkdir(parents=True)
+    folder = _eq_folder(deep, "EverQuest Rain of Fear 2")
+
+    async def steps(pilot):
+        tui.servers.add_server("shards", env="EMU", eqpath=str(folder), label="Shards of Dalaya [EQ]")
+        app.load_env_state()
+        tabs, servers = app.query_one(TabbedContent), app.query_one("#server_list", OptionList)
+
+        async def whole(tab):
+            tabs.active = tab
+            await pilot.pause()
+            pane = app.query_one(f"#{tab}_scroll")
+            assert pane.max_scroll_x == 0, tab
+            for button in pane.query(Button):
+                if button.region:
+                    assert pane.region.x <= button.region.x and button.region.right <= pane.region.right, button
+                    assert button.content_size.width >= cell_len(button.label.plain), button
+
+        tabs.active = "servers"
+        await pilot.pause()
+        servers.highlighted = servers.get_option_index("shards")
+        await whole("servers")  # with "Switch to Shards of Dalaya [EQ]"
+        app.switch_active_server("shards")
+        await pilot.pause()
+        for tab in ("servers", "settings", "fetch"):
+            await whole(tab)
+
+    _drive(app, steps, size=size)

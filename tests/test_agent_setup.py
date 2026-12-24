@@ -3,7 +3,7 @@ import tomllib
 
 import pytest
 from typer.testing import CliRunner
-from conftest import _install_settings, flat_output
+from conftest import _eq_folder, _install_settings, flat_output
 
 from redfetch import config, main, net, servers, shortcuts, sync_discovery
 
@@ -329,13 +329,6 @@ def add_env(monkeypatch):
         lambda slug, **kwargs: calls.append((slug, kwargs)),
     )
     return calls
-
-
-def _eq_folder(tmp_path):
-    folder = tmp_path / "EverQuest"
-    folder.mkdir()
-    (folder / "eqgame.exe").write_bytes(b"MZ")
-    return folder
 
 
 def test_server_add_configures_server(add_env, tmp_path):

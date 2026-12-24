@@ -174,7 +174,7 @@ class SettingsTab(VerticalScroll):
                 "Very Vanilla MQ", "vvmq_path",
                 Button(
                     "Default", id="default_vvmq_path", compact=True,
-                    tooltip="Go back to the default folder. Nothing is moved or deleted.",
+                    tooltip="Go back to the default. Nothing is moved or deleted.",
                 ),
                 short="VV MQ",
                 about="Your MacroQuest folder",

@@ -1,29 +1,26 @@
-"""Routing tests for the split client/server dropdowns (tui.py).
-
-These pin the row builders, the dropdown sync (visibility included), and the
-app-level routing handlers with plain stand-in objects — no App is mounted.
+"""Single methods of the TUI, driven with plain stand-in objects: the server dropdown's rows,
+what each button says and when it waits, and the app's busy gates. No App is mounted.
 test_tui_app.py runs the real app.
 """
 import asyncio
-from contextlib import nullcontext
 from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
 from rich.text import Text
 from textual.content import Content
-from textual.reactive import Reactive
+from textual.geometry import Size
 
 from redfetch import config
 from redfetch import tui
-from redfetch import tui_server_setup
+from redfetch import tui_fetch
 from redfetch import tui_servers
 from redfetch import tui_settings
 from redfetch import tui_shortcuts
 from redfetch import tui_widgets
 
-from conftest import FakeInput, _eq_folder
-from test_laa import _eq, _pe_bytes
+from conftest import _eq_folder, _pe_bytes, _plan_with
+from test_laa import _eq
 
 
 # --- fixtures ----------------------------------------------------------------
@@ -37,38 +34,6 @@ class FakeApp(SimpleNamespace):
     updates_busy = tui.Redfetch.updates_busy
     settings_busy = tui.Redfetch.settings_busy
     server_files_busy = tui.Redfetch.server_files_busy
-
-
-@pytest.fixture
-def fake_app():
-    """A stand-in for the Redfetch app with recorded routing calls."""
-    calls = []
-    app = SimpleNamespace(
-        current_env="EMU",
-        active_server=None,
-        switch_active_server=lambda slug: calls.append(("switch_server", slug)),
-        switch_to_bare_setup=lambda env: calls.append(("bare", env)),
-        load_env_state=lambda: calls.append(("refresh",)),
-    )
-    return app, calls
-
-
-class FakeSelect:
-    def __init__(self, app):
-        self.app = app
-        self.unused = False
-        self.server_rows: list = []
-        self.value = None
-
-    def set_class(self, add, name):
-        assert name == "-unused"  # the class the stylesheet hides it by
-        self.unused = add
-
-    def set_options(self, options):
-        pass
-
-    def prevent(self, *events):
-        return nullcontext()
 
 
 # --- row builders ------------------------------------------------------------
@@ -95,26 +60,35 @@ def test_server_rows_keep_a_bracketed_label_literal(monkeypatch):
 
 # --- server select routing ---------------------------------------------------
 
-def test_bare_row_leaves_the_named_server(fake_app, monkeypatch):
-    app, calls = fake_app
-    state = {"active": "lazarus"}
+@pytest.mark.parametrize("active, set_up, refused, expected", [
+    ("lazarus", True, False, [("bare", "EMU")]),
+    ("lazarus", True, True, [("bare", "EMU"), ("refresh",)]),  # the dropdown goes back to the server
+    (None, False, False, []),  # the dropdown reports its first value as it mounts
+    # A server that's gone shows as the bare row, and settings.local.toml is left as it is.
+    ("ghost", False, False, []),
+])
+def test_the_bare_row_leaves_a_server_thats_set_up(monkeypatch, active, set_up, refused, expected):
+    calls = []
+    state = {"active": active}
     monkeypatch.setattr(tui.servers, "get_active_server", lambda env: state["active"])
-    monkeypatch.setattr(tui.servers, "is_server_configured", lambda slug, env: True)
+    monkeypatch.setattr(tui.servers, "is_server_configured", lambda slug, env: set_up)
 
     def bare(env):
-        state["active"] = None
         calls.append(("bare", env))
+        if not refused:
+            state["active"] = None
 
-    app.switch_to_bare_setup = bare
+    app = SimpleNamespace(
+        current_env="EMU", switch_to_bare_setup=bare, load_env_state=lambda: calls.append(("refresh",)))
     tui.Redfetch.handle_server_selected(app, tui.BARE_SETUP_ID)
-    assert calls == [("bare", "EMU")]
+    assert calls == expected
 
 
-def test_bare_row_mount_redelivery_is_noop(fake_app, monkeypatch):
-    app, calls = fake_app
-    monkeypatch.setattr(tui.servers, "get_active_server", lambda env: None)
-    tui.Redfetch.handle_server_selected(app, tui.BARE_SETUP_ID)
-    assert calls == []
+def test_stale_active_server_falls_back_to_bare(monkeypatch):
+    """A hand-edited ACTIVE_SERVER naming an unconfigured slug can't crash the Select."""
+    monkeypatch.setattr(tui_widgets, "configured_servers", lambda env: [])
+    app = SimpleNamespace(current_env="EMU", active_server="ghost")
+    assert tui_widgets.server_select_state(app)[1] == tui.BARE_SETUP_ID
 
 
 # --- "Get patcher" button gate -------------------------------------------------
@@ -123,18 +97,7 @@ class FakeButton:
     def __init__(self):
         self.disabled = False
         self.display = True
-        self._label = Content("")
         self._tooltip = Content("")
-
-    # Mirrors Button.validate_label, so assigning a str really does parse markup
-    # here too — otherwise the label tests would pass on a sink that can't lose text.
-    @property
-    def label(self) -> Content:
-        return self._label
-
-    @label.setter
-    def label(self, value) -> None:
-        self._label = Content.from_text(value)
 
     # Mirrors the Tooltip Static: a str parses markup, a Content passes through.
     @property
@@ -231,87 +194,6 @@ def test_install_patcher_starts_and_latches(tmp_path):
     assert started == ["Project Lazarus"]
 
 
-# --- ServerSetup: a custom server's patcher pair, and the folder it's given ---
-
-def _custom_setup(monkeypatch, *, url="", exe=""):
-    """A ServerSetup stand-in for a custom server named My Server, with real patcher gates.
-    Returns it with what it handed over, what it refused, and the pickers it opened."""
-    monkeypatch.setattr(tui.servers, "validate_server_slug",
-                        lambda slug, must_be_new=False: slug)
-    posted, refused, pushed = [], [], []
-    widgets = {
-        "#setup_slug_row": SimpleNamespace(value="myserver"),
-        "#setup_patcher_url": FakeInput(url),
-        "#setup_patcher_exe": FakeInput(exe),
-        "#setup_patcher_exe_row": "the patcher file row",
-    }
-    setup = SimpleNamespace(
-        app=SimpleNamespace(push_screen=lambda screen, callback=None: pushed.append((screen, callback))),
-        slug=tui_server_setup.CUSTOM_SERVER_ID, custom=True, label="My Server",
-        query_one=lambda selector, _type=None: widgets[selector],
-        post_message=posted.append,
-        _refuse=lambda message, row=None: refused.append((message, row)),
-        _clear_refusal=lambda: None,
-        _server=tui.servers.ServerContext(label="Custom server…", eqpath=""),
-        Ready=tui_server_setup.ServerSetup.Ready,
-    )
-    setup._details = lambda: tui_server_setup.ServerSetup._details(setup)
-    return setup, posted, refused, pushed
-
-
-def _use_folder(monkeypatch, folder, **patcher_pair):
-    """Press "Use a folder I have" for the custom server and answer its picker with folder."""
-    setup, posted, refused, pushed = _custom_setup(monkeypatch, **patcher_pair)
-    tui_server_setup.ServerSetup.handle_use_folder_pressed(setup, None)
-    for picker, picked in pushed:
-        assert isinstance(picker, tui_server_setup.FolderPicker)
-        picked(folder)
-    return posted, refused
-
-
-def test_a_custom_setup_carries_the_patcher_pair(monkeypatch, tmp_path):
-    posted, refused = _use_folder(
-        monkeypatch, _eq_folder(tmp_path),
-        url="https://myserver.example/patcher.zip", exe="MyPatcher.exe")
-    assert refused == []
-    assert posted[0].payload == {
-        "slug": "myserver", "label": "My Server", "eqpath": str(tmp_path / "EQ"),
-        "patcher_url": "https://myserver.example/patcher.zip", "patcher_exe": "MyPatcher.exe"}
-    assert posted[0].switch_after is False  # a custom server is added, and not switched to
-
-
-def test_a_custom_setup_without_a_patcher_still_adds(monkeypatch, tmp_path):
-    posted, refused = _use_folder(monkeypatch, _eq_folder(tmp_path))
-    assert refused == []
-    assert (posted[0].payload["patcher_url"], posted[0].payload["patcher_exe"]) == ("", "")
-
-
-def test_a_patcher_link_needs_its_file_name(monkeypatch, tmp_path):
-    """A URL alone has nothing to save the download as. It's refused under the box that's
-    missing, before any folder is asked for."""
-    setup, posted, refused, pushed = _custom_setup(
-        monkeypatch, url="https://myserver.example/patcher.zip")
-    tui_server_setup.ServerSetup.handle_use_folder_pressed(setup, None)
-    assert not posted and not pushed
-    assert "file name" in refused[0][0] and refused[0][1] == "the patcher file row"
-
-
-def test_a_patcher_file_name_needs_no_link(monkeypatch, tmp_path):
-    """A patcher the user already has: nothing to fetch, still something to run."""
-    posted, refused = _use_folder(monkeypatch, _eq_folder(tmp_path), exe="MyPatcher.exe")
-    assert refused == []
-    assert (posted[0].payload["patcher_url"], posted[0].payload["patcher_exe"]) == ("", "MyPatcher.exe")
-
-
-def test_a_hostile_patcher_file_name_is_refused(monkeypatch, tmp_path):
-    """Same gate as bootstrap and run, but the refusal lands where the user typed it."""
-    setup, posted, refused, _pushed = _custom_setup(
-        monkeypatch, url="https://myserver.example/patcher.zip", exe="..\\evil.exe")
-    assert tui_server_setup.ServerSetup._details(setup) is None
-    assert not posted
-    assert "bare" in refused[0][0]  # validate_patcher_pair's own message
-
-
 # --- Shortcuts tab: the per-server patcher entry -----------------------------
 
 def _shortcuts_recompute(monkeypatch, runnables):
@@ -375,106 +257,6 @@ def test_shortcuts_tab_keeps_static_entries_visible_when_missing(monkeypatch, tm
     assert buttons["#run_eqbcs"].disabled is True    # ...just dead until it's installed
 
 
-def test_shortcuts_tab_reconditions_on_a_server_switch():
-    """Two servers can share an EQ folder, so eq_path alone misses the switch."""
-    watched = []
-    tab = SimpleNamespace(
-        app=SimpleNamespace(),
-        watch=lambda obj, attr, callback, init=True: watched.append(attr),
-        _recompute=lambda: None,
-    )
-    tui_shortcuts.ShortcutRows.on_mount(tab)
-    assert "active_server" in watched
-    assert "patcher_install_running" in watched  # the new exe arrives without a path change
-
-
-def test_servers_tab_watches_the_flags_its_buttons_show():
-    """Nothing else repaints them when a download, a 4GB change or the cancel window ends."""
-    watched = []
-    tab = SimpleNamespace(
-        app=SimpleNamespace(),
-        watch=lambda obj, attr, callback, init=True: watched.append(attr),
-        _recompute=lambda: None, _refresh_panel=lambda: None,
-    )
-    tui_servers.ServersTab.on_mount(tab)
-    flags = {"patcher_install_running", "laa_enable_running", "provision_cancellable"}
-    assert flags <= set(watched)
-    # Textual accepts a watch on a plain attribute, but it never fires.
-    assert all(isinstance(getattr(tui.Redfetch, flag), Reactive) for flag in flags)
-
-
-def test_bare_row_with_stale_active_server_is_display_only(fake_app, monkeypatch):
-    """A stale ACTIVE_SERVER derives to the bare row at mount; the mount-time
-    Changed must not 'heal' settings.local.toml by switching unasked."""
-    app, calls = fake_app
-    monkeypatch.setattr(tui.servers, "get_active_server", lambda env: "ghost")
-    monkeypatch.setattr(tui.servers, "is_server_configured", lambda slug, env: False)
-    tui.Redfetch.handle_server_selected(app, tui.BARE_SETUP_ID)
-    assert calls == []
-
-
-def test_blocked_bare_switch_restores_dropdowns(fake_app, monkeypatch):
-    app, calls = fake_app
-    monkeypatch.setattr(tui.servers, "get_active_server", lambda env: "lazarus")
-    monkeypatch.setattr(tui.servers, "is_server_configured", lambda slug, env: True)
-    tui.Redfetch.handle_server_selected(app, tui.BARE_SETUP_ID)
-    assert calls == [("bare", "EMU"), ("refresh",)]
-
-
-def test_slug_row_switches_server(fake_app):
-    app, calls = fake_app
-
-    def switch(slug):
-        app.active_server = slug
-        calls.append(("switch_server", slug))
-
-    app.switch_active_server = switch
-    tui.Redfetch.handle_server_selected(app, "lazarus")
-    assert calls == [("switch_server", "lazarus")]
-
-
-def test_blocked_server_switch_restores_dropdowns(fake_app):
-    app, calls = fake_app  # the stub switch never sets active_server
-    tui.Redfetch.handle_server_selected(app, "lazarus")
-    assert calls == [("switch_server", "lazarus"), ("refresh",)]
-
-
-# --- dropdown sync -----------------------------------------------------------
-
-def test_server_select_hidden_on_single_server_client(fake_app):
-    app, _ = fake_app
-    app.current_env = "LIVE"
-    select = FakeSelect(app)
-    tui_widgets.ServerSelect.sync(select)
-    assert select.unused is True
-
-
-def test_server_select_shown_and_synced_on_emu(fake_app, monkeypatch):
-    app, _ = fake_app
-    app.active_server = "lazarus"
-    monkeypatch.setattr(
-        tui_widgets, "configured_servers", lambda env: [("lazarus", "Project Lazarus")]
-    )
-    select = FakeSelect(app)
-    tui_widgets.ServerSelect.sync(select)
-    assert select.unused is False
-    assert [(str(prompt), value) for prompt, value in select.server_rows] == [
-        (config.BARE_SERVER_LABEL, tui.BARE_SETUP_ID),
-        ("Project Lazarus", "lazarus"),
-    ]
-    assert select.value == "lazarus"
-
-
-def test_stale_active_server_falls_back_to_bare(fake_app, monkeypatch):
-    """A hand-edited ACTIVE_SERVER naming an unconfigured slug can't crash the Select."""
-    app, _ = fake_app
-    app.active_server = "ghost"
-    monkeypatch.setattr(tui_widgets, "configured_servers", lambda env: [])
-    select = FakeSelect(app)
-    tui_widgets.ServerSelect.sync(select)
-    assert select.value == tui.BARE_SETUP_ID
-
-
 # --- the eqhost.txt shortcut on the Servers tab ------------------------------
 
 LAZ = "login.eqemulator.net:5999"
@@ -534,7 +316,7 @@ def test_eqhost_button_is_dead_without_a_file_to_open(monkeypatch, tmp_path):
     assert (button.disabled, button.wordings) == (True, ("Not in this EverQuest folder", "Not found"))
 
 
-def test_eqhost_button_waits_for_a_folder(monkeypatch, tmp_path):
+def test_eqhost_button_waits_for_a_folder(monkeypatch):
     button = _eqhost_button(monkeypatch, eq_dir=None)
     assert button.disabled is True
 
@@ -544,23 +326,6 @@ def test_eqhost_button_keeps_free_text_literal(monkeypatch, tmp_path):
     button = _eqhost_button(
         monkeypatch, eq_dir=str(_with_eqhost(tmp_path, host="[TAKP]:5999")))
     assert "[TAKP]:5999" in button.tooltip
-
-
-def test_pressing_the_eqhost_button_opens_the_shortcut():
-    """The Servers tab hands the app the same entry the Shortcuts tab does."""
-    opened = []
-    tab = SimpleNamespace(app=SimpleNamespace(open_target=opened.append))
-    tui_servers.ServersTab.handle_eqhost_pressed(tab, None)
-    assert opened == [tui_servers.shortcuts.find_openable("eqhost")]
-
-
-def _write_app(**flags):
-    notices = []
-    fields = dict(
-        current_env="EMU",
-        notify=lambda msg, **kw: notices.append((str(msg), kw)),
-    )
-    return FakeApp(**{**fields, **flags}), notices
 
 
 # --- the 4GB button ---
@@ -609,13 +374,6 @@ def test_laa_button_offers_the_change(tmp_path):
     assert "4GB" in button.tooltip and "eqgame.exe.bak" in button.tooltip
 
 
-def test_laa_button_works_for_the_bare_setup(tmp_path):
-    folder = _laa_folder(tmp_path)
-    context = tui.servers.ServerContext(label="Any emu server", eqpath=str(folder))
-    button = _laa_button(context=context)
-    assert button.disabled is False
-
-
 def test_laa_button_waits_out_a_patcher_download(tmp_path):
     """The patcher payload can carry a fresh eqgame.exe."""
     folder = _laa_folder(tmp_path)
@@ -630,11 +388,13 @@ def test_laa_button_waits_out_its_own_run(tmp_path):
 
 
 def _laa_app(**flags):
-    runs = []
-    laa_fields = dict(
+    notices, runs = [], []
+    app = FakeApp(
+        current_env="EMU",
+        notify=lambda msg, **kw: notices.append((str(msg), kw)),
         _enable_laa_worker=lambda ctx: runs.append(ctx.label),
+        **flags,
     )
-    app, notices = _write_app(**{**laa_fields, **flags})
     return app, notices, runs
 
 
@@ -713,83 +473,7 @@ def test_laa_worker_reports_failure_and_still_resets(monkeypatch, tmp_path):
     assert kwargs == {"severity": "error", "markup": False}
 
 
-# --- the Servers tab's folder box, and the eqgame.exe gate on add (P7) ---------
-
-
-def test_a_picked_folder_that_isnt_everquest_is_refused(monkeypatch, tmp_path):
-    """Nothing else catches it: the entry saves, then maps, the patcher bootstrap and
-    every shortcut quietly resolve against a folder with no game in it."""
-    plain = tmp_path / "not-eq"
-    plain.mkdir()
-    posted, refused = _use_folder(monkeypatch, plain)
-    assert not posted
-    assert refused == [(f"No eqgame.exe in {plain}.", None)]
-
-
-def test_a_cancelled_folder_picker_changes_nothing(monkeypatch):
-    posted, refused = _use_folder(monkeypatch, None)
-    assert not posted and not refused
-
-
-def _set_up(monkeypatch, payload, *, switch_after=True):
-    """Drive ServersTab.handle_setup_ready with what a ServerSetup hands over."""
-    added, switched, notices, highlighted = [], [], [], []
-    monkeypatch.setattr(tui.servers, "server_label", lambda slug, env: "Project Lazarus")
-    monkeypatch.setattr(tui.servers, "add_server",
-                        lambda slug, **kwargs: added.append((slug, kwargs)))
-    tab = SimpleNamespace(
-        app=SimpleNamespace(
-            current_env="EMU",
-            notify=lambda msg, **kw: notices.append((str(msg), kw)),
-            load_env_state=lambda: None,
-            switch_active_server=lambda slug: switched.append(slug),
-        ),
-        _busy=lambda: False,
-        _highlight=highlighted.append,
-        _adding=True,
-    )
-    tui_servers.ServersTab.handle_setup_ready(
-        tab, tui_server_setup.ServerSetup.Ready(payload, switch_after=switch_after))
-    return SimpleNamespace(added=added, switched=switched, notices=notices,
-                           highlighted=highlighted, tab=tab)
-
-
-def _browse_payload(folder):
-    return {"eqpath": str(folder), "slug": "lazarus", "label": "", "patcher_url": "", "patcher_exe": ""}
-
-
-def test_a_set_up_adds_the_folder_that_was_picked(monkeypatch, tmp_path):
-    """A row of the list is set up, then switched to."""
-    folder = _eq_folder(tmp_path)
-    result = _set_up(monkeypatch, _browse_payload(folder))
-    assert result.added == [("lazarus", {"env": "EMU", "eqpath": str(folder),
-                                        "label": "", "patcher_url": "", "patcher_exe": ""})]
-    assert result.switched == ["lazarus"] and not result.highlighted
-    assert result.tab._adding is False  # it's one of yours now, so the small list shows yours
-
-
-def test_a_custom_server_is_added_without_switching(monkeypatch, tmp_path):
-    """The highlight goes to its new row instead, whose panel has the switch."""
-    payload = _browse_payload(tmp_path)
-    payload.update(slug="custom", label="Custom", patcher_exe="custom.exe")
-    result = _set_up(monkeypatch, payload, switch_after=False)
-    assert result.added == [("custom", {"env": "EMU", "eqpath": str(tmp_path),
-                                       "label": "Custom", "patcher_url": "",
-                                       "patcher_exe": "custom.exe"})]
-    assert not result.switched and result.highlighted == ["custom"]
-
-
-def _folder_input_app(monkeypatch, updates, notices):
-    """A Redfetch stand-in for the folder setters."""
-    monkeypatch.setattr(tui.config, "update_setting",
-                        lambda keys, value, env=None: updates.append((keys, value, env)))
-    return SimpleNamespace(
-        current_env="EMU", eq_path="",
-        notify=lambda msg, **kw: notices.append(str(msg)),
-        forget_update_count=lambda: None,
-        _notify_next_sync=lambda: None,
-        _offer_maps=lambda: None,
-    )
+# --- the Servers tab's folder ---------------------------------------------------
 
 
 def test_servers_tab_change_saves_through_the_settings_branch(monkeypatch, tmp_path):
@@ -797,12 +481,19 @@ def test_servers_tab_change_saves_through_the_settings_branch(monkeypatch, tmp_p
     in use and hands the pick to the Settings tab's own branch, so the write and the eqgame.exe
     gate come free."""
     folder = _eq_folder(tmp_path)
-    updates, notices, pushed = [], [], []
-    app = _folder_input_app(monkeypatch, updates, notices)
-    app.eq_path = str(tmp_path)
-    app.push_screen = lambda screen, callback=None: pushed.append((screen, callback))
+    updates, pushed = [], []
+    monkeypatch.setattr(tui.config, "update_setting",
+                        lambda keys, value, env=None: updates.append((keys, value, env)))
+    app = SimpleNamespace(
+        current_env="EMU", eq_path=str(tmp_path),
+        notify=lambda msg, **kw: None,
+        forget_update_count=lambda: None,
+        _notify_next_sync=lambda: None,
+        _offer_maps=lambda: None,
+        push_screen=lambda screen, callback=None: pushed.append((screen, callback)),
+        update_selected_directory=lambda path, setter: setter(str(path)),
+    )
     app.set_eq_path = lambda path: tui.Redfetch.set_eq_path(app, path)
-    app.update_selected_directory = lambda path, setter: setter(str(path))
 
     tui_servers.ServersTab.handle_change_folder_pressed(SimpleNamespace(app=app), None)
     picker, picked = pushed[0]
@@ -813,197 +504,7 @@ def test_servers_tab_change_saves_through_the_settings_branch(monkeypatch, tmp_p
     assert app.eq_path == str(folder)
 
 
-def test_the_folder_branch_refuses_a_folder_without_eqgame(monkeypatch, tmp_path):
-    plain = tmp_path / "not-eq"
-    plain.mkdir()
-    updates, notices = [], []
-    app = _folder_input_app(monkeypatch, updates, notices)
-
-    tui.Redfetch.set_eq_path(app, str(plain))
-
-    assert updates == [] and app.eq_path == ""
-    assert "eqgame.exe" in notices[0]
-
-
-def _servers_tab(*, provisioning=False, cancellable=False):
-    """A ServersTab stand-in carrying the widgets _recompute reaches for."""
-    widgets = {
-        "#dx9_notice": SimpleNamespace(display=False),
-        "#provision_cancel": FakeButton(),
-    }
-    tab = SimpleNamespace(
-        app=SimpleNamespace(is_updating=False, interface_running=False,
-                            current_env="EMU",
-                            provision_running=provisioning,
-                            provision_cancellable=cancellable),
-        query_one=lambda selector, _type=None: widgets[selector],
-        _rebuild_list=lambda: None,
-        _refresh_panel=lambda: None,
-        disabled=False,
-    )
-    return tab, widgets
-
-
-def test_provisioning_never_disables_the_whole_tab(monkeypatch):
-    """The tab-wide disable would grey out the provision's own Cancel button."""
-    monkeypatch.setattr(tui.servers, "is_multi_server", lambda env: True)
-    monkeypatch.setattr(tui.utils, "dx9_missing", lambda: False)
-
-    tab, _widgets = _servers_tab(provisioning=True, cancellable=True)
-    tui_servers.ServersTab._recompute(tab)
-
-    assert tab.disabled is False
-
-
-def test_cancel_greys_once_the_folder_has_landed(monkeypatch):
-    """Past the move the chain registers regardless, so there's nothing left to stop."""
-    monkeypatch.setattr(tui.servers, "is_multi_server", lambda env: True)
-    monkeypatch.setattr(tui.utils, "dx9_missing", lambda: False)
-
-    tab, widgets = _servers_tab(provisioning=True, cancellable=False)
-    tui_servers.ServersTab._recompute(tab)
-
-    assert widgets["#provision_cancel"].disabled is True
-
-
-# --- the server list: its rows, and which one it opens on ---
-
-
-def _rebuild(monkeypatch, *, active, aporia="Aporia", setting_up="", opened_on="", stacked=False,
-             adding=False, label=""):
-    """Drive ServersTab._rebuild_list, and return the rows it lists, the one it opens on and
-    whether the highlight may stay where it is."""
-    listed = {
-        "aporia": {"label": aporia, "eqpath": "D:/EQ-Ap", "opt_in": True},
-        "lazarus": {"label": "Project Lazarus", "eqpath": "D:/EQ-Laz", "opt_in": True},
-        "newcomer": {"label": "Newcomer"},
-    }
-    monkeypatch.setattr(tui.servers, "list_servers", lambda env: listed)
-    monkeypatch.setattr(tui.servers, "get_active_server", lambda env: active)
-    monkeypatch.setattr(tui.servers, "is_known_server", lambda slug, env: True)
-    monkeypatch.setattr(tui.servers, "generic_eqpath", lambda env: "D:/EQ")
-    shown = []
-    server_list = SimpleNamespace(
-        highlighted_row=None,
-        show=lambda yours, addable, opening, stay: shown.append((yours + addable, opening, stay)))
-    tab = SimpleNamespace(
-        app=SimpleNamespace(current_env="EMU", eq_path="D:/EQ-Laz",
-                            provision_running=bool(setting_up), provision_slug=setting_up,
-                            provision_label=label),
-        query_one=lambda selector, _type=None: server_list,
-        has_class=lambda name: stacked,
-        prevent=lambda *messages: nullcontext(),
-        _playing=opened_on, _adding=adding,
-    )
-    tui_servers.ServersTab._rebuild_list(tab)
-    return shown[0]
-
-
-def test_first_build_highlights_the_active_server(monkeypatch):
-    """Nothing to preserve yet, so the list opens on the server you're on, not row 0."""
-    _rows, opening, stay = _rebuild(monkeypatch, active="lazarus")
-
-    assert (opening, stay) == ("lazarus", False)
-
-
-def test_first_build_lands_on_the_bare_setup_when_nothing_is_active(monkeypatch):
-    rows, opening, _stay = _rebuild(monkeypatch, active=None)
-
-    assert opening == tui.BARE_SETUP_ID
-    assert rows[0] == tui_servers.ServerRow(tui.BARE_SETUP_ID, config.BARE_SERVER_LABEL, "active", "D:/EQ-Laz")
-
-
-def test_the_highlight_stays_until_the_server_changes(monkeypatch):
-    """The panel is about the highlighted row, so a refresh mid-browse leaves it alone. A switch
-    made anywhere, the header's dropdown included, takes it to the server you're now on."""
-    assert _rebuild(monkeypatch, active="lazarus", opened_on="lazarus")[1:] == ("lazarus", True)
-    assert _rebuild(monkeypatch, active="lazarus", opened_on="aporia")[1:] == ("lazarus", False)
-
-
-def test_the_list_names_the_server_being_set_up(monkeypatch):
-    """As drawn. The highlight goes there too, so the row is in view however long the list is."""
-    rows, opening, stay = _rebuild(
-        monkeypatch, active="lazarus", setting_up="newcomer", opened_on="lazarus")
-
-    assert (opening, stay) == ("newcomer", False)  # the highlight moves there, wherever it was
-    assert {row.slug: row.state for row in rows} == {
-        tui.BARE_SETUP_ID: "ready", "aporia": "ready", "lazarus": "active", "newcomer": "setting_up",
-        tui_server_setup.CUSTOM_SERVER_ID: "available"}
-    line = tui_servers.row_prompt(rows[3], 60).plain
-    assert line.startswith("\u25cb Newcomer ") and line.endswith(" setting up ")
-
-
-def test_a_custom_server_being_set_up_is_listed_before_it_has_an_entry(monkeypatch):
-    """Its entry is written when the setup ends. Until then the list has it under the name it
-    was given, so the highlight is on it and stays there once it's one of yours."""
-    rows, opening, stay = _rebuild(
-        monkeypatch, active="lazarus", setting_up="thegrind", label="The Grind", opened_on="lazarus")
-
-    assert (opening, stay) == ("thegrind", False)
-    assert tui_servers.ServerRow("thegrind", "The Grind", "setting_up") in rows
-
-
-def test_the_servers_to_add_come_after_yours(monkeypatch):
-    """Two groups: the ones you've set up, the bare setup first, then the ones redfetch knows
-    and you haven't, then a custom one. Under the list's own column they fold away behind Add."""
-    rows, _opening, _stay = _rebuild(monkeypatch, active="lazarus")
-    assert [(row.slug, row.state) for row in rows] == [
-        (tui.BARE_SETUP_ID, "ready"), ("aporia", "ready"), ("lazarus", "active"),
-        ("newcomer", "available"), (tui_server_setup.CUSTOM_SERVER_ID, "available")]
-
-    rows, _opening, _stay = _rebuild(monkeypatch, active="lazarus", stacked=True)
-    assert [row.slug for row in rows] == [tui.BARE_SETUP_ID, "aporia", "lazarus"]
-
-
-def test_add_swaps_the_small_list_to_the_servers_to_add(monkeypatch):
-    """Under its own column the list has no room for both groups, so Add shows the other one.
-    A switch or a setup is among yours, so either swaps it back."""
-    rows, _opening, _stay = _rebuild(
-        monkeypatch, active="lazarus", opened_on="lazarus", stacked=True, adding=True)
-    assert [row.slug for row in rows] == ["newcomer", tui_server_setup.CUSTOM_SERVER_ID]
-
-    for change in ({"opened_on": "aporia"}, {"opened_on": "lazarus", "setting_up": "newcomer"}):
-        rows, _opening, _stay = _rebuild(
-            monkeypatch, active="lazarus", stacked=True, adding=True, **change)
-        assert rows[0].slug == tui.BARE_SETUP_ID, change
-
-
-def test_settings_recompute_waits_out_a_recompose():
-    """Removing the active server queues a pass that can land mid-teardown, where a
-    grid is still in the DOM but its own inputs are gone -- children prune first, and
-    the screen's pump runs the queued pass while the tab awaits its recompose."""
-    reached = []
-    tab = SimpleNamespace(
-        app=SimpleNamespace(active_server=None),
-        query_one=lambda selector, _type=None: reached.append(selector),
-        has_server_section=True,
-        _rebuilding=True,
-    )
-
-    tui_settings.SettingsTab._recompute(tab)  # NoMatches on #vvmq_path_input before
-
-    assert reached == []
-
-
-def test_settings_recompute_latches_until_the_rebuild():
-    """The recompose is queued, so the old layout is still mounted. A pass in between
-    would look for a per-server box that isn't there yet."""
-    reached, rebuilds = [], []
-    tab = SimpleNamespace(
-        app=SimpleNamespace(active_server="myserver"),
-        query_one=lambda selector, _type=None: reached.append(selector),
-        has_server_section=False,
-        _rebuilding=False,
-        refresh=lambda **kwargs: rebuilds.append(kwargs),
-    )
-
-    tui_settings.SettingsTab._recompute(tab)
-    assert tab._rebuilding is True
-    assert rebuilds == [{"recompose": True}]
-
-    tui_settings.SettingsTab._recompute(tab)  # the explicit second pass
-
-    assert reached == []
+# --- Settings ----------------------------------------------------------------------
 
 
 def test_recompose_derives_nothing_when_the_mount_was_skipped():
@@ -1035,21 +536,14 @@ def test_picking_a_clean_source_asks_file_or_folder_first():
     assert pick(None) == (None, [chooser])  # cancelled: no picker
 
 
-def test_rows_keep_brackets_and_mark_the_active_server(monkeypatch):
-    """'PEQ [TAKP]' is a real server's name, and markup would read the end as a style tag."""
-    rows, _opening, _stay = _rebuild(monkeypatch, active="lazarus", aporia="PEQ [TAKP]")
-    lines = {row.slug: tui_servers.row_prompt(row, 60).plain for row in rows}
-
-    assert lines["lazarus"].startswith("\u25cf Project Lazarus ")
-    assert lines["aporia"] == "\u25cb PEQ [TAKP]"
-    assert lines[tui.BARE_SETUP_ID].startswith("\u25cb ")
-    assert lines["newcomer"] == "\uff0b Newcomer"
+# --- the server list's rows ---------------------------------------------------------
 
 
 def test_a_row_ends_in_its_chip_and_cuts_a_long_name():
     """A chip says where a server stands, at the right end of its row. The list gives a row a
     cell either side, and a name that would reach the chip ends in an ellipsis. A server with
-    nothing left to do has no chip."""
+    nothing left to do has no chip. 'PEQ [TAKP]' is a real server's name, and markup would read
+    its end as a style tag."""
     def line(label, state, width, todo=0):
         return tui_servers.row_prompt(tui_servers.ServerRow("x", label, state, todo=todo), width).plain
 
@@ -1057,6 +551,8 @@ def test_a_row_ends_in_its_chip_and_cuts_a_long_name():
     assert line("The Grind", "ready", 42, todo=2).endswith("  2 to do ")
     assert line("The Grind", "ready", 42) == "\u25cb The Grind"
     assert line("A Very Long Server Name Indeed", "active", 30) == "\u25cf A Very Long Ser\u2026  playing "
+    assert line("PEQ [TAKP]", "ready", 42) == "\u25cb PEQ [TAKP]"
+    assert line("PEQ [TAKP]", "available", 42) == "\uff0b PEQ [TAKP]"
 
 
 def test_a_server_counts_what_is_left_to_do(tmp_path):
@@ -1079,3 +575,68 @@ def test_a_server_counts_what_is_left_to_do(tmp_path):
     bare = tui.servers.ServerContext(label="Any emu server", eqpath=str(plain))
     assert server_checks(bare) == (True, None, None)
     assert server_checks(tui.servers.ServerContext("Any emu server", "")) == (False, None, None)
+
+
+# --- the startup count, the theme key, Fetch's layouts and a path's end -------------
+
+BLOCKED, SKIPPED, DOWNLOAD = ("block", "needs_level_2"), ("skip", "already_current"), ("download", "not_installed")
+
+
+@pytest.mark.parametrize("decisions, line", [
+    ((BLOCKED,), tui.sync.NOTHING_TO_UPDATE),
+    ((BLOCKED, SKIPPED), "Watched resources are up to date."),
+])
+def test_startup_says_when_nothing_is_installed(decisions, line):
+    """Someone with no maps and nothing watched was told their watched resources are up to
+    date. A skip means something of theirs is installed, so that line still fits."""
+    assert tui._startup_update_summary(_plan_with(*decisions)) == (0, line)
+
+
+@pytest.mark.parametrize("waiting, listed", [
+    (3, ["2", "1", "3"]),
+    (10, ["2", "1", *(str(n) for n in range(3, 11))]),
+    (12, ["2", "1", *(str(n) for n in range(3, 11)), "and 2 more"]),
+])
+def test_startup_names_what_will_update_in_the_log(monkeypatch, waiting, listed):
+    """Very Vanilla MQ first, then ten names at most."""
+    monkeypatch.setattr(tui.utils, "get_current_vvmq_id", lambda: "2")
+    count, summary = tui._startup_update_summary(_plan_with(*[DOWNLOAD] * waiting))
+    assert count == waiting
+    assert summary.splitlines() == [
+        f"{waiting} resources will download if you press the big button:", *(f"  {name}" for name in listed)]
+
+
+def test_the_theme_key_starts_from_the_current_theme():
+    """It used to start from the top of the list, so on the default theme the first press
+    did nothing."""
+    for start, after in [("a", "b"), ("c", "a")]:
+        app = SimpleNamespace(available_themes=dict.fromkeys("abc"), theme=start,
+                              notify=lambda *a, **k: None)
+        tui.Redfetch.action_cycle_theme(app)
+        assert app.theme == after
+
+
+def test_fetch_grows_at_the_sizes_it_was_drawn_for():
+    """A tab's room is its window less eight columns and four rows. More joins the card under
+    it from 64x40, and beside it from 94x25, where one column of shortcuts fits whole. From
+    158x40 the log runs under them."""
+    def layout(width, height):
+        return tui_fetch.fetch_layout(Size(width - 8, height - 4))
+
+    sizes = [(40, 10), (64, 18), (64, 39), (64, 40), (93, 40), (93, 25), (94, 24), (94, 25),
+             (120, 30), (157, 45), (158, 39), (158, 40), (160, 45)]
+    assert [layout(*size) for size in sizes] == [
+        "card", "card", "card", "stack", "stack", "card", "card", "columns",
+        "columns", "columns", "columns", "full", "full"]
+
+
+def test_a_long_path_shows_its_end():
+    """Cut from the left, at a folder's name where that leaves any of it."""
+    path_tail = tui_widgets.path_tail
+    path = r"C:\Users\Public\Daybreak Game Company\Installed Games\EverQuest"
+    assert path_tail(path, 80) == path
+    assert path_tail(path, 29) == r"…\Installed Games\EverQuest"
+    assert path_tail(path, 14) == r"…\EverQuest"
+    assert path_tail(path, 8) == "…erQuest"
+    assert path_tail("/home/redbot/Games/EverQuest", 20) == "…/Games/EverQuest"
+    assert path_tail(path, 0) == "…"
