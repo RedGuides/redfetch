@@ -7,15 +7,7 @@ import pytest
 
 from redfetch import laa
 
-from conftest import _pe_bytes
-
-
-def _eq(tmp_path, body=None):
-    """A folder whose eqgame.exe is a real (synthetic) PE, flag off by default."""
-    folder = tmp_path / "EQ"
-    folder.mkdir()
-    (folder / laa.EQGAME_EXE).write_bytes(_pe_bytes() if body is None else body)
-    return folder
+from conftest import _eq, _pe_bytes
 
 
 # --- the reader ---

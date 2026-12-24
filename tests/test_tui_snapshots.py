@@ -26,8 +26,7 @@ from redfetch import tui_servers
 from redfetch import tui_settings
 from redfetch import tui_widgets
 
-from conftest import EMU_HOST, _client_folder, _install_macroquest, _install_settings, _pe_bytes
-from test_tui_app import _until
+from conftest import EMU_HOST, _client_folder, _install_macroquest, _install_settings, _pe_bytes, _until
 
 HOME = "C:\\Users\\Redbot"  # what the shots call the test's temporary folder
 

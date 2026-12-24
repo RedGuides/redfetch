@@ -1,15 +1,20 @@
 """Helpers shared across the test suite."""
+import asyncio
 import os
 import struct
 
 import pytest
 from dynaconf import Dynaconf
 from rich.text import Text
+from textual.widgets import Button, Digits, Tab
 
+import preview
 from redfetch import config
 from redfetch import detecteq
+from redfetch import laa
 from redfetch import runtime_errors
-from redfetch.sync_types import ExecutionPlan, PlannedAction
+from redfetch import tui
+from redfetch.sync_types import ExecutionPlan, PlannedAction, SyncOutcome
 
 
 def flat_output(result):
@@ -117,6 +122,14 @@ def _pe_bytes(*, laa_on=False):
     return (dos + coff + opt).ljust(0x200, b"\x00")
 
 
+def _eq(tmp_path, body=None):
+    """A folder whose eqgame.exe is a real (synthetic) PE, flag off by default."""
+    folder = tmp_path / "EQ"
+    folder.mkdir()
+    (folder / laa.EQGAME_EXE).write_bytes(_pe_bytes() if body is None else body)
+    return folder
+
+
 def _client_folder(parent, name, host=None, *, rof2=False, played=None):
     """An EverQuest folder as client_type sees one: its eqhost.txt, its build, its last session."""
     folder = parent / name
@@ -192,3 +205,98 @@ def _plan_with(*decisions):
         for number, (action, reason) in enumerate(decisions, start=1)
     ]
     return ExecutionPlan(actions={action.target_key: action for action in actions})
+
+
+# --- the TUI, mounted ---------------------------------------------------------
+
+SIZE = (130, 55)
+BLOCKED, DOWNLOAD = ("block", "needs_level_2"), ("download", "not_installed")
+UPDATED = SyncOutcome(success=True, execution_plan=_plan_with(DOWNLOAD))  # a run that installed something
+
+
+@pytest.fixture
+def app(tmp_path, monkeypatch):
+    """The real app on RoF2 with one custom server, and nothing that leaves this computer."""
+    folder = _eq(tmp_path)
+    _install_settings(
+        tmp_path, monkeypatch, current_env="EMU",
+        local_toml=(
+            f"[DEFAULT]\nDOWNLOAD_FOLDER = '{tmp_path}'\n"
+            f"[EMU]\nEQPATH = '{folder}'\n"
+            f"[EMU.SERVERS.takp]\nlabel = 'PEQ [TAKP]'\nopt_in = true\neqpath = '{folder}'\n"
+        ),
+    )
+    monkeypatch.setattr(config, "write_env_to_file", lambda env: None)
+    monkeypatch.setattr(tui.utils, "dx9_notice_wanted", lambda: False)
+    monkeypatch.setattr(tui.utils, "in_old_console", lambda: False)
+    monkeypatch.setattr(tui.Redfetch, "load_startup_status", lambda self: None)
+    for (module, name), fake in preview.fakes(step=0).items():
+        monkeypatch.setattr(module, name, fake)
+
+    app = tui.Redfetch()
+    app.animation_level = "none"
+    app.toasts = []
+    notify = app.notify
+
+    def record(message, **kwargs):
+        app.toasts.append(str(message))
+        notify(message, **kwargs)
+
+    app.notify = record
+    return app
+
+
+async def _until(pilot, condition):
+    """Wait until condition() holds; fail the test if it never does."""
+    for _ in range(200):
+        if condition():
+            return
+        await pilot.pause(0.02)
+    pytest.fail("timed out waiting for the app")
+
+
+def _text(app, widget):
+    return str(app.query_one(widget).render())
+
+
+def _card(app):
+    """The Fetch card's sentence, muted line, percentage and button label."""
+    button = app.query_one("#update_watched", Button)
+    digits = app.query_one("#fetch_digits", Digits)
+    sentence = _text(app, "#fetch_sentence")
+    if digits.display:  # a window with room draws the count big, above the sentence
+        sentence = f"{digits.value} {sentence}"
+    return (sentence, _text(app, "#fetch_detail"), _text(app, "#fetch_percent"), button.label.plain)
+
+
+def _tabs(app):
+    return "|".join(tab.label_text for tab in app.query(Tab) if not tab.has_class("-hidden"))
+
+
+def _sync_returns(monkeypatch, outcome):
+    """Replace the sync; it finishes when the returned event is set."""
+    finish = asyncio.Event()
+
+    async def run(self, resource_ids=None):
+        self._show_sync_progress(("total", 2, None))
+        self._show_sync_progress(("done", "1", "downloaded"))
+        await finish.wait()
+        return outcome
+
+    monkeypatch.setattr(tui.Redfetch, "run_synchronization", run)
+    return finish
+
+
+async def _press(pilot, app, button):
+    """Press a button of the Servers tab as a click does, which takes the focus there first.
+    The mouse stays where it was, so nothing is drawn as pointed at."""
+    button = app.query_one(button, Button)
+    button.focus()
+    await pilot.pause()
+    button.press()
+    await pilot.pause()
+
+
+def _hint(app, tab):
+    """The line over the footer, on the tabs that have one."""
+    return _text(app, f"#{tab}_scroll HintLine")

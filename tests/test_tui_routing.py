@@ -19,8 +19,7 @@ from redfetch import tui_settings
 from redfetch import tui_shortcuts
 from redfetch import tui_widgets
 
-from conftest import _eq_folder, _pe_bytes, _plan_with
-from test_laa import _eq
+from conftest import _eq, _eq_folder, _pe_bytes, _plan_with
 
 
 # --- fixtures ----------------------------------------------------------------

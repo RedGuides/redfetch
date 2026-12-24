@@ -9,7 +9,7 @@ download faked. Settings you change last until the preview closes, and nothing l
     hatch run dev:preview --firstrun     # first-run setup as on a new PC, then the TUI
 
 Only what the TUI asks of the network is faked, so everything else is what's in the repo.
-test_tui_app.py runs the app on these fakes, so a change that breaks them fails the suite.
+The TUI tests run the app on these fakes, so a change that breaks them fails the suite.
 """
 import asyncio
 import os
