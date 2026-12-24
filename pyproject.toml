@@ -97,6 +97,11 @@ preview-level1 = "python tests/preview.py --level1 {args}"
 
 [tool.hatch.envs.hatch-test]
 extra-dependencies = [
+  "pytest-asyncio~=1.5",
   # harlequin's fork, since the PyPI release needs pytest under 9. Update the hash by hand.
   "pytest-textual-snapshot @ git+https://github.com/tconbeer/pytest-textual-snapshot.git@a2c6763b45283f76757a123342900accefcf04e8",
 ]
+
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
