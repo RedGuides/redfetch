@@ -1,5 +1,4 @@
 """Tests for switching client environments and emu servers."""
-import asyncio
 from types import SimpleNamespace
 
 import pytest
@@ -317,40 +316,40 @@ def _live_maps():
 @pytest.mark.parametrize("answer, maps", [
     ("1", {"brewall"}), ("2", {"good"}), ("3", {"brewall", "good"}), ("4", set()),
 ])
-def test_update_offers_level_1_maps_once(level_checks, monkeypatch, capsys, answer, maps):
+async def test_update_offers_level_1_maps_once(level_checks, monkeypatch, capsys, answer, maps):
     monkeypatch.setattr(main.Prompt, "ask", lambda *a, **k: answer)
-    asyncio.run(main._offer_maps({}))
+    await main._offer_maps({})
     assert _live_maps() == maps
     assert f"Watch a UI and it installs too: {utils.UI_CATEGORY_URL}" in capsys.readouterr().out.replace("\n", "")
 
     # The account is only looked up while there's still a question to ask.
     monkeypatch.setattr(main.Prompt, "ask", lambda *a, **k: pytest.fail("asked again"))
-    asyncio.run(main._offer_maps({}))
+    await main._offer_maps({})
     assert len(level_checks) == 1
 
 
-def test_ctrl_c_at_the_maps_offer_isnt_an_answer(level_checks, monkeypatch):
+async def test_ctrl_c_at_the_maps_offer_isnt_an_answer(level_checks, monkeypatch):
     """As with the folder question. A real Ctrl+C here also stops the update, since the
     prompt runs inside the event loop, so nobody has said no to maps. The same goes for a
     script whose input is NUL: on Windows that passes for a terminal, then can't be read."""
     def interrupted(*args, **kwargs):
         raise KeyboardInterrupt
     monkeypatch.setattr(main.Prompt, "ask", interrupted)
-    asyncio.run(main._offer_maps({}))
+    await main._offer_maps({})
     assert utils.maps_offer_wanted()
 
 
-def test_level_2_isnt_offered_maps(level_checks, monkeypatch):
+async def test_level_2_isnt_offered_maps(level_checks, monkeypatch):
     async def level_2(headers):
         return SimpleNamespace(is_level_2=True)
     monkeypatch.setattr(main.api, "get_sync_info", level_2)
     monkeypatch.setattr(main.Prompt, "ask", lambda *a, **k: pytest.fail("asked"))
-    asyncio.run(main._offer_maps({}))
+    await main._offer_maps({})
     assert utils.maps_offer_wanted()  # still unasked, should they lapse
 
 
 @pytest.mark.parametrize("why_not", ["nobody there", "folder gone", "maps on"])
-def test_maps_arent_offered_when_they_dont_fit(level_checks, monkeypatch, tmp_path, why_not):
+async def test_maps_arent_offered_when_they_dont_fit(level_checks, monkeypatch, tmp_path, why_not):
     if why_not == "nobody there":
         monkeypatch.setattr(main.sys, "stdin", SimpleNamespace(isatty=lambda: False))
     elif why_not == "folder gone":  # still saved, as when its drive is unplugged
@@ -358,11 +357,11 @@ def test_maps_arent_offered_when_they_dont_fit(level_checks, monkeypatch, tmp_pa
     else:
         config.update_setting(["SPECIAL_RESOURCES", config.MAPS_MAP["brewall"], "opt_in"], True, env="LIVE")
     monkeypatch.setattr(main.Prompt, "ask", lambda *a, **k: pytest.fail("asked"))
-    asyncio.run(main._offer_maps({}))
+    await main._offer_maps({})
     assert level_checks == []
 
 
-def test_update_offers_maps_first_and_drops_the_level_warning(level_checks, monkeypatch, capsys):
+async def test_update_offers_maps_first_and_drops_the_level_warning(level_checks, monkeypatch, capsys):
     """The warning said "some resources will not be downloadable" on every run. The plan
     summary's one line now says how many, and why."""
     order = []
@@ -377,7 +376,7 @@ def test_update_offers_maps_first_and_drops_the_level_warning(level_checks, monk
     monkeypatch.setattr(main.auth, "get_api_headers", headers)
     monkeypatch.setattr(main, "handle_download_watched_async", update)
     monkeypatch.setattr(main.Prompt, "ask", lambda *a, **k: order.append("maps") or "4")
-    asyncio.run(main.update_command_async(db_name="db", db_path="path", force=False))
+    await main.update_command_async(db_name="db", db_path="path", force=False)
     assert order == ["maps", "update"]
     assert "level 2" not in capsys.readouterr().out
 

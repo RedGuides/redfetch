@@ -1,6 +1,5 @@
 """Tests for api.fetch_sync_info: pagination, accumulation, and the pre-1.5 fallback."""
 
-import asyncio
 from unittest.mock import AsyncMock, patch
 
 import httpx
@@ -19,17 +18,15 @@ def _page(watched, licenses, *, has_more, is_level_2=True, is_moderator=False):
     }
 
 
-def _run(pages_side_effect):
-    async def go():
-        with patch("redfetch.api.net.get_json", new=AsyncMock(side_effect=pages_side_effect)) as mock:
-            async with httpx.AsyncClient() as client:
-                return await api.fetch_sync_info(client), mock
-    return asyncio.run(go())
+async def _run(pages_side_effect):
+    with patch("redfetch.api.net.get_json", new=AsyncMock(side_effect=pages_side_effect)) as mock:
+        async with httpx.AsyncClient() as client:
+            return await api.fetch_sync_info(client), mock
 
 
-def test_single_page():
+async def test_single_page():
     lic = {"resource_id": 1902, "end_date": 1767225600, "subscription": True}
-    info, mock = _run([_page([2, 184, 1902], [lic], has_more=False)])
+    info, mock = await _run([_page([2, 184, 1902], [lic], has_more=False)])
 
     assert info is not None
     assert info.is_level_2 is True
@@ -40,10 +37,10 @@ def test_single_page():
     assert mock.call_count == 1
 
 
-def test_pages_until_has_more_false_and_accumulates():
+async def test_pages_until_has_more_false_and_accumulates():
     lic_a = {"resource_id": 640, "end_date": 0, "subscription": False}
     lic_b = {"resource_id": 1902, "end_date": 1767225600, "subscription": True}
-    info, mock = _run([
+    info, mock = await _run([
         _page([2, 184], [lic_a], has_more=True),
         _page([1902], [lic_b], has_more=False),
     ])
@@ -57,11 +54,11 @@ def test_pages_until_has_more_false_and_accumulates():
 
 
 @pytest.mark.parametrize("status_code", [404, 500])
-def test_api_errors_propagate(status_code):
+async def test_api_errors_propagate(status_code):
     """No legacy fallback: any failure (incl. a 404 from a server without rgsync) raises."""
     request = httpx.Request("GET", "https://example.com/api/rgsync")
     response = httpx.Response(status_code, request=request)
     error = httpx.HTTPStatusError("boom", request=request, response=response)
 
     with pytest.raises(httpx.HTTPStatusError):
-        _run([error])
+        await _run([error])

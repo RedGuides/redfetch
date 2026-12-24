@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import asyncio
 import os
 import sqlite3
 from pathlib import Path
@@ -133,7 +132,7 @@ def test_initialize_schema_preserves_distinct_nested_install_targets(tmp_path):
 
 
 
-def test_record_download_success_persists_planner_resolved_path(tmp_path):
+async def test_record_download_success_persists_planner_resolved_path(tmp_path):
     db_path = _db_path(tmp_path)
     with sqlite3.connect(db_path) as conn:
         store.initialize_schema(conn.cursor())
@@ -176,13 +175,11 @@ def test_record_download_success_persists_planner_resolved_path(tmp_path):
         explicit_root=True,
     )
 
-    asyncio.run(
-        store.record_download_success(
-            db_path,
-            target=desired_target,
-            action=action,
-            remote_state=remote_state,
-        )
+    await store.record_download_success(
+        db_path,
+        target=desired_target,
+        action=action,
+        remote_state=remote_state,
     )
 
     with sqlite3.connect(db_path) as conn:
@@ -193,7 +190,7 @@ def test_record_download_success_persists_planner_resolved_path(tmp_path):
     assert row == ("C:/downloads/macros", 1234)
 
 
-def test_failed_relocation_stays_planned_for_retry(tmp_path):
+async def test_failed_relocation_stays_planned_for_retry(tmp_path):
     """A failed install_context_changed download must not stamp the new path into
     the DB, or the next run plans already_current and the relocation never happens."""
     db_path = _db_path(tmp_path)
@@ -226,10 +223,10 @@ def test_failed_relocation_stays_planned_for_retry(tmp_path):
         protected_files=[],
         explicit_root=False,
     )
-    asyncio.run(store.record_download_success(
+    await store.record_download_success(
         db_path, target=desired, action=seeded, remote_state=remote_state,
-    ))
-    local_snapshot = asyncio.run(store.load_local_snapshot(db_path))
+    )
+    local_snapshot = await store.load_local_snapshot(db_path)
 
     plan = planner.build_execution_plan(
         desired_set=desired_set,
@@ -242,19 +239,19 @@ def test_failed_relocation_stays_planned_for_retry(tmp_path):
     result = ExecutionResult(items={"/153/": ExecutionResultItem(
         target_key="/153/", resource_id="153", outcome="error", reason="install_context_changed",
     )})
-    asyncio.run(store.record_installed_state(
+    await store.record_installed_state(
         db_path,
         desired_set=desired_set,
         remote_snapshot=remote_snapshot,
         local_snapshot=local_snapshot,
         execution_plan=plan,
         execution_result=result,
-    ))
+    )
 
     replanned = planner.build_execution_plan(
         desired_set=desired_set,
         remote_snapshot=remote_snapshot,
-        local_snapshot=asyncio.run(store.load_local_snapshot(db_path)),
+        local_snapshot=await store.load_local_snapshot(db_path),
         settings_env="LIVE",
     )
     assert replanned.actions["/153/"].action == "download"
@@ -610,9 +607,9 @@ def _special_target(resource_id: str, path: str) -> DesiredInstallTarget:
 _OUTCOME_BY_ACTION = {"download": "downloaded", "skip": "skipped", "block": "blocked", "untrack": "untracked"}
 
 
-def _run_sync_round(db_path, desired_set, remote_snapshot, server_slug):
+async def _run_sync_round(db_path, desired_set, remote_snapshot, server_slug):
     """Plan + record one run the way sync.sync() drives store, without the network."""
-    snapshot = asyncio.run(store.load_local_snapshot(db_path, server_slug))
+    snapshot = await store.load_local_snapshot(db_path, server_slug)
     plan = planner.build_execution_plan(
         desired_set=desired_set,
         remote_snapshot=remote_snapshot,
@@ -622,18 +619,18 @@ def _run_sync_round(db_path, desired_set, remote_snapshot, server_slug):
     items = {}
     for key, action in plan.actions.items():
         if action.action == "download":
-            asyncio.run(store.record_download_success(
+            await store.record_download_success(
                 db_path,
                 target=desired_set.install_targets[key],
                 action=action,
                 remote_state=remote_snapshot.resources[action.resource_id],
                 server_slug=server_slug,
-            ))
+            )
         items[key] = ExecutionResultItem(
             target_key=key, resource_id=action.resource_id,
             outcome=_OUTCOME_BY_ACTION[action.action], reason=action.reason,
         )
-    asyncio.run(store.record_installed_state(
+    await store.record_installed_state(
         db_path,
         desired_set=desired_set,
         remote_snapshot=remote_snapshot,
@@ -641,11 +638,11 @@ def _run_sync_round(db_path, desired_set, remote_snapshot, server_slug):
         execution_plan=plan,
         execution_result=ExecutionResult(items=items),
         server_slug=server_slug,
-    ))
+    )
     return plan
 
 
-def test_server_switch_round_trip_skips_shared_maps_redownload(tmp_path):
+async def test_server_switch_round_trip_skips_shared_maps_redownload(tmp_path):
     """C12 pin: switching A -> B -> A with a shared opted-in maps pack replans
     as already_current — each server's row survives the others' switches."""
     db_path = _db_path(tmp_path)
@@ -662,15 +659,15 @@ def test_server_switch_round_trip_skips_shared_maps_redownload(tmp_path):
     def desired(maps_path):
         return _desired_set(_special_target("153", maps_path), _special_target("60", vvmq))
 
-    first_on_a = _run_sync_round(db_path, desired("C:/eq_a/maps"), remote, "servera")
+    first_on_a = await _run_sync_round(db_path, desired("C:/eq_a/maps"), remote, "servera")
     assert first_on_a.actions["/153/"].reason == "not_installed"
     _install_macroquest(tmp_path, "EMU")  # the round above only recorded its downloads
 
-    on_b = _run_sync_round(db_path, desired("C:/eq_b/maps"), remote, "serverb")
+    on_b = await _run_sync_round(db_path, desired("C:/eq_b/maps"), remote, "serverb")
     assert on_b.actions["/153/"].reason == "not_installed"  # B's first sync ever
     assert on_b.actions["/60/"].action == "skip"  # env-level special: one shared row
 
-    back_on_a = _run_sync_round(db_path, desired("C:/eq_a/maps"), remote, "servera")
+    back_on_a = await _run_sync_round(db_path, desired("C:/eq_a/maps"), remote, "servera")
     assert back_on_a.actions["/153/"].action == "skip"
     assert back_on_a.actions["/153/"].reason == "already_current"
     assert back_on_a.actions["/60/"].action == "skip"
@@ -682,7 +679,7 @@ def test_server_switch_round_trip_skips_shared_maps_redownload(tmp_path):
     assert rows == [("servera", "C:/eq_a/maps"), ("serverb", "C:/eq_b/maps")]
 
 
-def test_legacy_env_level_maps_row_serves_then_promotes(tmp_path):
+async def test_legacy_env_level_maps_row_serves_then_promotes(tmp_path):
     """A migrated (pre-C12) '' row still satisfies the active server's plan,
     and the run's record pass re-keys it under that server."""
     db_path = _db_path(tmp_path)
@@ -698,7 +695,7 @@ def test_legacy_env_level_maps_row_serves_then_promotes(tmp_path):
         conn.commit()
 
     remote = RemoteSnapshot(resources={"153": _downloadable_state("153")})
-    plan = _run_sync_round(
+    plan = await _run_sync_round(
         db_path, _desired_set(_special_target("153", "C:/eq_a/maps")), remote, "servera"
     )
     assert plan.actions["/153/"].action == "skip"
@@ -709,7 +706,7 @@ def test_legacy_env_level_maps_row_serves_then_promotes(tmp_path):
     assert rows == [("servera",)]
 
 
-def test_blocked_target_keeps_existing_row_untouched(tmp_path):
+async def test_blocked_target_keeps_existing_row_untouched(tmp_path):
     """A block must not restamp an existing row with this run's path/slug —
     else the next unblocked run plans already_current and never installs."""
     db_path = _db_path(tmp_path)
@@ -729,7 +726,7 @@ def test_blocked_target_keeps_existing_row_untouched(tmp_path):
         resource_id="153", title="Resource 153", category_id=8,
         version_id=1234, status="needs_level_2",
     )})
-    plan = _run_sync_round(db_path, desired, blocked, "servera")
+    plan = await _run_sync_round(db_path, desired, blocked, "servera")
     assert plan.actions["/153/"].action == "block"
 
     with sqlite3.connect(db_path) as conn:
@@ -739,11 +736,11 @@ def test_blocked_target_keeps_existing_row_untouched(tmp_path):
     assert rows == [("", 1234, "C:/eq_b/maps")]
 
     unblocked = RemoteSnapshot(resources={"153": _downloadable_state("153")})
-    replanned = _run_sync_round(db_path, desired, unblocked, "servera")
+    replanned = await _run_sync_round(db_path, desired, unblocked, "servera")
     assert replanned.actions["/153/"].reason == "install_context_changed"
 
 
-def test_untrack_only_touches_the_active_servers_maps_row(tmp_path):
+async def test_untrack_only_touches_the_active_servers_maps_row(tmp_path):
     """Opting a pack out on one server must not delete the other servers' rows."""
     db_path = _db_path(tmp_path)
     with sqlite3.connect(db_path) as conn:
@@ -755,18 +752,18 @@ def test_untrack_only_touches_the_active_servers_maps_row(tmp_path):
         "60": _downloadable_state("60"),
     })
     vvmq = "C:/emu/VanillaMQ_EMU"
-    _run_sync_round(
+    await _run_sync_round(
         db_path,
         _desired_set(_special_target("153", "C:/eq_a/maps"), _special_target("60", vvmq)),
         remote, "servera",
     )
-    _run_sync_round(
+    await _run_sync_round(
         db_path,
         _desired_set(_special_target("153", "C:/eq_b/maps"), _special_target("60", vvmq)),
         remote, "serverb",
     )
 
-    opted_out = _run_sync_round(
+    opted_out = await _run_sync_round(
         db_path, _desired_set(_special_target("60", vvmq)), remote, "servera"
     )
     assert opted_out.actions["/153/"].action == "untrack"
@@ -776,7 +773,7 @@ def test_untrack_only_touches_the_active_servers_maps_row(tmp_path):
     assert rows == [("serverb",)]
 
 
-def test_navmesh_crash_never_voids_the_sync_outcome(monkeypatch, tmp_path):
+async def test_navmesh_crash_never_voids_the_sync_outcome(monkeypatch, tmp_path):
     """run_sync must return the completed outcome even if navmesh raises outright —
     headless derives its status write (incl. pending_restart) from it."""
     monkeypatch.setenv("REDFETCH_DATA_DIR", str(tmp_path))
@@ -793,7 +790,7 @@ def test_navmesh_crash_never_voids_the_sync_outcome(monkeypatch, tmp_path):
     monkeypatch.setattr(sync_mod, "sync", _sync)
     monkeypatch.setattr(navmesh, "sync_navmeshes", _boom)
 
-    result = asyncio.run(sync_mod.run_sync("db", {}))  # full sync -> navmesh path runs
+    result = await sync_mod.run_sync("db", {})  # full sync -> navmesh path runs
 
     assert result is outcome
 

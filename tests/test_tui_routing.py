@@ -2,7 +2,6 @@
 what each button says and when it waits, and the app's busy gates. No App is mounted.
 test_tui_app.py runs the real app.
 """
-import asyncio
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -436,7 +435,7 @@ def test_patcher_button_waits_out_a_laa_change(tmp_path):
     assert button.disabled is True
 
 
-def test_laa_worker_resets_the_latch(monkeypatch, tmp_path):
+async def test_laa_worker_resets_the_latch(monkeypatch, tmp_path):
     """The finally must clear the latch, or one click disables the buttons for good."""
     app = SimpleNamespace(
         laa_enable_running=True,
@@ -445,12 +444,12 @@ def test_laa_worker_resets_the_latch(monkeypatch, tmp_path):
     monkeypatch.setattr(tui.laa, "enable", lambda path: None)
 
     body = tui.Redfetch._enable_laa_worker.__wrapped__
-    asyncio.run(body(app, _context(tmp_path)))
+    await body(app, _context(tmp_path))
 
     assert app.laa_enable_running is False
 
 
-def test_laa_worker_reports_failure_and_still_resets(monkeypatch, tmp_path):
+async def test_laa_worker_reports_failure_and_still_resets(monkeypatch, tmp_path):
     """LaaError messages carry free-text paths, so the notify must skip markup."""
     notices = []
     app = SimpleNamespace(
@@ -464,7 +463,7 @@ def test_laa_worker_reports_failure_and_still_resets(monkeypatch, tmp_path):
     monkeypatch.setattr(tui.laa, "enable", refuse)
 
     body = tui.Redfetch._enable_laa_worker.__wrapped__
-    asyncio.run(body(app, _context(tmp_path)))
+    await body(app, _context(tmp_path))
 
     assert app.laa_enable_running is False
     message, kwargs = notices[0]
@@ -506,20 +505,20 @@ def test_servers_tab_change_saves_through_the_settings_branch(monkeypatch, tmp_p
 # --- Settings ----------------------------------------------------------------------
 
 
-def test_recompose_derives_nothing_when_the_mount_was_skipped():
+async def test_recompose_derives_nothing_when_the_mount_was_skipped():
     """A quit mid-rebuild leaves the tab pruned, and Widget.mount silently no-ops
     while it is -- so the children the recompute wants never arrive."""
     tab = tui_settings.SettingsTab()
     tab._recompute = lambda: pytest.fail("nothing to recompute")
 
-    asyncio.run(tui_settings.SettingsTab.recompose(tab))
+    await tui_settings.SettingsTab.recompose(tab)
 
     assert tab._rebuilding is False
 
 
-def test_picking_a_clean_source_asks_file_or_folder_first():
+async def test_picking_a_clean_source_asks_file_or_folder_first():
     """One button for both source kinds: the chooser modal picks the picker."""
-    def pick(*answers):
+    async def pick(*answers):
         asked, left = [], list(answers)
 
         async def push_screen_wait(modal):
@@ -527,12 +526,12 @@ def test_picking_a_clean_source_asks_file_or_folder_first():
             return left.pop(0)
 
         app = SimpleNamespace(push_screen_wait=push_screen_wait)
-        return asyncio.run(tui_widgets.pick_clean_source(app, "")), asked
+        return await tui_widgets.pick_clean_source(app, ""), asked
 
     chooser = tui_widgets.SourceTypeScreen
-    assert pick("file", Path("rof2.zip")) == ("rof2.zip", [chooser, tui_widgets.FileOpen])
-    assert pick("folder", None) == (None, [chooser, tui_widgets.FolderPicker])
-    assert pick(None) == (None, [chooser])  # cancelled: no picker
+    assert await pick("file", Path("rof2.zip")) == ("rof2.zip", [chooser, tui_widgets.FileOpen])
+    assert await pick("folder", None) == (None, [chooser, tui_widgets.FolderPicker])
+    assert await pick(None) == (None, [chooser])  # cancelled: no picker
 
 
 # --- the server list's rows ---------------------------------------------------------

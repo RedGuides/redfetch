@@ -1,6 +1,5 @@
 """Tests for two-phase staged extraction: stage every member, then swap all in."""
 
-import asyncio
 import os
 import stat
 import sys
@@ -185,7 +184,7 @@ def test_readonly_target_updated_in_place(tmp_path, monkeypatch):
     assert not list(dest.rglob("*.rfold*"))
 
 
-def test_readonly_target_single_file_download(tmp_path, monkeypatch):
+async def test_readonly_target_single_file_download(tmp_path, monkeypatch):
     # non-zip downloads must share the staged-swap read-only handling
     # simulate Windows semantics (replace onto RO dst fails) so posix CI pins this too
     target = tmp_path / "zones.navmesh"
@@ -226,7 +225,7 @@ def test_readonly_target_single_file_download(tmp_path, monkeypatch):
         def stream(self, *args, **kwargs):
             return FakeStream()
 
-    ok = asyncio.run(download.download_file_async(FakeClient(), "http://x", str(target)))
+    ok = await download.download_file_async(FakeClient(), "http://x", str(target))
 
     assert ok is True
     assert target.read_bytes() == b"new"
@@ -433,7 +432,7 @@ def _default(uifiles):
     return {p.name: p.read_bytes() for p in (uifiles / "default").iterdir()}
 
 
-def test_ui_download_splits_skin_and_script(uifiles, monkeypatch, capsys):
+async def test_ui_download_splits_skin_and_script(uifiles, monkeypatch, capsys):
     # resource 3386's target zip, through all three download functions
     files = {
         "Freq_di28889/EQUI.xml": b"skin",
@@ -450,10 +449,10 @@ def test_ui_download_splits_skin_and_script(uifiles, monkeypatch, capsys):
     monkeypatch.setattr(download, "download_file_async", fake_download)
     eq = uifiles.parent
 
-    assert asyncio.run(download.download_install_target_async(
+    assert await download.download_install_target_async(
         client=None, resource_id="3386", download_url="http://x", filename="res.zip", file_hash=None,
         folder_path=str(uifiles), protected_files=[], ui_lua_path=str(eq / "lua"),
-    ))
+    )
 
     assert sorted(p.name for p in uifiles.iterdir()) == ["Freq_di28889", "default"]
     assert (uifiles / "Freq_di28889" / "EQUI.xml").read_bytes() == b"skin"

@@ -1,6 +1,5 @@
 """Tests for the staged-update post-update flow (decide -> restart/cold-start) and its pieces."""
 
-import asyncio
 import os
 import sys
 from types import SimpleNamespace
@@ -136,38 +135,38 @@ def cli_surface(monkeypatch):
     return monkeypatch, surface, set_answers
 
 
-def test_cli_wait_for_eq_close_polls_until_gone(cli_surface):
+async def test_cli_wait_for_eq_close_polls_until_gone(cli_surface):
     monkeypatch, surface, set_answers = cli_surface
     # eqgame present on the first check, gone on the second (user closed it after the prompt).
     pids = iter([[200], []])
     monkeypatch.setattr(main.processes, "get_eqgame_process_pids", lambda: next(pids))
     asks = set_answers("")
 
-    assert asyncio.run(surface.wait_for_eq_close()) is True
+    assert await surface.wait_for_eq_close() is True
     assert len(asks) == 1
 
 
-def test_cli_wait_for_eq_close_ctrl_c_aborts(cli_surface):
+async def test_cli_wait_for_eq_close_ctrl_c_aborts(cli_surface):
     monkeypatch, surface, set_answers = cli_surface
     monkeypatch.setattr(main.processes, "get_eqgame_process_pids", lambda: [200])
     set_answers(KeyboardInterrupt)
 
-    assert asyncio.run(surface.wait_for_eq_close()) is False
+    assert await surface.wait_for_eq_close() is False
 
 
 @pytest.mark.parametrize("interrupt", [EOFError, KeyboardInterrupt])
-def test_cli_confirm_restart_degrades_on_no_stdin(cli_surface, interrupt):
+async def test_cli_confirm_restart_degrades_on_no_stdin(cli_surface, interrupt):
     # headless run (piped/closed stdin): a successful update must not abort the CLI
     monkeypatch, surface, set_answers = cli_surface
     set_answers(interrupt)
-    assert asyncio.run(surface.confirm_restart()) is False
+    assert await surface.confirm_restart() is False
 
 
 @pytest.mark.parametrize("interrupt", [EOFError, KeyboardInterrupt])
-def test_cli_ask_cold_start_degrades_on_no_stdin(cli_surface, interrupt):
+async def test_cli_ask_cold_start_degrades_on_no_stdin(cli_surface, interrupt):
     monkeypatch, surface, set_answers = cli_surface
     set_answers(interrupt)
-    assert asyncio.run(surface.ask_cold_start()) == "no"
+    assert await surface.ask_cold_start() == "no"
 
 
 # --- running_executable_paths (single scan, no DLL inspection) -------------------------
@@ -693,66 +692,66 @@ def exec_env(monkeypatch):
     return monkeypatch, calls
 
 
-def _execute(surface, decision, running=SNAPSHOT):
+async def _execute(surface, decision, running=SNAPSHOT):
     pending = post_update.PendingOffer(decision, running, "C:\\VanillaMQ")
-    asyncio.run(post_update.execute(pending, surface))
+    await post_update.execute(pending, surface)
 
 
-def test_execute_none_does_nothing(exec_env):
+async def test_execute_none_does_nothing(exec_env):
     monkeypatch, calls = exec_env
     surface = FakeSurface()
-    _execute(surface, post_update.Decision.NONE)
+    await _execute(surface, post_update.Decision.NONE)
     assert surface.asked_restart == 0 and surface.asked_cold == 0 and calls["loadouts"] == []
 
 
-def test_execute_restart_uses_fresh_rescan_for_loadout(exec_env):
+async def test_execute_restart_uses_fresh_rescan_for_loadout(exec_env):
     monkeypatch, calls = exec_env
     surface = FakeSurface()
-    _execute(surface, post_update.Decision.RESTART)
+    await _execute(surface, post_update.Decision.RESTART)
     assert calls["restarted"] == ["C:\\VanillaMQ"]
     assert surface.waited_eq == 0            # EQ wasn't running
     assert calls["loadouts"] == [FRESH]      # not the stale snapshot
 
 
 @pytest.mark.parametrize("auto_run", ["always", "never"])
-def test_execute_restart_always_asks_regardless_of_auto_run(exec_env, auto_run):
+async def test_execute_restart_always_asks_regardless_of_auto_run(exec_env, auto_run):
     # Hard constraint: AUTO_RUN_VVMQ auto-consents only to cold starts. A restart of a
     # running session always prompts, and "never" doesn't suppress the offer either.
     monkeypatch, calls = exec_env
     monkeypatch.setattr(post_update.config, "settings", _AutoRunSettings(auto_run))
     surface = FakeSurface()
-    _execute(surface, post_update.Decision.RESTART)
+    await _execute(surface, post_update.Decision.RESTART)
     assert surface.asked_restart == 1 and surface.asked_cold == 0
     assert calls["restarted"] == ["C:\\VanillaMQ"]
 
 
-def test_execute_restart_declined_notifies_and_stops(exec_env):
+async def test_execute_restart_declined_notifies_and_stops(exec_env):
     monkeypatch, calls = exec_env
     surface = FakeSurface(restart_ok=False)
-    _execute(surface, post_update.Decision.RESTART)
+    await _execute(surface, post_update.Decision.RESTART)
     assert calls["restarted"] == [] and calls["loadouts"] == []
     assert any("next time MacroQuest starts" in msg for msg, _ in surface.notices)
 
 
-def test_execute_restart_waits_for_eq_then_proceeds(exec_env):
+async def test_execute_restart_waits_for_eq_then_proceeds(exec_env):
     monkeypatch, calls = exec_env
     calls["eq_pids"].append(200)
     surface = FakeSurface()
-    _execute(surface, post_update.Decision.RESTART)
+    await _execute(surface, post_update.Decision.RESTART)
     assert surface.waited_eq == 1
     assert calls["restarted"] == ["C:\\VanillaMQ"]
 
 
-def test_execute_eq_close_cancel_skips_restart(exec_env):
+async def test_execute_eq_close_cancel_skips_restart(exec_env):
     monkeypatch, calls = exec_env
     calls["eq_pids"].append(200)
     surface = FakeSurface(eq_close_ok=False)
-    _execute(surface, post_update.Decision.RESTART)
+    await _execute(surface, post_update.Decision.RESTART)
     assert calls["restarted"] == [] and calls["loadouts"] == []
     assert any("Restart skipped" in msg for msg, _ in surface.notices)
 
 
-def test_execute_restart_failure_notifies_and_skips_loadout(exec_env):
+async def test_execute_restart_failure_notifies_and_skips_loadout(exec_env):
     monkeypatch, calls = exec_env
 
     def _boom(folder):
@@ -760,54 +759,54 @@ def test_execute_restart_failure_notifies_and_skips_loadout(exec_env):
 
     monkeypatch.setattr(post_update.processes, "restart_macroquest", _boom)
     surface = FakeSurface()
-    _execute(surface, post_update.Decision.RESTART)
+    await _execute(surface, post_update.Decision.RESTART)
     assert calls["loadouts"] == []
     assert any("already applied" in msg and error for msg, error in surface.notices)
 
 
-def test_execute_cold_start_aborts_when_mq_appeared_during_prompt(exec_env):
+async def test_execute_cold_start_aborts_when_mq_appeared_during_prompt(exec_env):
     # The user started MQ themselves while the prompt sat open: launching a second
     # loader would trip MQ's blocking alternate-loader dialog.
     monkeypatch, calls = exec_env
     monkeypatch.setattr(post_update.shortcuts, "macroquest_running", lambda running: True)
     surface = FakeSurface(cold_choice="yes")
-    _execute(surface, post_update.Decision.COLD_START)
+    await _execute(surface, post_update.Decision.COLD_START)
     assert calls["started"] == [] and calls["loadouts"] == []
     assert any("already running" in msg for msg, _ in surface.notices)
 
 
 @pytest.mark.parametrize("auto_run", ["always", "Always"])  # hand-edits may vary case
-def test_execute_cold_start_always_skips_prompt(exec_env, auto_run):
+async def test_execute_cold_start_always_skips_prompt(exec_env, auto_run):
     monkeypatch, calls = exec_env
     monkeypatch.setattr(post_update.config, "settings", _AutoRunSettings(auto_run))
     surface = FakeSurface()
-    _execute(surface, post_update.Decision.COLD_START)
+    await _execute(surface, post_update.Decision.COLD_START)
     assert surface.asked_cold == 0
     assert calls["started"] == [("C:\\VanillaMQ", "MacroQuest.exe")]
     assert calls["loadouts"] == [FRESH]
 
 
-def test_execute_cold_start_garbage_value_reads_as_ask(exec_env):
+async def test_execute_cold_start_garbage_value_reads_as_ask(exec_env):
     # A stored value outside the tri-state vocabulary must ask, matching how
     # the TUI displays it — never silently suppress or auto-consent.
     monkeypatch, calls = exec_env
     monkeypatch.setattr(post_update.config, "settings", _AutoRunSettings("yeah"))
     surface = FakeSurface(cold_choice="yes")
-    _execute(surface, post_update.Decision.COLD_START)
+    await _execute(surface, post_update.Decision.COLD_START)
     assert surface.asked_cold == 1
     assert calls["started"] == [("C:\\VanillaMQ", "MacroQuest.exe")]
 
 
-def test_execute_cold_start_never_is_silent_noop(exec_env):
+async def test_execute_cold_start_never_is_silent_noop(exec_env):
     monkeypatch, calls = exec_env
     monkeypatch.setattr(post_update.config, "settings", _AutoRunSettings("never"))
     surface = FakeSurface()
-    _execute(surface, post_update.Decision.COLD_START)
+    await _execute(surface, post_update.Decision.COLD_START)
     assert surface.asked_cold == 0 and calls["started"] == []
     assert calls["loadouts"] == [] and surface.notices == []
 
 
-def test_execute_cold_start_failure_notifies_and_skips_loadout(exec_env):
+async def test_execute_cold_start_failure_notifies_and_skips_loadout(exec_env):
     monkeypatch, calls = exec_env
 
     def _boom(folder, exe):
@@ -815,7 +814,7 @@ def test_execute_cold_start_failure_notifies_and_skips_loadout(exec_env):
 
     monkeypatch.setattr(post_update.processes, "run_executable", _boom)
     surface = FakeSurface(cold_choice="yes")
-    _execute(surface, post_update.Decision.COLD_START)
+    await _execute(surface, post_update.Decision.COLD_START)
     assert calls["loadouts"] == []
     assert any("Failed to start MacroQuest" in msg and error for msg, error in surface.notices)
 
@@ -824,16 +823,16 @@ def test_execute_cold_start_failure_notifies_and_skips_loadout(exec_env):
     "choice, starts, persisted",
     [("yes", True, []), ("no", False, []), ("always", True, ["always"]), ("never", False, ["never"])],
 )
-def test_execute_cold_start_choice_matrix(exec_env, choice, starts, persisted):
+async def test_execute_cold_start_choice_matrix(exec_env, choice, starts, persisted):
     monkeypatch, calls = exec_env
     surface = FakeSurface(cold_choice=choice)
-    _execute(surface, post_update.Decision.COLD_START)
+    await _execute(surface, post_update.Decision.COLD_START)
     assert (calls["started"] != []) is starts
     assert calls["persisted"] == persisted   # policy owns the config write
     assert (calls["loadouts"] != []) is starts
 
 
-def test_execute_loadout_runs_commands_and_notifies_skips(exec_env):
+async def test_execute_loadout_runs_commands_and_notifies_skips(exec_env):
     monkeypatch, calls = exec_env
     monkeypatch.setattr(
         post_update.shortcuts, "resolve_post_update_launch_filtered",
@@ -842,7 +841,7 @@ def test_execute_loadout_runs_commands_and_notifies_skips(exec_env):
         ),
     )
     surface = FakeSurface(cold_choice="yes")
-    _execute(surface, post_update.Decision.COLD_START)
+    await _execute(surface, post_update.Decision.COLD_START)
     assert calls["commands"] == [(["C:\\x\\EQBCS.exe"], "C:\\x")]
     assert any("MySEQ.exe is already running" in msg for msg, _ in surface.notices)
     assert any(msg == "EQBCS.exe started." for msg, _ in surface.notices)
@@ -861,7 +860,7 @@ def test_loadout_adapter_forwards_shared_messages(monkeypatch):
     assert surface.notices == [("EQBCS.exe started.", False), ("Failed to start bad: boom", True)]
 
 
-def test_execute_cold_start_routes_loadout_through_shared_routine(exec_env):
+async def test_execute_cold_start_routes_loadout_through_shared_routine(exec_env):
     monkeypatch, calls = exec_env
 
     monkeypatch.setattr(
@@ -869,11 +868,11 @@ def test_execute_cold_start_routes_loadout_through_shared_routine(exec_env):
         lambda running=None: [shortcuts.LaunchMessage("sentinel")],
     )
     surface = FakeSurface(cold_choice="yes")
-    _execute(surface, post_update.Decision.COLD_START)
+    await _execute(surface, post_update.Decision.COLD_START)
     assert ("sentinel", False) in surface.notices
 
 
-def test_execute_loadout_failure_notifies_and_continues(exec_env):
+async def test_execute_loadout_failure_notifies_and_continues(exec_env):
     monkeypatch, calls = exec_env
     monkeypatch.setattr(
         post_update.shortcuts, "resolve_post_update_launch_filtered",
@@ -890,7 +889,7 @@ def test_execute_loadout_failure_notifies_and_continues(exec_env):
 
     monkeypatch.setattr(post_update.processes, "run_command", _run)
     surface = FakeSurface(cold_choice="yes")
-    _execute(surface, post_update.Decision.COLD_START)
+    await _execute(surface, post_update.Decision.COLD_START)
     assert calls["commands"] == [(["C:\\x\\EQBCS.exe"], "C:\\x")]  # failure didn't stop the batch
     assert any("Failed to start missing-tool" in msg and error for msg, error in surface.notices)
 
@@ -901,7 +900,7 @@ def test_execute_loadout_failure_notifies_and_continues(exec_env):
     "mq_running, expected",
     [(True, post_update.Decision.RESTART), (False, post_update.Decision.COLD_START)],
 )
-def test_offer_wires_scan_decision_and_folder(exec_env, mq_running, expected):
+async def test_offer_wires_scan_decision_and_folder(exec_env, mq_running, expected):
     monkeypatch, calls = exec_env
     monkeypatch.setattr(post_update.processes, "running_executable_paths", lambda: SNAPSHOT)
     monkeypatch.setattr(post_update.shortcuts, "macroquest_running", lambda running: mq_running)
@@ -915,7 +914,7 @@ def test_offer_wires_scan_decision_and_folder(exec_env, mq_running, expected):
     monkeypatch.setattr(post_update, "execute", _execute_spy)
 
     outcome = SyncOutcome(success=True, vvmq_updated=True)
-    asyncio.run(post_update.offer(outcome, FakeSurface()))
+    await post_update.offer(outcome, FakeSurface())
 
     assert captured["pending"].decision is expected
     assert captured["pending"].running is SNAPSHOT   # the pre-prompt snapshot is what execute gets
@@ -926,37 +925,37 @@ def _scan_boom():
     raise AssertionError("the process scan must not run on a short-circuited prepare")
 
 
-def test_prepare_non_windows_short_circuits(exec_env):
+async def test_prepare_non_windows_short_circuits(exec_env):
     monkeypatch, calls = exec_env
     monkeypatch.setattr(post_update.sys, "platform", "linux")
     monkeypatch.setattr(post_update.processes, "running_executable_paths", _scan_boom)
-    pending = asyncio.run(post_update.prepare(SyncOutcome(success=True, vvmq_updated=True)))
+    pending = await post_update.prepare(SyncOutcome(success=True, vvmq_updated=True))
     assert pending.decision is post_update.Decision.NONE
     assert pending.running is None and pending.mq_folder is None
 
 
-def test_prepare_ci_short_circuits(exec_env):
+async def test_prepare_ci_short_circuits(exec_env):
     monkeypatch, calls = exec_env
     monkeypatch.setenv("CI", "true")
     monkeypatch.setattr(post_update.processes, "running_executable_paths", _scan_boom)
-    pending = asyncio.run(post_update.prepare(SyncOutcome(success=True, vvmq_updated=True)))
+    pending = await post_update.prepare(SyncOutcome(success=True, vvmq_updated=True))
     assert pending.decision is post_update.Decision.NONE
 
 
-def test_prepare_offers_cold_start_on_successful_noop_when_mq_down(exec_env):
+async def test_prepare_offers_cold_start_on_successful_noop_when_mq_down(exec_env):
     """A successful no-op can still offer to launch MQ when MQ is down."""
     monkeypatch, calls = exec_env
     monkeypatch.setattr(post_update.processes, "running_executable_paths", lambda: SNAPSHOT)
     monkeypatch.setattr(post_update.shortcuts, "macroquest_running", lambda running: False)
     monkeypatch.setattr(post_update.utils, "get_vvmq_path", lambda: "C:\\VanillaMQ")
     monkeypatch.setattr(post_update.utils, "macroquest_installed", lambda: True)
-    pending = asyncio.run(post_update.prepare(SyncOutcome(success=True, vvmq_updated=False)))
+    pending = await post_update.prepare(SyncOutcome(success=True, vvmq_updated=False))
     assert pending.decision is post_update.Decision.COLD_START
     assert pending.running is SNAPSHOT and pending.mq_folder == "C:\\VanillaMQ"
 
 
 @pytest.mark.parametrize("installed", [True, False])
-def test_the_start_offer_needs_macroquest_in_the_folder(exec_env, tmp_path, installed):
+async def test_the_start_offer_needs_macroquest_in_the_folder(exec_env, tmp_path, installed):
     """A level 1 run leaves an empty MQ folder. Any build already there is still offered."""
     monkeypatch, calls = exec_env
     if installed:
@@ -964,7 +963,7 @@ def test_the_start_offer_needs_macroquest_in_the_folder(exec_env, tmp_path, inst
     monkeypatch.setattr(post_update.utils, "get_vvmq_path", lambda settings_env=None: str(tmp_path))
     surface = FakeSurface()
 
-    asyncio.run(post_update.offer(SyncOutcome(success=True), surface))
+    await post_update.offer(SyncOutcome(success=True), surface)
 
     assert surface.asked_cold == installed
     assert calls["started"] == ([(str(tmp_path), "MacroQuest.exe")] if installed else [])
@@ -973,7 +972,7 @@ def test_the_start_offer_needs_macroquest_in_the_folder(exec_env, tmp_path, inst
 
 # --- CLI wiring: handle_download_watched_async hands off to post_update.offer ----------
 
-def _run_watched(monkeypatch, outcome, mq_down=False):
+async def _run_watched(monkeypatch, outcome, mq_down=False):
     offered = []
 
     async def _mq_down(*a, **k):
@@ -993,31 +992,31 @@ def _run_watched(monkeypatch, outcome, mq_down=False):
     monkeypatch.setattr(main.post_update, "offer", _offer)
     monkeypatch.setattr("rich.prompt.Prompt.ask", _prompt_trap)
     monkeypatch.setattr("rich.prompt.Confirm.ask", _prompt_trap)
-    result = asyncio.run(main.handle_download_watched_async("db", {}))
+    result = await main.handle_download_watched_async("db", {})
     return result, offered
 
 
-def test_watched_flow_offers_post_update_on_success(monkeypatch):
-    result, offered = _run_watched(monkeypatch, SyncOutcome(success=True, vvmq_updated=True))
+async def test_watched_flow_offers_post_update_on_success(monkeypatch):
+    result, offered = await _run_watched(monkeypatch, SyncOutcome(success=True, vvmq_updated=True))
     assert result is True
     assert len(offered) == 1
     assert isinstance(offered[0][1], main._CliPostUpdate)
 
 
-def test_watched_flow_proceeds_when_mq_down(monkeypatch):
+async def test_watched_flow_proceeds_when_mq_down(monkeypatch):
     """Patch day warns and proceeds — no confirm, no prompt (silent-update Phase 1)."""
-    result, offered = _run_watched(
+    result, offered = await _run_watched(
         monkeypatch, SyncOutcome(success=True, vvmq_updated=False), mq_down=True
     )
     assert result is True
     assert len(offered) == 1
 
 
-def test_watched_flow_delegates_offer_on_partial_failure(monkeypatch):
+async def test_watched_flow_delegates_offer_on_partial_failure(monkeypatch):
     # Gating moved into prepare(): the CLI delegates unconditionally, so a run that
     # updated VVMQ but had an unrelated failure still reaches the offer, and result
     # keeps reporting the failure for the exit status.
-    result, offered = _run_watched(monkeypatch, SyncOutcome(success=False, vvmq_updated=True))
+    result, offered = await _run_watched(monkeypatch, SyncOutcome(success=False, vvmq_updated=True))
     assert result is False
     assert len(offered) == 1
 

@@ -3,7 +3,6 @@
 Same posture as test_tui_routing.py -- no App is mounted, so every widget and
 every app reactive is a plain stand-in.
 """
-import asyncio
 import os
 import threading
 from pathlib import Path
@@ -74,7 +73,7 @@ def _provision_payload():
             "label": "", "patcher_url": "", "patcher_exe": ""}
 
 
-def _run_worker(monkeypatch, app, outcome, *, switch_after=False):
+async def _run_worker(monkeypatch, app, outcome, *, switch_after=False):
     """Drive the worker body against a stand-in provision core."""
     async def fake_provision(slug, **kwargs):
         if isinstance(outcome, Exception):
@@ -83,16 +82,16 @@ def _run_worker(monkeypatch, app, outcome, *, switch_after=False):
 
     monkeypatch.setattr(tui.provision, "provision", fake_provision)
     body = tui.Redfetch._provision_worker.__wrapped__
-    asyncio.run(body(app, _provision_payload(), env="EMU", switch_after=switch_after))
+    await body(app, _provision_payload(), env="EMU", switch_after=switch_after)
 
 
-def test_worker_clears_the_latch_before_switching(monkeypatch):
+async def test_worker_clears_the_latch_before_switching(monkeypatch):
     """switch_active_server refuses while provision_running, and refuses silently."""
     app, log = _provision_app(monkeypatch, provision_running=True, provision_cancellable=True)
     monkeypatch.setattr(tui.servers, "server_label", lambda slug, env: "Project Lazarus")
     result = tui.provision.ProvisionResult(Path("D:/EQ-Laz"), ())
 
-    _run_worker(monkeypatch, app, result, switch_after=True)
+    await _run_worker(monkeypatch, app, result, switch_after=True)
 
     assert app.provision_running is False and app.provision_cancellable is False
     assert log.switched == [("lazarus", False)]
@@ -105,10 +104,10 @@ def test_worker_clears_the_latch_before_switching(monkeypatch):
     # add_server raises ValueError after the copy; the tree is real, just unregistered.
     (ValueError("that name is taken"), "error", ["D:/EQ-Laz", "Use a folder I have"]),
 ], ids=["canceled", "failed", "not registered"])
-def test_worker_says_why_a_setup_ended_early(monkeypatch, failure, severity, says):
+async def test_worker_says_why_a_setup_ended_early(monkeypatch, failure, severity, says):
     app, log = _provision_app(monkeypatch, provision_running=True)
 
-    _run_worker(monkeypatch, app, failure, switch_after=True)
+    await _run_worker(monkeypatch, app, failure, switch_after=True)
 
     message, kwargs = log.notices[0]
     assert all(part in message for part in says)
@@ -117,12 +116,12 @@ def test_worker_says_why_a_setup_ended_early(monkeypatch, failure, severity, say
     assert log.switched == []  # nothing was made to switch to
 
 
-def test_worker_surfaces_each_notice(monkeypatch):
+async def test_worker_surfaces_each_notice(monkeypatch):
     app, log = _provision_app(monkeypatch, provision_running=True)
     monkeypatch.setattr(tui.servers, "server_label", lambda slug, env: "Project Lazarus")
     result = tui.provision.ProvisionResult(Path("D:/EQ-Laz"), ("the patcher didn't run",))
 
-    _run_worker(monkeypatch, app, result)
+    await _run_worker(monkeypatch, app, result)
 
     warnings = [m for m, kw in log.notices if kw.get("severity") == "warning"]
     assert warnings == ["the patcher didn't run"]
@@ -130,7 +129,7 @@ def test_worker_surfaces_each_notice(monkeypatch):
     assert all(kw.get("markup") is False for _m, kw in log.notices)
 
 
-def test_worker_posts_progress_instead_of_calling_from_the_thread(monkeypatch):
+async def test_worker_posts_progress_instead_of_calling_from_the_thread(monkeypatch):
     """The core reports from the copy thread AND this one; only post_message is safe on both."""
     app, log = _provision_app(monkeypatch, provision_running=True)
     monkeypatch.setattr(tui.servers, "server_label", lambda slug, env: "Project Lazarus")
@@ -142,7 +141,7 @@ def test_worker_posts_progress_instead_of_calling_from_the_thread(monkeypatch):
 
     monkeypatch.setattr(tui.provision, "provision", reporting)
     body = tui.Redfetch._provision_worker.__wrapped__
-    asyncio.run(body(app, _provision_payload(), env="EMU", switch_after=False))
+    await body(app, _provision_payload(), env="EMU", switch_after=False)
 
     progress = [m for m in log.posted if isinstance(m, tui_servers.ProvisionProgress)]
     assert [(m.label, m.fraction) for m in progress] == [
@@ -205,7 +204,7 @@ def test_nothing_else_starts_during_a_provision(handler, worker):
     assert started == [] and not (app.is_updating or app.interface_running)
 
 
-def test_clearing_the_download_cache_unlocks_the_app_again(monkeypatch):
+async def test_clearing_the_download_cache_unlocks_the_app_again(monkeypatch):
     """is_updating locks every update, setting and client switch."""
     async def reset(db_path):
         pass
@@ -214,7 +213,7 @@ def test_clearing_the_download_cache_unlocks_the_app_again(monkeypatch):
     monkeypatch.setattr(tui.store, "reset_download_dates_async", reset)
     app = SimpleNamespace(current_env="EMU", is_updating=True, notify=lambda *a, **k: None,
                           forget_update_count=lambda: None)
-    asyncio.run(tui.Redfetch._reset_downloads_worker.__wrapped__(app))
+    await tui.Redfetch._reset_downloads_worker.__wrapped__(app)
     assert app.is_updating is False
 
 
