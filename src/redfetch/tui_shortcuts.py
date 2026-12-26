@@ -86,6 +86,7 @@ class ShortcutRows(HorizontalGroup):
             button = self.query_one(f"#open_{openable.key}", Button)
             button.disabled = not shortcuts.openable_available(openable)
             button.tooltip = Content(shortcuts.openable_tooltip(openable))
+        self.app.hints_changed_signal.publish(None)
 
     @on(Button.Pressed, ".executable")
     def handle_run_pressed(self, event: Button.Pressed) -> None:

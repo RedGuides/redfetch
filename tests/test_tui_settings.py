@@ -219,7 +219,7 @@ async def test_a_wide_settings_tab_says_what_each_is_for(app, width, described):
 async def test_a_narrow_settings_tab_shortens_and_stacks(app):
     """40 wide as drawn: shorter names in a narrower column, and no Detect, so a path keeps some
     room. What starts with MacroQuest goes under its name, and in two columns where a line
-    can't hold it: RoF2 has four, and the other clients' three need 34 cells. "Custom" was cut
+    can't hold it: RoF2's three need 40 cells, and the other clients' three need 34. "Custom" was cut
     to "Cust" at 40x10, where the scrollbar leaves them 32. At 64 wide the three fit beside
     the name."""
     async with app.run_test(size=(40, 40)) as pilot:
@@ -239,11 +239,15 @@ async def test_a_narrow_settings_tab_shortens_and_stacks(app):
         def rows():
             return sorted({box.y - name.region.y for box in boxes()})
 
-        assert (len(boxes()), len({box.x for box in boxes()}), rows()) == (4, 2, [1, 2])
+        def labels():
+            return [str(box.label) for box in launch.query(Checkbox) if box.display]
+
+        assert labels() == ["EQBCS", "Emu patcher", "Custom"]
+        assert (len({box.x for box in boxes()}), rows()) == (2, [1, 2])
         assert all(tab.region.contains_region(box) for box in boxes())
 
         app.current_env = "LIVE"
-        await _until(pilot, lambda: (len(boxes()), rows()) == (3, [1, 2]))
+        await _until(pilot, lambda: (labels(), rows()) == (["EQBCS", "MySEQ", "Custom"], [1, 2]))
         assert all(tab.region.contains_region(box) for box in boxes())
 
         await pilot.resize_terminal(64, 40)

@@ -378,6 +378,7 @@ class FetchTab(ScrollableContainer):
         self.query_one("#resource_id_input", Input).disabled = (
             app.settings_busy or not app.download_folder
         )
+        app.hints_changed_signal.publish(None)
 
     #
     # Event handlers for widgets on this tab

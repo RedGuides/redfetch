@@ -293,8 +293,8 @@ class SettingsTab(VerticalScroll):
         self._recompute()
 
     def on_show(self) -> None:
-        self._recompute()  # the RoF2 copy may have been chosen on Servers
-        self._refresh_desktop_shortcut()  # and the shortcut deleted from the Desktop
+        # The RoF2 copy may have been chosen on Servers, or the shortcut deleted from the Desktop.
+        self._recompute()
 
     def on_resize(self, event: events.Resize) -> None:
         self.set_class(event.size.width >= DESCRIBED, "-described")
@@ -363,6 +363,7 @@ class SettingsTab(VerticalScroll):
         myseq_id = utils.get_current_myseq_id()
         self.query_one("#maps_row", Setting).needs("" if app.eq_path else "Needs an EverQuest folder")
         self.query_one("#myseq_row", Setting).needs("" if myseq_id else "Not for this client")
+        self.query_one("#launch_myseq", Checkbox).display = bool(myseq_id)
 
         launching = set(shortcuts.get_post_update_targets(env))
         # prevent() keeps these refreshes from saving the settings.
@@ -376,6 +377,8 @@ class SettingsTab(VerticalScroll):
             self.query_one("#auto_update", Switch).value = utils.is_auto_update_enabled()
             self.query_one("#staff_picks", Switch).value = staff_picks_enabled(env)
             self.query_one("#myseq", Switch).value = myseq_enabled(env)
+            if sys.platform == "win32":
+                self.query_one("#desktop_shortcut", Switch).value = desktop_shortcut.get_shortcut_path().exists()
 
         with self.prevent(Select.Changed):
             self.query_one("#eq_maps", Select).value = app.get_current_eq_maps_value()
@@ -393,19 +396,6 @@ class SettingsTab(VerticalScroll):
         # Watchers can fire mid-teardown, after the children are gone.
         if self.children:
             self._recompute()
-
-    def _refresh_desktop_shortcut(self) -> None:
-        """Match the switch to whether the shortcut is on the Desktop."""
-        if sys.platform != "win32":
-            return
-        try:
-            shortcut_switch = self.query_one("#desktop_shortcut", Switch)
-        except Exception:
-            return
-        exists = desktop_shortcut.get_shortcut_path().exists()
-        if shortcut_switch.value != exists:
-            with self.prevent(Switch.Changed):
-                shortcut_switch.value = exists
 
     #
     # Event handlers for widgets on this tab

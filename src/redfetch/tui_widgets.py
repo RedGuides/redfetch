@@ -61,18 +61,21 @@ class ItemHelpPanel(HelpPanel):
         yield from super().compose()
 
     def on_mount(self) -> None:
-        # These change tooltips while their item keeps the focus.
-        for attr in ("update_count", "is_updating", "current_env", "active_server"):
-            self.watch(self.app, attr, self.refresh_help, init=False)
+        # A tab can change a tooltip while its item keeps the focus.
+        self.app.hints_changed_signal.subscribe(self, lambda _: self.show_tooltip())
 
     def refresh_help(self) -> None:
         self.update_help(self.screen.focused)
 
     def update_help(self, focused_widget: Widget | None) -> None:
         super().update_help(focused_widget)
+        self.show_tooltip()
+
+    def show_tooltip(self) -> None:
+        """Show the focused item's tooltip, or hide the box when it has none."""
         if not self.app.app_focus or not self.screen.is_active:
             return
-        tooltip = item_text(focused_widget, "tooltip")
+        tooltip = item_text(self.screen.focused, "tooltip")
         for box in self.query("#item_tooltip").results(Static):
             box.display = tooltip is not None
             box.update(tooltip or "")
@@ -83,14 +86,11 @@ class HintLine(Static):
 
     def on_mount(self) -> None:
         self.watch(self.screen, "focused", self.describe)
-        # These change a hint while its item keeps the focus. The tab catches up first.
-        for attr in ("current_env", "active_server"):
-            self.watch(self.app, attr, lambda: self.call_after_refresh(self.describe), init=False)
+        # A tab can change a hint while its item keeps the focus.
+        self.app.hints_changed_signal.subscribe(self, lambda _: self.describe())
 
     def describe(self) -> None:
         """Describe whatever has the focus now."""
-        if not self.is_attached:  # the tab may have rebuilt itself since
-            return
         focused = self.screen.focused
         inside = focused is not None and self.parent in focused.ancestors
         self.update((inside and item_text(focused, "hint", "tooltip")) or "")

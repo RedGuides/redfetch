@@ -516,7 +516,7 @@ class ServersTab(VerticalScroll):
             "Forget this server's settings. Nothing on disk is deleted."
             if known else "Remove this server from settings. Nothing on disk is deleted."
         )
-        self.query_one(HintLine).describe()
+        app.hints_changed_signal.publish(None)
 
     def _shown(self) -> servers.ServerContext:
         """The server the panel is about."""

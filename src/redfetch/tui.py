@@ -20,6 +20,7 @@ from textual.widgets import Footer, Button, ContentSwitcher, Input, Label, Selec
 from textual.reactive import reactive
 from textual.worker import WorkerState, WorkerFailed, get_current_worker
 from textual.screen import Screen
+from textual.signal import Signal
 from textual.widget import Widget
 
 # local
@@ -173,6 +174,8 @@ class Redfetch(App):
 
     def __init__(self) -> None:
         super().__init__()
+        # A tab publishes this after changing its hints or tooltips.
+        self.hints_changed_signal = Signal[None](self, "hints-changed")
         # Set before compose: the tabs read these, and widgets with a CSS transition miss a later theme.
         self.set_reactive(Redfetch.current_env, config.settings.ENV)
         self.load_env_state()

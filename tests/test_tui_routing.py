@@ -29,6 +29,7 @@ class FakeApp(SimpleNamespace):
     is_updating = interface_running = provision_running = False
     patcher_install_running = laa_enable_running = False
     server_files_eqpath = ""
+    hints_changed_signal = SimpleNamespace(publish=lambda _: None)
     updates_busy = tui.Redfetch.updates_busy
     settings_busy = tui.Redfetch.settings_busy
     server_files_busy = tui.Redfetch.server_files_busy
