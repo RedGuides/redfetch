@@ -557,8 +557,8 @@ def test_a_row_ends_in_its_chip_and_cuts_a_long_name():
 def test_a_server_counts_what_is_left_to_do(tmp_path):
     """Its folder, its patcher and 4GB memory: each is done, left to do, or neither. The count
     of what's left is the chip in the list and the sentence on the panel."""
-    def server_checks(context):
-        return tui_servers.server_checks(context, tui.laa.status(context.eqpath))
+    def server_checks(context, playing=False):
+        return tui_servers.server_checks(context, tui.laa.status(context.eqpath), playing=playing)
 
     folder = _laa_folder(tmp_path)
     checks = server_checks(_context(tmp_path, eqpath=str(folder)))
@@ -568,12 +568,22 @@ def test_a_server_counts_what_is_left_to_do(tmp_path):
     (folder / "eqgame.exe").write_bytes(_pe_bytes(laa_on=True))
     assert server_checks(_context(tmp_path, eqpath=str(folder))) == (True, True, True)
 
-    # No patcher to get, and a folder with no game in it to flag: neither is something to do.
+    # No patcher to get, and no game to flag: neither is something to do. A folder with no
+    # game in it is, though, and so is one that has gone.
     plain = tmp_path / "not-eq"
     plain.mkdir()
     bare = tui.servers.ServerContext(label="Any emu server", eqpath=str(plain))
-    assert server_checks(bare) == (True, None, None)
-    assert server_checks(tui.servers.ServerContext("Any emu server", "")) == (False, None, None)
+    assert server_checks(bare) == (False, None, None)
+    gone = tui.servers.ServerContext(label="Any emu server", eqpath=str(tmp_path / "gone"))
+    assert server_checks(gone) == (False, None, None)
+
+    # A setup with no folder isn't in use, so it has nothing to do until it's the one you're on.
+    unused = tui.servers.ServerContext("Any emu server", "")
+    assert server_checks(unused) == (None, None, None)
+    assert server_checks(unused, playing=True) == (False, None, None)
+    row = tui_servers.ServerRow(tui.BARE_SETUP_ID, "Any emu server", "ready")
+    about = tui_servers.panel_about(row, server_checks(unused), False)
+    assert about == "It needs an EverQuest folder."
 
 
 # --- the startup count, the theme key, Fetch's layouts and a path's end -------------

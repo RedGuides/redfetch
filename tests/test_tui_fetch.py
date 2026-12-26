@@ -220,6 +220,12 @@ async def test_changing_what_there_is_to_fetch_forgets_the_count(app, tmp_path, 
     """With maps just turned on, a folder changed or the download cache cleared, the card went
     on saying "Everything is up to date" and the big button started MacroQuest."""
     monkeypatch.setattr(tui.store, "reset_download_dates_async", AsyncMock())
+    monkeypatch.setattr(tui.Redfetch, "run_synchronization", AsyncMock(return_value=UPDATED))
+
+    def update_one():
+        app.query_one("#resource_id_input", Input).value = "123"
+        app.handle_update_resource_id()
+
     async with app.run_test(size=SIZE) as pilot:
         await pilot.pause()
         app.query_one(TabbedContent).active = "settings"
@@ -228,6 +234,7 @@ async def test_changing_what_there_is_to_fetch_forgets_the_count(app, tmp_path, 
                    for switch in ("navmesh", "ui_downloads", "staff_picks")]
         changes.append(lambda: setattr(app.query_one("#eq_maps", Select), "value", "all"))
         changes.append(app.action_reset_downloads)
+        changes.append(update_one)  # it may have been one of those waiting
         changes.append(lambda: app.set_vvmq_path(str(tmp_path)))
         changes.append(lambda: app.set_vvmq_path(""))  # what Default does
         changes.append(lambda: app.set_dl_path(str(tmp_path / "EQ")))

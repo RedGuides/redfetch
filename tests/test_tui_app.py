@@ -166,6 +166,18 @@ async def test_quitting_during_a_single_update_exits_cleanly(app, monkeypatch):
     assert app.return_code == 0
 
 
+async def test_quitting_during_a_server_setup_exits_cleanly(app, monkeypatch, tmp_path):
+    """Marking the setup as over refreshes the footer too, and raised the same "No screens on
+    stack" when the copy outlived the screens."""
+    busy, closed = asyncio.Event(), asyncio.Event()
+    made = SimpleNamespace(notices=[])
+    monkeypatch.setattr(tui.provision, "provision", _slow_to_stop(busy, closed, made))
+    payload = {"slug": "takp", "label": "", "source": str(tmp_path), "destination": str(tmp_path / "new"),
+               "patcher_url": "", "patcher_exe": ""}
+    await _quit_during(app, lambda: app.provision_server(payload), busy, closed)
+    assert app.return_code == 0
+
+
 async def test_a_finished_update_is_reported_under_a_dialog(app, monkeypatch):
     """The result used to be dropped: no toast, and the button kept advertising updates
     that were already in."""

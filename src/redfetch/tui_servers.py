@@ -14,6 +14,7 @@ from textual.widgets.option_list import Option
 
 # local
 from redfetch import config
+from redfetch import detecteq
 from redfetch import laa
 from redfetch import patcher
 from redfetch import provision
@@ -70,16 +71,18 @@ class ProvisionProgress(Message):
 class Checks(NamedTuple):
     """Whether a server's folder, patcher and 4GB memory are done (True), left to do (False) or neither (None)."""
 
-    folder: bool
+    folder: bool | None
     patcher: bool | None
     memory: bool | None
 
 
-def server_checks(context: servers.ServerContext, memory: laa.LaaStatus) -> Checks:
+def server_checks(context: servers.ServerContext, memory: laa.LaaStatus, *, playing: bool) -> Checks:
     """Which of the server's checklist items are done."""
     has_patcher = bool(context.patcher_url or context.patcher_exe)
+    # A setup with no folder isn't in use, unless it's the one you're on.
+    in_use = playing or bool(context.eqpath.strip())
     return Checks(
-        folder=bool(context.eqpath.strip()),
+        folder=detecteq.is_valid_eq_dir(context.eqpath) if in_use else None,
         patcher=patcher.is_installed(context) if has_patcher else None,
         memory={laa.LaaState.ON: True, laa.LaaState.OFF: False}.get(memory.state),
     )
@@ -176,9 +179,8 @@ def row_context(row: ServerRow, env: str) -> servers.ServerContext:
 def ready_row(slug: str, label: str, eqpath: str, env: str) -> ServerRow:
     """A row for a server that's set up and isn't the one you're on, counting what's left to do there."""
     row = ServerRow(slug, label, "ready", eqpath)
-    checks = server_checks(row_context(row, env), laa.status(eqpath))
-    # A bare setup with no folder isn't in use.
-    return row._replace(todo=checks.count(False) if eqpath else 0)
+    checks = server_checks(row_context(row, env), laa.status(eqpath), playing=False)
+    return row._replace(todo=checks.count(False))
 
 
 def server_rows(env: str, eq_path: str, setting_up: str,
@@ -243,6 +245,8 @@ def panel_about(row: ServerRow, checks: Checks, making: bool) -> str:
     if row.state in NOT_SET_UP:
         gets = "folder, maps and patcher" if checks.patcher is not None else "folder and maps"
         return f"Set it up with its own EverQuest {gets}."
+    if checks.folder is None:
+        return "It needs an EverQuest folder."
     left = checks.count(False)
     if not left:
         return "Ready to play."
@@ -473,7 +477,7 @@ class ServersTab(VerticalScroll):
         self.query_one("#server_switch", Button).label = Content(f"Switch to {context.label}")
 
         memory = laa.status(context.eqpath)
-        checks = server_checks(context, memory)
+        checks = server_checks(context, memory, playing=playing)
         self.query_one("#server_about", Label).update(panel_about(row, checks, setup.making))
 
         for name, done in zip(("server_eq_path", "patcher", "laa"), checks):

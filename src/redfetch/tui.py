@@ -396,6 +396,11 @@ class Redfetch(App):
             return False
         return True
 
+    def refresh_bindings(self) -> None:
+        """Update the footer's keys, unless the app has closed."""
+        if self.is_running:
+            super().refresh_bindings()
+
     #
     # Folders, each named for its row on Settings
     #
@@ -995,6 +1000,8 @@ class Redfetch(App):
             return
         if self._report_outcome(outcome) != "error":
             self.query_one("#resource_id_input", Input).value = ""
+        if outcome:
+            self.forget_update_count()  # it may have been one of those counted
 
     def action_reset_downloads(self) -> None:
         if self.updates_busy:
@@ -1045,8 +1052,7 @@ class Redfetch(App):
             traceback.print_exc()
             self.notify(f"Couldn't run the RedGuides interface: {exc}", severity="error", markup=False)
         finally:
-            if self.is_running:  # on quit, the screens can be gone before the server has closed
-                self.interface_running = False
+            self.interface_running = False
 
     @work
     async def load_startup_status(self):
@@ -1055,8 +1061,7 @@ class Redfetch(App):
         try:
             await self._load_startup_status()
         finally:
-            if self.is_running:  # quitting cancels this, and the tabs are gone
-                self.counting = False
+            self.counting = False
 
     async def _load_startup_status(self) -> None:
         try:
