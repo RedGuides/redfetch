@@ -274,7 +274,7 @@ class SettingsTab(VerticalScroll):
             )
             yield Setting(
                 "Uninstall",
-                Button("Uninstall", id="uninstall", compact=True, action="app.uninstall"),
+                Button("Uninstall", id="uninstall", variant="error", compact=True, action="app.uninstall"),
                 about="Removes redfetch and walks you through cleanup",
             )
         with VerticalGroup(id="account_settings", classes="settings_section") as section:

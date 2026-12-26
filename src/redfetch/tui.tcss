@@ -593,8 +593,11 @@ Setting.-unavailable {
     }
 }
 
-#uninstall {
-    color: $text-error;
+SettingsTab Button {
+    background: $foreground 15%;
+    &:enabled:blur:hover {
+        background: $foreground 25%;
+    }
 }
 
 SettingsTab Switch {
@@ -652,8 +655,7 @@ FolderValue, StatusValue {
 /* The account's links */
 SettingsTab Link {
     margin-left: 2;
-    color: $text-muted;
-    text-style: none;
+    color: $foreground 80%;
     &:first-child {
         margin-left: 0;
     }
@@ -1262,7 +1264,8 @@ RenameServerScreen Input {
    these as heavy as the filled buttons' rule. */
 
 Notice Button:focus, Notice Link:focus,
-.shortcut_column Button:focus, SettingsTab Link:focus, QuestionScreen Link:focus,
+.shortcut_column Button:focus, QuestionScreen Link:focus,
+SettingsTab Link:focus, SettingsTab Button.-textual-compact:focus,
 #server_add:focus, Check Button.-textual-compact:focus, ServerFoot Button.-textual-compact:focus {
     color: $block-cursor-foreground;
     background: $block-cursor-background;
