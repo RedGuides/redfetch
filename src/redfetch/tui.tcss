@@ -86,6 +86,11 @@ TabPane {
     height: 1fr;
 }
 
+/* A tab's content keeps to its width, in the middle of a wider window */
+#fetch_top, #shortcuts_scroll, #settings_scroll, #servers_scroll {
+    align-horizontal: center;
+}
+
 /* Narrow windows trade margin and the server dropdown for content */
 Screen.-narrow {
     TabbedContent, #terminal_notice {
@@ -336,7 +341,6 @@ Screen.-tiny {
 #fetch_scroll.-columns {
     #fetch_top {
         layout: horizontal;
-        align-horizontal: center;
     }
     #fetch_card {
         width: $card;
@@ -345,6 +349,14 @@ Screen.-tiny {
         max-width: 34;
         margin: 2 0 0 4;
     }
+}
+
+/* A window too low for one column has room beside the card for two, or for three */
+#fetch_scroll.-low #fetch_more {
+    max-width: $card;
+}
+#fetch_scroll.-flat #fetch_more, #shortcut_rows.-spread {
+    max-width: 80;
 }
 
 /* The biggest windows: the log runs under the card and shortcuts */
@@ -357,11 +369,11 @@ Screen.-tiny {
 
 .shortcut_column {
     &.-run {
-        min-width: 20;
+        min-width: 22;
         margin-right: 2;
     }
     &.-open {
-        min-width: 24;
+        min-width: 26;
     }
 }
 
@@ -387,6 +399,25 @@ ShortcutRows.-stacked {
     layout: vertical;
     .shortcut_column.-run {
         margin: 0 0 1 0;
+    }
+}
+
+/* In three columns the folders and the files have one each */
+ShortcutRows.-spread {
+    .shortcut_column.-open {
+        layout: horizontal;
+        width: 2fr;
+        min-width: 50;
+    }
+    .shortcut_group.-folder {
+        min-width: 22;
+        margin-right: 2;
+    }
+    .shortcut_group.-file {
+        min-width: 26;
+    }
+    .shortcut_heading.-file {
+        margin-top: 0;
     }
 }
 
@@ -491,10 +522,6 @@ Screen.-narrow, Screen.-medium {
 }
 
 /* Settings: sections of one-line rows, each a name, then its control */
-
-#settings_scroll {
-    align-horizontal: center;
-}
 
 #settings_locked {
     dock: top;
@@ -731,11 +758,6 @@ Setting.-folder .setting_name, #settings_scroll.-described .setting_name {
 }
 
 /* Servers: the list, and a panel about the highlighted server, beside it or under it */
-
-/* Like Settings, the page keeps to its width in the middle of a bigger window */
-#servers_scroll {
-    align-horizontal: center;
-}
 
 #servers_body, #dx9_notice {
     max-width: $page;

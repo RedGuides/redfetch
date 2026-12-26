@@ -50,6 +50,9 @@ async def test_the_card_fits_its_window(app, size):
 @pytest.mark.parametrize("size, layout, tabs", [
     ((64, 18), "card", "Fetch|Log|Shortcuts|Servers|Settings"),
     ((64, 40), "stack", "Fetch|Log|Servers|Settings"),
+    ((142, 13), "flat", "Fetch|Log|Servers|Settings"),
+    ((118, 18), "low", "Fetch|Log|Servers|Settings"),
+    ((200, 20), "low", "Fetch|Log|Servers|Settings"),
     ((94, 25), "columns", "Fetch|Log|Servers|Settings"),
     ((120, 30), "columns", "Fetch|Log|Servers|Settings"),
     ((160, 45), "full", "Fetch|Servers|Settings"),
@@ -57,7 +60,8 @@ async def test_the_card_fits_its_window(app, size):
 async def test_a_bigger_window_adds_to_fetch(app, size, layout, tabs):
     """The count drawn big, the box for one resource and the shortcuts, with nothing cut off
     and nothing to scroll. Under the card the shortcuts are in two columns. Beside it they are
-    one, and the card and the column are in the middle as a pair. A tab has no purpose once
+    one, or two or three in a window too low for fewer, and the card and the shortcuts are in
+    the middle as a pair. A tab has no purpose once
     Fetch shows its content. The box is there from a 20-row window, at any width, and the
     palette offers to update one resource only where it is."""
     async with app.run_test(size=size) as pilot:
@@ -84,7 +88,8 @@ async def test_a_bigger_window_adds_to_fetch(app, size, layout, tabs):
 
         sentence = app.query_one("#fetch_sentence").region
         assert sentence.y == app.query_one("#fetch_digits").region.bottom
-        assert app.query_one("#update_watched").region.y == sentence.bottom + 1
+        gap = 0 if size[1] < 18 else 1  # a tiny window has no blank rows
+        assert app.query_one("#update_watched").region.y == sentence.bottom + gap
         shortcuts = [button for button in app.query("#fetch_shortcuts Button") if button.display]
         assert len(shortcuts) > 10
         for widget in (*app.query("#fetch_more Label"), *shortcuts):
@@ -94,15 +99,16 @@ async def test_a_bigger_window_adds_to_fetch(app, size, layout, tabs):
             text = widget.label if isinstance(widget, Button) else widget.render()
             assert widget.content_size.width >= text.cell_length, text
         card, column = app.query_one("#fetch_card").region, app.query_one("#fetch_more").region
-        rows = app.query_one("#fetch_shortcuts").region
+        rows = app.query_one("#fetch_shortcuts")
         room = app.query_one("#fetch_top").region
         if layout == "stack":
             assert (column.x, column.width) == (card.x, card.width) and column.y > card.bottom
         else:
             assert column.x > card.right
             assert abs((card.x - room.x) - (room.right - column.right)) <= 1
-        assert (rows.x, rows.y, rows.width) == (column.x, column.y, column.width)
-        assert app.query_one("#fetch_shortcuts").has_class("-stacked") is (layout != "stack")
+        assert (rows.region.x, rows.region.y, rows.region.width) == (column.x, column.y, column.width)
+        assert rows.has_class("-stacked") is (layout in ("columns", "full"))
+        assert rows.has_class("-spread") is (layout == "flat")
 
 
 async def test_resizing_moves_things_without_rebuilding_them(app, monkeypatch):

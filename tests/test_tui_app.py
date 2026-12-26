@@ -1306,6 +1306,29 @@ async def test_a_hint_follows_what_its_shortcut_points_at(app):
         await _until(pilot, lambda: _hint(app, "shortcuts") == "Currently pointed at login.takp.example:6000.")
 
 
+@pytest.mark.parametrize("size, columns, scrolls", [
+    ((90, 30), 1, False), ((64, 18), 2, False), ((83, 15), 2, False), ((83, 14), 3, False),
+    ((120, 14), 3, False), ((81, 14), 1, True), ((64, 12), 1, True), ((40, 10), 1, True),
+])
+async def test_the_shortcuts_tab_has_as_few_columns_as_fit(app, size, columns, scrolls):
+    """As beside Fetch's card: one column where it fits whole, or else two, or else three. A
+    window too small for any has the one column, and scrolls. No shortcut is cut off at the
+    side, and the rows are in the middle of a window wider than they are."""
+    async with app.run_test(size=size) as pilot:
+        await pilot.pause()
+        app.query_one(TabbedContent).active = "shortcuts"
+        await pilot.pause()
+        tab, rows = app.query_one(tui.ShortcutsTab), app.query_one("#shortcut_rows")
+        await _until(pilot, lambda: rows.region)
+        assert (rows.has_class("-stacked"), rows.has_class("-spread")) == (columns == 1, columns == 3)
+        assert (tab.max_scroll_x, tab.max_scroll_y > 0) == (0, scrolls)
+        for button in rows.query(Button):
+            if button.display:
+                assert tab.region.x <= button.region.x and button.region.right <= tab.region.right, button
+        if not scrolls:  # a scrollbar takes its cells from the right, and one column keeps two clear of it
+            assert abs((rows.region.x - tab.region.x) - (tab.region.right - rows.region.right)) <= 2
+
+
 async def test_a_small_window_stacks_the_shortcuts(app):
     """40x10: one column, what to open under what to run, and the rest a scroll down. There's
     no row to spare for the line about the focused one. A taller window has it, and the last

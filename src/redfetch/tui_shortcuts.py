@@ -4,6 +4,7 @@ from textual import events, on
 from textual.app import ComposeResult
 from textual.containers import HorizontalGroup, ScrollableContainer, VerticalGroup
 from textual.content import Content
+from textual.geometry import Size
 from textual.widgets import Button, Label
 
 # local
@@ -21,7 +22,8 @@ These work from the command line too, e.g. `redfetch run vvmq`
 WATCHED = ("is_updating", "download_folder", "eq_path", "current_env",
            "active_server", "provision_running", "patcher_install_running")
 
-TWO_COLUMN_WIDTH = 46
+# The room the shortcuts need in one, two and three columns.
+ROOM = {1: Size(26, 19), 2: Size(50, 11), 3: Size(74, 7)}
 
 
 def icon_first(label: str) -> Content:
@@ -31,7 +33,7 @@ def icon_first(label: str) -> Content:
 
 
 class ShortcutRows(HorizontalGroup):
-    """The shortcut buttons, in two columns where they fit."""
+    """The shortcut buttons, in as many columns as their tab asks for."""
 
     HELP = HELP
 
@@ -47,15 +49,16 @@ class ShortcutRows(HorizontalGroup):
                 )
         with VerticalGroup(classes="shortcut_column -open"):
             for css, heading in (("folder", "OPEN A FOLDER 📁"), ("file", "OPEN A FILE 📎")):
-                yield Label(heading, classes=f"shortcut_heading -{css}")
-                for openable in shortcuts.OPENABLES:
-                    if openable.css == css:
-                        yield Button(
-                            icon_first(openable.label),
-                            id=f"open_{openable.key}",
-                            classes=css,
-                            compact=True,
-                        )
+                with VerticalGroup(classes=f"shortcut_group -{css}"):
+                    yield Label(heading, classes=f"shortcut_heading -{css}")
+                    for openable in shortcuts.OPENABLES:
+                        if openable.css == css:
+                            yield Button(
+                                icon_first(openable.label),
+                                id=f"open_{openable.key}",
+                                classes=css,
+                                compact=True,
+                            )
 
     def on_mount(self) -> None:
         for attr in WATCHED:
@@ -65,8 +68,10 @@ class ShortcutRows(HorizontalGroup):
     def on_show(self) -> None:
         self._recompute()  # files may have come or gone since
 
-    def on_resize(self, event: events.Resize) -> None:
-        self.set_class(event.size.width < TWO_COLUMN_WIDTH, "-stacked")
+    def in_columns(self, columns: int) -> None:
+        """Put the shortcuts in one, two or three columns."""
+        self.set_class(columns == 1, "-stacked")
+        self.set_class(columns == 3, "-spread")
 
     def _recompute(self) -> None:
         """Bring each shortcut up to date: its tooltip, and whether it's shown and enabled."""
@@ -74,7 +79,7 @@ class ShortcutRows(HorizontalGroup):
         for runnable in shortcuts.RUNNABLES:
             button = self.query_one(f"#run_{runnable.key}", Button)
             button.tooltip = Content(shortcuts.runnable_tooltip(runnable))
-            button.hint = Content(runnable.tooltip)  # the row already names the exe
+            button.hint = Content(runnable.tooltip)  # the exe's name doesn't fit the line
             button.display = shortcuts.runnable_visible(runnable)
             button.disabled = not shortcuts.runnable_available(runnable)
         for openable in shortcuts.OPENABLES:
@@ -99,3 +104,11 @@ class ShortcutsTab(ScrollableContainer):
     def compose(self) -> ComposeResult:
         yield ShortcutRows(id="shortcut_rows")
         yield HintLine()
+
+    def on_resize(self, event: events.Resize) -> None:
+        hint = 0 if self.screen.has_class("-tiny") else 1  # a tiny window has no hint line
+        room = event.size - (0, hint)
+        fit = (columns for columns, needs in ROOM.items()
+               if room.width >= needs.width and room.height >= needs.height)
+        # As few columns as fit whole, or else one, which scrolls.
+        self.query_one(ShortcutRows).in_columns(next(fit, 1))

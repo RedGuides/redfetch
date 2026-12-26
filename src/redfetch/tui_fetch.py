@@ -25,7 +25,7 @@ from redfetch import net
 from redfetch import shortcuts
 from redfetch import utils
 from redfetch.tui_log import LogPanel
-from redfetch.tui_shortcuts import ShortcutRows
+from redfetch.tui_shortcuts import ROOM, ShortcutRows
 from redfetch.tui_widgets import CHECKBOX_CELLS, first_fit, level_words
 
 
@@ -44,12 +44,20 @@ UPDATE_TOOLTIP = (
 AUTO_RUN_LABEL = "Start Very Vanilla MQ when it's done"
 AUTO_RUN_LABEL_NARROW = "Start VV MQ when it's done"
 CARD_WIDTH = 56  # $card in tui.tcss
-# Room the shortcuts need: beside the card, or under it.
-COLUMN_WIDTH, COLUMN_HEIGHT, STACK_HEIGHT = 30, 21, 36
+# Beside the card the shortcuts start four cells past it and two rows down.
+PAST_CARD = (CARD_WIDTH + 4, 2)
+# Layouts with the shortcuts beside the card: the columns they're in, and the room that takes.
+# The first that fits wins, so a lower window has them in more columns.
+BESIDE = {
+    "full": (1, Size(150, 36)),  # with the log in a band under the card and shortcuts
+    "columns": (1, ROOM[1] + PAST_CARD),
+    "low": (2, ROOM[2] + PAST_CARD),
+    "flat": (3, ROOM[3] + PAST_CARD),
+}
+# The height the shortcuts need under the card.
+STACK_HEIGHT = 36
 # The height the card needs to keep "Update just one".
 SINGLE_HEIGHT = 16
-# The room the log needs for a band under the card and shortcuts.
-FULL_WIDTH, FULL_HEIGHT = 150, 36
 
 VVMQ = shortcuts.find_runnable("vvmq")
 
@@ -99,11 +107,10 @@ class CardState(NamedTuple):
 
 
 def fetch_layout(room: Size) -> str:
-    """Pick the Fetch layout that fits: "card", "stack", "columns" or "full"."""
-    if room.width >= FULL_WIDTH and room.height >= FULL_HEIGHT:
-        return "full"
-    if room.width >= CARD_WIDTH + COLUMN_WIDTH and room.height >= COLUMN_HEIGHT:
-        return "columns"
+    """Pick the Fetch layout that fits: one of BESIDE, or else "stack" or "card"."""
+    for layout, (_, needs) in BESIDE.items():
+        if room.width >= needs.width and room.height >= needs.height:
+            return layout
     if room.width >= CARD_WIDTH and room.height >= STACK_HEIGHT:
         return "stack"
     return "card"
@@ -325,8 +332,11 @@ class FetchTab(ScrollableContainer):
         """Apply current app state to widgets."""
         app = self.app
         self.set_class(app.fetch_layout != "card", "-roomy")
-        self.set_class(app.fetch_layout in ("columns", "full"), "-columns")
-        self.set_class(app.fetch_layout == "full", "-full")
+        self.set_class(app.fetch_layout in BESIDE, "-columns")
+        for layout in ("low", "flat", "full"):
+            self.set_class(app.fetch_layout == layout, f"-{layout}")
+        columns, _ = BESIDE.get(app.fetch_layout, (2, None))  # under the card they're in two
+        self.query_one(ShortcutRows).in_columns(columns)
         state = self._card_state()
         self._press = state.press
 
