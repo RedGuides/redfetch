@@ -14,7 +14,8 @@ class PrintCapturingLog(Log):
 
     def on_mount(self) -> None:
         self.begin_capture_print()
-        self.anchor()  # stay at the end even when written to while hidden
+        self.anchor()  # stay at the end, even while hidden, until a search or the user scrolls away
+        self.auto_scroll = False
 
     def on_print(self, event: Print) -> None:
         self.write(event.text)
@@ -26,7 +27,7 @@ class LogPanel(Vertical):
     HELP = """
     What redfetch has done since it started.
 
-    Press Enter in the search box to find a match, then `n` and `N` step through the rest.
+    Press Enter in the search box to find the newest match, and again for the one before it.
     """
 
     BINDINGS = [
@@ -71,13 +72,17 @@ class LogPanel(Vertical):
             )
         yield PrintCapturingLog(id="fetch_log")
 
-    _search_row = -1  # the log line the last search landed on
+    _search_row = -1  # the log line the last search landed on, or -1 before the first
 
     def focus_search(self) -> None:
         self.query_one("#log_search", Input).focus()
 
+    @on(Input.Changed, "#log_search")
+    def _restart_search(self) -> None:
+        self._search_row = -1
+
     def _step_search(self, delta: int) -> None:
-        """Highlight the next match below (1) or above (-1) the last one, wrapping around."""
+        """Highlight the next match above (1) or below (-1) the last one, wrapping around."""
         term = self.query_one("#log_search", Input).value
         if not term:
             self.app.notify("Enter a search term first.")
@@ -89,9 +94,9 @@ class LogPanel(Vertical):
             return
         last = self._search_row
         if delta > 0:
-            row = next((r for r in rows if r > last), rows[0])
-        else:
             row = next((r for r in reversed(rows) if r < last), rows[-1])
+        else:
+            row = next((r for r in rows if r > last), rows[0])
         self._search_row = row
 
         log.scroll_to(y=row, animate=False, immediate=True)
