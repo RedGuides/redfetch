@@ -225,12 +225,12 @@ async def test_a_narrow_settings_tab_shortens_and_stacks(app):
     async with app.run_test(size=(40, 40)) as pilot:
         await pilot.pause()
         tab = await _settings(pilot, app, 38)
-        names = [str(row.query_one(".setting_name").render()) for row in tab.query("Setting.-folder")]
+        names = [str(row.query_one(".setting_name").render()) for row in tab.query("Setting.-filling")]
         assert names == ["EverQuest", "VV MQ", "Downloads", "RoF2 copy"]
         assert not any(button.region for button in tab.query("#detect_eq_path"))
         assert (tab.max_scroll_x, tab.max_scroll_y) == (0, 0)
 
-        launch = tab.query_one("#post_update_launch")
+        launch = tab.query_one("LaunchSetting")
         name = launch.query_one(".setting_name")
 
         def boxes():

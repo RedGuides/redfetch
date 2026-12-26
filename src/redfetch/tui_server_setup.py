@@ -40,14 +40,15 @@ class Choice(Check):
         box = (Input(compact=True, select_on_focus=False),) if typed else ()
         super().__init__(
             name, FolderValue("Not chosen", id=key), *box,
-            Button("Choose", id=f"{key}_change", compact=True),
-            id=f"{key}_row", classes="-folder -unchosen",
+            Button("Choose", id=f"{key}_change", variant="warning", compact=True),
+            id=f"{key}_row", classes="-filling",
         )
 
     def watch_value(self, value: str) -> None:
         self.query_one(FolderValue).path = value
-        self.query_one(Button).label = "Change" if value else "Choose"
-        self.set_class(not value, "-unchosen")
+        button = self.query_one(Button)
+        button.label = "Change" if value else "Choose"
+        button.variant = "default" if value else "warning"  # filled while there's something to choose
 
     def watch_typing(self, typing: bool) -> None:
         box = self.query_one(Input)
@@ -117,7 +118,7 @@ class ServerSetup(VerticalGroup):
         def box(key: str, placeholder: str) -> Input:
             return Input(placeholder=placeholder, id=key, compact=True, select_on_focus=False)
 
-        yield Check("Name", box("setup_name", "e.g. The Grind"), id="setup_name_row", classes="-folder")
+        yield Check("Name", box("setup_name", "e.g. The Grind"), id="setup_name_row", classes="-filling")
         yield Choice("Short name", "setup_slug", typed=True)
         yield Choice("RoF2 copy", "setup_source")
         yield Choice("New folder", "setup_destination", typed=True)
@@ -127,9 +128,9 @@ class ServerSetup(VerticalGroup):
             id="setup_patcher_row", classes="-status",
         )
         yield Check("Patcher link", box("setup_patcher_url", "Download link (optional)"),
-                    short="Link", id="setup_patcher_url_row", classes="-folder")
+                    short="Link", id="setup_patcher_url_row", classes="-filling")
         yield Check("Patcher file", box("setup_patcher_exe", "e.g. ThePatcher.exe"),
-                    short="File", id="setup_patcher_exe_row", classes="-folder")
+                    short="File", id="setup_patcher_exe_row", classes="-filling")
         # markup=False: errors quote paths and typed text.
         yield Check("", Label("", id="setup_error", markup=False), id="setup_error_row", classes="-status")
         with HorizontalGroup(id="server_choices"):

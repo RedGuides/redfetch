@@ -101,6 +101,12 @@ def press(selector):
     return pressed
 
 
+def focus(selector):
+    def focused(app):
+        app.screen.query_one(selector).focus()
+    return focused
+
+
 def highlight(slug):
     def highlighted(app):
         servers = app.query_one("#server_list", OptionList)
@@ -159,6 +165,7 @@ class Shot(NamedTuple):
     size: tuple[int, int]
     steps: tuple = ()
     level_2: bool = True
+    hover: str = ""  # what the mouse is over
 
 
 TINY, SMALL, USUAL, BIG = (40, 10), (64, 18), (120, 30), (160, 45)  # the sizes the TUI was drawn at
@@ -182,6 +189,10 @@ SHOTS = [
     Shot("servers-to-add", SMALL, (tab("servers"), press("#server_add"))),
     Shot("servers-new-folder", USUAL, (tab("servers"), highlight("ascendant"), press("#server_make_folder"))),
     Shot("servers-setting-up", USUAL, (tab("servers"), setting_up)),
+    # Under the mouse, a button that's off stays dim and a focused one keeps the cursor's look.
+    Shot("shortcuts-off-hover", SMALL, (tab("shortcuts"),), hover="#run_meshgenerator"),
+    Shot("shortcuts-focus-hover", SMALL, (tab("shortcuts"), focus("#run_vvmq")), hover="#run_vvmq"),
+    Shot("servers-off-hover", USUAL, (tab("servers"), highlight("thegrind"), updating), hover="#server_delete"),
     # Each question, in the smallest window and the usual one.
     *(Shot(f"{name}-{_named(size)}", size, (ask(question),))
       for name, question in QUESTIONS.items() for size in (TINY, USUAL)),
@@ -199,5 +210,8 @@ def test_look(shot, snap_compare, tmp_path, monkeypatch):
             await pilot.pause()
         for box in app.screen.query(Input):
             box.cursor_blink = False
+        if shot.hover:
+            app.screen.query_one(shot.hover).tooltip = None  # or it might pop up in the shot
+            await pilot.hover(shot.hover)
 
     assert snap_compare(app, terminal_size=shot.size, run_before=settle)

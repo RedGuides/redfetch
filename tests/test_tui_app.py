@@ -699,7 +699,7 @@ async def test_a_refused_server_pick_goes_back(app, monkeypatch):
 
 def _client(app, env):
     """The header's button for a client."""
-    return next(button for button in app.query("#client_switch Button") if button.name == env)
+    return next(button for button in app.query("ClientSwitch Button") if button.name == env)
 
 
 @pytest.mark.parametrize("size", [SIZE, (64, 18)])
@@ -903,7 +903,7 @@ async def test_the_header_names_the_client_and_server(app):
     locks them, as it does ^s."""
     async with app.run_test(size=(64, 18)) as pilot:
         await pilot.pause()
-        switch, server = app.query_one("#client_switch"), app.query_one("#server_select", Select)
+        switch, server = app.query_one("ClientSwitch"), app.query_one("#server_select", Select)
         buttons = list(switch.query(Button))
 
         def in_use():
@@ -1055,7 +1055,7 @@ async def test_the_help_panel_shows_the_focused_items_tooltip(app):
 
         app.query_one("#launch_custom", Checkbox).focus()  # its row has the tooltip and the help
         await _until(pilot, lambda: help.source == LAUNCH_HELP.rstrip())
-        assert box.content == app.query_one("#post_update_launch").tooltip
+        assert box.content == app.query_one("LaunchSetting").tooltip
 
 
 @pytest.mark.parametrize("size", [(120, 30), (80, 24)])
@@ -1330,7 +1330,7 @@ async def test_the_shortcuts_tab_has_as_few_columns_as_fit(app, size, columns, s
         await pilot.pause()
         app.query_one(TabbedContent).active = "shortcuts"
         await pilot.pause()
-        tab, rows = app.query_one(tui.ShortcutsTab), app.query_one("#shortcut_rows")
+        tab, rows = app.query_one(tui.ShortcutsTab), app.query_one("ShortcutsTab ShortcutRows")
         await _until(pilot, lambda: rows.region)
         assert (rows.has_class("-stacked"), rows.has_class("-spread")) == (columns == 1, columns == 3)
         assert (tab.max_scroll_x, tab.max_scroll_y > 0) == (0, scrolls)

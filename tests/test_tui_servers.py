@@ -623,7 +623,7 @@ async def test_resizing_keeps_a_server_setup_in_view(app):
         assert servers.disabled and _text(tab, ".servers_heading") == "YOUR SERVERS"
         prompt = servers.highlighted_option.prompt.plain
         assert prompt.startswith("\u25cb Ascendant ") and prompt.endswith(" setting up ")
-        assert not _shown(tab, "server_rows", "server_switch", "server_foot")
+        assert not _shown(tab, "server_rows", "server_switch") and not tab.query_one("ServerFoot").region
         for width, height in ((120, 30), (40, 10), (64, 40), (160, 45), (64, 18)):
             await pilot.resize_terminal(width, height)
             await _until(pilot, lambda: app.size == (width, height) and tab.size.width == width - (
@@ -731,7 +731,7 @@ async def test_a_wide_servers_tab_has_the_panel_beside_the_list(app):
     async with app.run_test(size=(120, 30)) as pilot:
         await pilot.pause()
         tab = await _servers(pilot, app, 46, patcher=True)
-        browser, panel = tab.query_one("#server_browser").region, tab.query_one("#server_panel").region
+        browser, panel = tab.query_one("#server_browser").region, tab.query_one("ServerPanel").region
         assert panel.x >= browser.right and panel.y == browser.y
         servers, to_add = tab.query_one("#server_list", OptionList), _to_add("lazarus", "takp")
         assert [option.id for option in servers.options] == [tui.BARE_SETUP_ID, "lazarus", "takp", None, *to_add]

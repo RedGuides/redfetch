@@ -223,7 +223,7 @@ def folder_setting(name: str, key: str, *buttons: Button, row: type[Setting] = S
     """A row for a folder: its path, then Change."""
     change = Button("Change", id=f"select_{key}", compact=True)
     return row(name, FolderValue("Not set", id=key), *buttons, change,
-               id=f"{key}_row", classes="-folder", **described)
+               id=f"{key}_row", classes="-filling", **described)
 
 
 def clean_source_filters() -> Filters:
@@ -322,13 +322,17 @@ class HeaderControls(HorizontalGroup):
         event.stop()  # Header toggles its height on a click
 
 
+class ClientSwitch(HorizontalGroup):
+    """A button for each client."""
+
+
 class ClientHeader(Header):
     """Textual's header, with a button for each client and the server dropdown in its middle."""
 
     def compose(self) -> ComposeResult:
         yield from super().compose()
-        with HeaderControls(id="header_controls"):
-            with HorizontalGroup(id="client_switch"):
+        with HeaderControls():
+            with ClientSwitch():
                 yield Button(
                     config.ENVS["LIVE"], name="LIVE", compact=True,
                     tooltip="The game client you play. 'Live' is the normal retail client from everquest dot com.",
@@ -356,7 +360,7 @@ class ClientHeader(Header):
             button.set_class(button.name == self.app.current_env, "-on")
         self.query_one(ServerSelect).sync()
 
-    @on(Button.Pressed, "#client_switch Button")
+    @on(Button.Pressed, "ClientSwitch Button")
     def handle_client_pressed(self, event: Button.Pressed) -> None:
         self.app.current_env = event.button.name  # the app's watcher does the switch
 

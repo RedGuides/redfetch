@@ -47,10 +47,14 @@ class _TuiPostUpdate:
         return await self.app.push_screen_wait(CloseEQScreen())
 
 
+class Answers(Grid):
+    """A question's answers, as big buttons."""
+
+
 class QuestionScreen(ModalScreen[ScreenResultType]):
     """A dialog that asks a question, with big buttons for the answers."""
 
-    AUTO_FOCUS = "#answers Button"  # past a link in the line above them
+    AUTO_FOCUS = "Answers Button"  # past a link in the line above them
     HINT = ""
     BEAT = 0.5  # seconds, as long as a double-click can take
 
@@ -80,7 +84,7 @@ class CloseEQScreen(QuestionScreen[bool]):
     def compose_question(self) -> ComposeResult:
         yield Label("Close EverQuest to finish restarting Very Vanilla MQ", id="question_title")
         yield Label("This closes by itself once EverQuest has exited.", id="question_about")
-        with Grid(id="answers"):
+        with Answers():
             yield Button("Cancel", id="canceleq")
 
     def on_mount(self) -> None:
@@ -106,7 +110,7 @@ class RestartVVMQScreen(QuestionScreen[bool]):
     def compose_question(self) -> ComposeResult:
         yield Label("Very Vanilla MQ was updated", id="question_title")
         yield Label("It's running. Restart it now?", id="question_about")
-        with Grid(id="answers", classes="-pair"):
+        with Answers(classes="-pair"):
             yield Button("Restart", variant="primary", id="yesmq", action="screen.dismiss(True)")
             yield Button("Not now", id="nomq", action="screen.dismiss(False)")
 
@@ -122,7 +126,7 @@ class MapsScreen(QuestionScreen[str | None]):
         with HorizontalGroup(id="question_about"):
             yield Link("Watch a UI", url=utils.UI_CATEGORY_URL)
             yield Label(" and it installs too.")
-        with Grid(id="answers", classes="-trio"):
+        with Answers(classes="-trio"):
             for label, value in config.MAPS_CHOICES:
                 yield Button(label, variant="primary", id=f"maps_{value}",
                              action=f"screen.dismiss('{value}')")
@@ -138,7 +142,7 @@ class SourceTypeScreen(QuestionScreen[str | None]):
     def compose_question(self) -> ComposeResult:
         yield Label("Is your clean RoF2 copy a file or a folder?", id="question_title")
         yield Label("A file is a zip or an iso. A folder can be a DVD drive.", id="question_about")
-        with Grid(id="answers", classes="-pair"):
+        with Answers(classes="-pair"):
             yield Button("File", variant="primary", id="source_file", action="screen.dismiss('file')")
             yield Button("Folder", variant="primary", id="source_folder",
                          action="screen.dismiss('folder')")
@@ -166,9 +170,9 @@ class EQFolderScreen(QuestionScreen[str | None]):
             *(Option(Content.assemble(candidate.path, "\n", (f"  {candidate.source}", "dim")),
                      id=candidate.path)
               for candidate in self._candidates),
-            id="eq_folder_list", compact=True,
+            compact=True,
         )
-        with Grid(id="answers"):
+        with Answers():
             if self._can_decline:
                 yield Button("None of these", id="eq_folder_none",
                              action=f"screen.dismiss('{self.DECLINED}')")
@@ -207,7 +211,7 @@ class UninstallScreen(QuestionScreen[bool]):
     def compose_question(self) -> ComposeResult:
         yield Label("I noticed you pressed the uninstall button.", id="question_title", classes="-error")
         yield Label("Was that on purpose?", id="question_about")
-        with Grid(id="answers"):
+        with Answers():
             yield Button("Yes, uninstall redfetch", variant="error", id="yes_uninstall",
                          action="screen.dismiss(True)")
             yield Button("No, I often click things for no reason.", id="no_uninstall",

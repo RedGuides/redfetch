@@ -153,6 +153,10 @@ class UpdateButton(Button):
             Strip(Segment.apply_style(filled, post_style=ink), filled.cell_length), line.crop(tip)])
 
 
+class FetchCard(VerticalGroup):
+    """The card: what there is to update, the big button, and a few lines under it."""
+
+
 class FetchTab(ScrollableContainer):
     """Content for the Fetch tab."""
 
@@ -167,7 +171,7 @@ class FetchTab(ScrollableContainer):
     def compose(self) -> ComposeResult:
         input_verb = "Enter" if detect_legacy_windows() else "Paste"
         with VerticalGroup(id="fetch_top"):
-            with VerticalGroup(id="fetch_card"):
+            with FetchCard():
                 yield Digits("", id="fetch_digits")
                 yield Label("", id="fetch_sentence")
                 with HorizontalGroup(id="fetch_detail_row"):
@@ -202,8 +206,7 @@ class FetchTab(ScrollableContainer):
                         compact=True,
                         tooltip="Update a single resource by its ID or URL.",
                     )
-            with VerticalGroup(id="fetch_more"):
-                yield ShortcutRows(id="fetch_shortcuts")
+            yield ShortcutRows()
         yield LogPanel(id="log_band")
 
     def on_mount(self) -> None:
@@ -273,7 +276,7 @@ class FetchTab(ScrollableContainer):
     def _card_state(self) -> CardState:
         """Derive the card from app state."""
         app = self.app
-        room = self.query_one("#fetch_card").size.width or CARD_WIDTH
+        room = self.query_one(FetchCard).size.width or CARD_WIDTH
         if app.is_updating:
             if app._offer_active:
                 # Too late to cancel.
@@ -343,7 +346,7 @@ class FetchTab(ScrollableContainer):
         digits = self.query_one("#fetch_digits", Digits)
         digits.display = bool(state.count) and self.has_class("-roomy")
         digits.update(state.count)
-        self.query_one("#fetch_card").set_class(digits.display, "-count")
+        self.query_one(FetchCard).set_class(digits.display, "-count")
         sentence = self.query_one("#fetch_sentence", Label)
         spelled = state.count and not digits.display
         sentence.update(Content(f"{state.count} {state.sentence}" if spelled else state.sentence))
@@ -369,7 +372,7 @@ class FetchTab(ScrollableContainer):
 
         with self.prevent(Checkbox.Changed):
             checkbox.value = app.auto_run_vvmq() == "always"
-        room = self.query_one("#fetch_card").size.width or CARD_WIDTH
+        room = self.query_one(FetchCard).size.width or CARD_WIDTH
         label = first_fit((AUTO_RUN_LABEL, AUTO_RUN_LABEL_NARROW), room - CHECKBOX_CELLS)
         if checkbox.label.plain != label:
             checkbox.label = label

@@ -37,7 +37,7 @@ class LogPanel(Vertical):
 
     def compose(self) -> ComposeResult:
         with HorizontalGroup(id="log_toolbar"):
-            yield Label("LOG", id="log_heading")
+            yield Label("LOG")
             yield Input(
                 placeholder="Search log… 🔍",
                 id="log_search",

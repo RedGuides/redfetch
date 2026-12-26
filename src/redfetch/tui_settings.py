@@ -109,6 +109,10 @@ def myseq_enabled(env: str) -> bool:
     return specials.get(utils.get_current_myseq_id(), {}).get("opt_in", False)
 
 
+class LaunchSetting(Setting):
+    """The row of programs that start along with MacroQuest."""
+
+
 class SettingsTab(VerticalScroll):
     """Content for the Settings tab."""
 
@@ -162,7 +166,7 @@ class SettingsTab(VerticalScroll):
         # The EverQuest folder and maps are saved per server.
         server_scoped = self.has_server_section = self.app.active_server is not None
 
-        yield Label("", id="settings_locked")
+        yield Label("", id="settings_locked", variant="warning")
         if server_scoped:
             with VerticalGroup(id="server_settings", classes="settings_section"):
                 yield self._eq_folder()
@@ -236,13 +240,12 @@ class SettingsTab(VerticalScroll):
             )
         with VerticalGroup(classes="settings_section") as section:
             section.border_title = "Very Vanilla MQ"
-            yield Setting(
+            yield LaunchSetting(
                 LAUNCH_NAME,
                 *(
                     Checkbox(label, id=f"launch_{value}", compact=True)
                     for value, label in shortcuts.POST_UPDATE_LABELS.items()
                 ),
-                id="post_update_launch",
                 tooltip="Programs to start along with Very Vanilla MQ.",
                 help=LAUNCH_HELP,
             )
@@ -310,11 +313,11 @@ class SettingsTab(VerticalScroll):
             row.shorten(self.has_class("-snug"))
         # What a row can count on, whether or not the tab is scrolling.
         room = self.size.width - self.styles.scrollbar_size_vertical - SECTION_SIDES
-        boxes = [box for box in self.query("#post_update_launch Checkbox") if box.display]
+        boxes = [box for box in self.query("LaunchSetting Checkbox") if box.display]
         # Less one: the space that ends the last box can hang over the edge.
         wanted = sum(cell_len(box.label.plain) + CHECKBOX_CELLS for box in boxes) + GAP * (len(boxes) - 1) - 1
         beside = self.has_class("-described") or cell_len(LAUNCH_NAME) + GAP + wanted <= room
-        for row in self.query("#post_update_launch"):
+        for row in self.query(LaunchSetting):
             row.set_class(not beside, "-stacked")
             row.set_class(wanted > room, "-wrapped")
 
@@ -472,7 +475,7 @@ class SettingsTab(VerticalScroll):
     def handle_eq_maps_changed(self, event: Select.Changed) -> None:
         self.app.update_eq_maps_settings(event.value)
 
-    @on(Checkbox.Changed, "#post_update_launch Checkbox")
+    @on(Checkbox.Changed, "LaunchSetting Checkbox")
     def handle_launch_toggle_changed(self, event: Checkbox.Changed) -> None:
         app, env = self.app, self.app.current_env
         target, enabled = event.checkbox.id.removeprefix("launch_"), event.value

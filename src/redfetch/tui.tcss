@@ -2,6 +2,10 @@
 $page: 112;
 $card: 56;
 
+/* Screen's size classes are the breakpoints in tui.py. A tab sets its own in on_resize. */
+
+/* Selectors: our widgets by type, shared looks by class, Textual's by id or under ours */
+
 /* Frame: header, tabs, footer */
 
 Header {
@@ -23,25 +27,25 @@ ClientHeader HeaderTitle {
     margin-right: 3;
 }
 
-#header_controls {
+HeaderControls {
     width: auto;
     height: 1;
 }
 
-#client_switch {
+ClientSwitch {
     width: auto;
     margin-right: 2;
 }
 
-#client_switch Button {
+ClientSwitch Button {
     padding: 0 1;
     color: $text-muted;
     background: $surface-lighten-1;
-    &:hover {
+    &:enabled:hover {
         color: $foreground;
         background: $surface-lighten-2;
     }
-    &.-on {
+    &.-on, &.-on:hover {
         color: $text;
         background: $primary;
         text-style: bold;
@@ -51,7 +55,7 @@ ClientHeader HeaderTitle {
     }
 }
 
-#server_select, #eq_maps {
+ServerSelect, SettingsTab Select {
     width: 20;
     SelectCurrent {
         padding: 0 1;
@@ -62,7 +66,7 @@ ClientHeader HeaderTitle {
     }
 }
 
-#server_select.-unused {
+ServerSelect.-unused {
     display: none;
 }
 
@@ -87,16 +91,16 @@ TabPane {
 }
 
 /* A tab's content keeps to its width, in the middle of a wider window */
-#fetch_top, #shortcuts_scroll, #settings_scroll, #servers_scroll {
+#fetch_top, ShortcutsTab, SettingsTab, ServersTab {
     align-horizontal: center;
 }
 
 /* Narrow windows trade margin and the server dropdown for content */
 Screen.-narrow {
-    TabbedContent, #terminal_notice {
+    TabbedContent, & > Notice {
         padding: 0 2;
     }
-    #server_select, ClientHeader HeaderClockSpace {
+    ServerSelect, ClientHeader HeaderClockSpace {
         display: none;
     }
 }
@@ -108,8 +112,15 @@ Screen.-narrow, Screen.-medium {
     }
 }
 
+/* Until the window is wide, scrollbars are thin */
+Screen.-narrow, Screen.-medium {
+    PrintCapturingLog, ShortcutsTab, SettingsTab, ServersTab {
+        scrollbar-size-vertical: 1;
+    }
+}
+
 /* A warning banner. Its button reads as plain text until it's pointed at or has the focus. */
-Notice, #settings_locked {
+Notice {
     color: $text-warning;
     background: $warning-muted;
 }
@@ -131,19 +142,19 @@ Notice Button {
 }
 
 /* The win10 terminal banner under the tabs, one row in a wide window */
-#terminal_notice {
+Screen > Notice {
     padding: 0 4;
 }
 
-#terminal_notice Label {
+Screen > Notice Label {
     width: 100%;
 }
 
 Screen.-wide {
-    #terminal_notice {
+    & > Notice {
         layout: horizontal;
     }
-    #terminal_notice Label {
+    & > Notice Label {
         width: auto;
         margin-right: 2;
     }
@@ -201,6 +212,45 @@ Button.-textual-compact {
     text-style: none;
 }
 
+/* A one-line button with a variant is filled: muted, and solid when pointed at, unless it's
+   off or has the focus. */
+Button.-textual-compact.-primary {
+    color: $text-primary;
+    background: $primary-muted;
+}
+
+Button.-textual-compact.-warning {
+    color: $text-warning;
+    background: $warning-muted;
+}
+
+Button.-textual-compact.-error {
+    color: $text-error;
+    background: $error-muted;
+}
+
+Button.-textual-compact.-primary:enabled:blur:hover {
+    color: $text;
+    background: $primary;
+}
+
+Button.-textual-compact.-warning:enabled:blur:hover {
+    color: $text;
+    background: $warning;
+}
+
+Button.-textual-compact.-error:enabled:blur:hover {
+    color: $text;
+    background: $error;
+}
+
+/* Text that's cut to fit one line */
+FetchCard Label, .setting_name, .setting_about, FolderValue, StatusValue, HintLine,
+.servers_heading, ServerList, #server_title, #provision_status, #question_hint {
+    text-wrap: nowrap;
+    text-overflow: ellipsis;
+}
+
 /* Looks like the panel's own help box below it */
 HelpPanel #item_tooltip {
     height: auto;
@@ -218,11 +268,11 @@ Screen.-tiny, Screen.-short {
 
 /* Fetch: the card */
 
-#fetch_card {
+FetchCard {
     max-width: $card;
 }
 
-#fetch_digits {
+FetchCard Digits {
     text-align: center;
     text-style: bold;
 }
@@ -231,8 +281,6 @@ Screen.-tiny, Screen.-short {
     width: 1fr;
     margin-top: 2;
     text-style: bold;
-    text-wrap: nowrap;
-    text-overflow: ellipsis;
     &.-warning {
         color: $text-warning;
     }
@@ -245,7 +293,7 @@ Screen.-tiny, Screen.-short {
 }
 
 /* With the big count showing, the detail line is blank, so its row goes */
-#fetch_card.-count {
+FetchCard.-count {
     #fetch_sentence {
         margin-top: 0;
         text-align: center;
@@ -255,21 +303,24 @@ Screen.-tiny, Screen.-short {
     }
 }
 
-#fetch_detail_row {
+/* The lines over and under the button */
+FetchCard > HorizontalGroup {
     height: 1;
+    margin-top: 1;
+    Label {
+        color: $text-muted;
+    }
 }
 
-#fetch_detail {
+#fetch_detail_row {
+    margin-top: 0;
+}
+
+#fetch_detail, #also_starts, #account_label {
     width: 1fr;
-    text-wrap: nowrap;
-    text-overflow: ellipsis;
 }
 
-#fetch_detail, #fetch_percent, #also_starts, #account_label, #fetch_single_label {
-    color: $text-muted;
-}
-
-#update_watched {
+UpdateButton {
     width: 100%;
     height: 5;
     margin-top: 1;
@@ -277,7 +328,7 @@ Screen.-tiny, Screen.-short {
 }
 
 /* During an update the fill is the whole button, so it has no bevel */
-#update_watched.-progress {
+UpdateButton.-progress {
     border: none;
 }
 
@@ -285,36 +336,25 @@ UpdateButton > .update-button--fill {
     background: $primary;
 }
 
-#fetch_options, #fetch_account, #fetch_single {
-    height: 1;
-    margin-top: 1;
-}
-
-#auto_run_vvmq {
+FetchCard Checkbox {
     max-width: 100%;
     background: transparent;
-}
-
-#also_starts, #account_label {
-    width: 1fr;
-    text-wrap: nowrap;
-    text-overflow: ellipsis;
 }
 
 #fetch_single_label {
     margin-right: 2;
 }
 
-#resource_id_input {
+FetchCard Input {
     width: 1fr;
 }
 
 /* A tiny window keeps the card to six rows */
 Screen.-tiny {
-    #fetch_sentence, #update_watched, #fetch_options {
+    #fetch_sentence, UpdateButton, #fetch_options {
         margin-top: 0;
     }
-    #update_watched {
+    UpdateButton {
         height: 3;
     }
     #fetch_account {
@@ -324,48 +364,49 @@ Screen.-tiny {
 
 /* Fetch: what joins the card where there's room, under it or in a column beside it */
 
-#fetch_more, #log_band {
+FetchTab ShortcutRows, FetchTab > LogPanel {
     display: none;
 }
 
-#fetch_more {
+FetchTab ShortcutRows {
     max-width: $card;
     margin-top: 1;
 }
 
-#fetch_scroll.-roomy #fetch_more {
+FetchTab.-roomy ShortcutRows {
     display: block;
 }
 
-/* Beside the card the shortcuts are one column, and the two are centred as a pair */
-#fetch_scroll.-columns {
+/* Beside the card the shortcuts are one column, and the two are centred as a pair.
+   PAST_CARD in tui_fetch.py is the margin. */
+FetchTab.-columns {
     #fetch_top {
         layout: horizontal;
     }
-    #fetch_card {
+    FetchCard {
         width: $card;
     }
-    #fetch_more {
+    ShortcutRows {
         max-width: 34;
         margin: 2 0 0 4;
     }
 }
 
 /* A window too low for one column has room beside the card for two, or for three */
-#fetch_scroll.-low #fetch_more {
+FetchTab.-low ShortcutRows {
     max-width: $card;
 }
-#fetch_scroll.-flat #fetch_more, #shortcut_rows.-spread {
+FetchTab.-flat ShortcutRows, ShortcutsTab ShortcutRows.-spread {
     max-width: 80;
 }
 
 /* The biggest windows: the log runs under the card and shortcuts */
-#fetch_scroll.-full #log_band {
+FetchTab.-full > LogPanel {
     display: block;
     margin: 1 0;
 }
 
-/* Shortcut rows. The min-widths fit the longest name. */
+/* Shortcut rows. The min-widths fit the longest name, and ROOM in tui_shortcuts.py adds them up. */
 
 .shortcut_column {
     &.-run {
@@ -422,7 +463,7 @@ ShortcutRows.-spread {
 }
 
 /* On its own tab the one column ends short of the scrollbar */
-#shortcut_rows.-stacked {
+ShortcutsTab ShortcutRows.-stacked {
     margin-right: 2;
 }
 
@@ -432,30 +473,6 @@ ShortcutRows.-spread {
     padding: 0 1;
     text-align: left;
     content-align: left middle;
-    &.executable {
-        color: $text-error;
-        background: $error-muted;
-        &:hover {
-            color: $text;
-            background: $error;
-        }
-    }
-    &.folder {
-        color: $text-warning;
-        background: $warning-muted;
-        &:hover {
-            color: $text;
-            background: $warning;
-        }
-    }
-    &.file {
-        color: $text-primary;
-        background: $primary-muted;
-        &:hover {
-            color: $text;
-            background: $primary;
-        }
-    }
     &:disabled {
         color: $text-muted;
         background: transparent;
@@ -465,60 +482,54 @@ ShortcutRows.-spread {
 
 /* Log: one panel on its own tab, another as the band on Fetch */
 
-#log_heading {
+LogPanel Label {
     margin-right: 2;
     color: $text-muted;
 }
 
 /* Short enough that Copy and Clear stay beside it */
-#log_search {
+LogPanel Input {
     width: 1fr;
     max-width: 48;
 }
 
-#log_toolbar Button {
+LogPanel Button {
     margin-left: 2;
 }
 
-#fetch_log {
+PrintCapturingLog {
     padding-left: 1;
     overflow: auto;
     color: $text-muted;
     background: $secondary-background-darken-3 59%;
 }
 
-#log_band #fetch_log {
+FetchTab PrintCapturingLog {
     padding: 1 0 1 2;
 }
 
 /* A narrow window keeps only the search and its arrows */
 Screen.-narrow {
-    #log_heading, #copy_log, #clear_log {
+    LogPanel Label, #copy_log, #clear_log {
         display: none;
     }
-    #log_toolbar Button {
+    LogPanel Button {
         margin-left: 1;
     }
-    #fetch_log {
+    PrintCapturingLog {
         padding-left: 0;
     }
 }
 
-/* A tall window leaves a row free over the footer */
-Screen.-tall LogPanel {
+/* On its own tab, a tall window leaves a row free over the footer */
+Screen.-tall TabPane > LogPanel {
     margin-bottom: 1;
 }
 
 /* Shortcuts tab: the same rows as Fetch, over a line about the focused one */
 
-#shortcut_rows {
+ShortcutsTab ShortcutRows {
     max-width: $card;
-}
-
-Screen.-narrow, Screen.-medium {
-    #fetch_log, #shortcuts_scroll, #settings_scroll, #servers_scroll {
-        scrollbar-size-vertical: 1;
-    }
 }
 
 /* Settings: sections of one-line rows, each a name, then its control */
@@ -542,7 +553,7 @@ Screen.-narrow, Screen.-medium {
 }
 
 /* Keep the rows off the scrollbar */
-#settings_scroll.-scrolling .settings_section {
+SettingsTab.-scrolling .settings_section {
     margin: 0 1 1 0;
 }
 
@@ -563,8 +574,6 @@ Setting:focus-within {
 
 .setting_about {
     display: none;
-    text-wrap: nowrap;
-    text-overflow: ellipsis;
 }
 
 Setting.-unavailable .setting_name,
@@ -588,12 +597,12 @@ Setting.-unavailable {
     color: $text-error;
 }
 
-#settings_scroll Switch {
+SettingsTab Switch {
     padding: 0;
     border: none;
 }
 
-#post_update_launch Checkbox {
+LaunchSetting Checkbox {
     margin-left: 2;
     background: transparent;
     &:first-child {
@@ -602,11 +611,11 @@ Setting.-unavailable {
 }
 
 /* As the tab narrows, the checkboxes drop under the name, then into two columns */
-#post_update_launch.-stacked {
+LaunchSetting.-stacked {
     layout: vertical;
 }
 
-#post_update_launch.-wrapped .setting_control {
+LaunchSetting.-wrapped .setting_control {
     layout: grid;
     grid-size: 2;
     grid-columns: auto;
@@ -618,7 +627,7 @@ Setting.-unavailable {
 }
 
 /* Rows that show a path or a status before their buttons */
-Setting.-folder, Setting.-status {
+Setting.-filling, Setting.-status {
     .setting_control {
         width: 1fr;
     }
@@ -631,8 +640,6 @@ FolderValue, StatusValue {
     width: 1fr;
     height: 1;
     color: $foreground 80%;
-    text-wrap: nowrap;
-    text-overflow: ellipsis;
     &.-absent {
         color: $text-muted;
     }
@@ -642,7 +649,8 @@ FolderValue, StatusValue {
     color: $text-warning;
 }
 
-#account_links Link {
+/* The account's links */
+SettingsTab Link {
     margin-left: 2;
     color: $text-muted;
     text-style: none;
@@ -659,25 +667,25 @@ FolderValue, StatusValue {
     display: none;
 }
 
-#vvmq_path_row.-custom #default_vvmq_path {
+Setting.-custom #default_vvmq_path {
     display: block;
 }
 
 /* No room for Detect or Default */
-#settings_scroll.-snug {
+SettingsTab.-snug {
     #detect_eq_path, #default_vvmq_path {
         display: none;
     }
-    #account_links Link {
+    Link {
         margin-left: 1;
     }
-    #account_links Link:first-child {
+    Link:first-child {
         margin-left: 0;
     }
 }
 
 /* Wide tabs have a description column, so no hint line */
-#settings_scroll.-described {
+SettingsTab.-described {
     .setting_control {
         width: 20;
         margin-right: 2;
@@ -689,11 +697,11 @@ FolderValue, StatusValue {
     Setting.-unavailable .setting_control {
         display: block;
     }
-    Setting.-folder .setting_control, #post_update_launch .setting_control {
+    Setting.-filling .setting_control, LaunchSetting .setting_control {
         width: 1fr;
         margin-right: 0;
     }
-    Setting.-folder .setting_about, #post_update_launch .setting_about {
+    Setting.-filling .setting_about, LaunchSetting .setting_about {
         display: none;
     }
     HintLine {
@@ -715,12 +723,10 @@ HintLine {
     width: 100%;
     height: 1;
     color: $text-muted;
-    text-wrap: nowrap;
-    text-overflow: ellipsis;
 }
 
-/* A tiny window keeps the row for content */
-Screen.-tiny HintLine, Screen.-tiny #servers_scroll HintLine {
+/* A tiny window keeps the row for content. ServersTab is named to outweigh its stacked rule. */
+Screen.-tiny HintLine, Screen.-tiny ServersTab HintLine {
     display: none;
 }
 
@@ -728,49 +734,48 @@ Screen.-tiny HintLine, Screen.-tiny #servers_scroll HintLine {
 
 .setting_name {
     width: 1fr;
-    text-wrap: nowrap;
-    text-overflow: ellipsis;
 }
 
 /* No wider than the longest name */
-#settings_scroll .setting_name {
+SettingsTab .setting_name {
     max-width: 18;
     margin-right: 2;
 }
 
 /* Fixed, so values and descriptions line up */
-Setting.-folder .setting_name, #settings_scroll.-described .setting_name {
+SettingsTab Setting.-filling .setting_name, SettingsTab.-described .setting_name {
     width: 18;
 }
 
-#server_panel .setting_name {
+ServerPanel .setting_name {
     width: 16;
     margin-right: 2;
 }
 
-#servers_scroll.-stacked #server_panel .setting_name {
+ServersTab.-stacked ServerPanel .setting_name {
     margin-right: 1;
 }
 
 /* Fits the short names */
-#settings_scroll.-snug Setting.-folder .setting_name, #servers_scroll.-snug #server_panel .setting_name {
+SettingsTab.-snug Setting.-filling .setting_name, ServersTab.-snug ServerPanel .setting_name {
     width: 10;
 }
 
 /* Servers: the list, and a panel about the highlighted server, beside it or under it */
 
-#servers_body, #dx9_notice {
+#servers_body, ServersTab > Notice {
     max-width: $page;
 }
 
-#dx9_notice {
+/* The DirectX 9 banner */
+ServersTab > Notice {
     margin-bottom: 1;
     padding: 0 1;
 }
 
 /* A narrow window scrolls this tab, so keep its rows off the scrollbar */
 Screen.-narrow {
-    #dx9_notice {
+    ServersTab > Notice {
         margin: 0 2 1 0;
     }
     #servers_body {
@@ -788,31 +793,21 @@ Screen.-narrow {
     padding: 0 1;
     color: $text-secondary;
     text-style: bold;
-    text-wrap: nowrap;
-    text-overflow: ellipsis;
 }
 
 /* A one-line button is a block with two cells either side of its label */
-#server_add, #server_panel Check Button, #server_foot Button {
+#server_add, Check Button, ServerFoot Button {
     padding: 0 1;
 }
 
 /* Only when stacked, where the list leaves out the servers to add */
 #server_add {
     display: none;
-    color: $text-primary;
-    background: $primary-muted;
-    &:hover {
-        color: $text;
-        background: $primary;
-    }
 }
 
-#server_list {
+ServerList {
     background: transparent;
     scrollbar-size-vertical: 1;
-    text-wrap: nowrap;
-    text-overflow: ellipsis;
     & > .option-list--option {
         padding: 0 1;
     }
@@ -832,7 +827,7 @@ Screen.-narrow {
     }
 }
 
-#server_panel {
+ServerPanel {
     margin-top: 1;
     padding: 1 3;
     background: $panel;
@@ -841,8 +836,6 @@ Screen.-narrow {
 #server_title {
     width: 1fr;
     text-style: bold;
-    text-wrap: nowrap;
-    text-overflow: ellipsis;
 }
 
 #server_about {
@@ -856,17 +849,18 @@ Screen.-narrow {
     margin-bottom: 1;
 }
 
-#server_setup {
+ServerSetup {
     display: none;
 }
 
 #server_choices {
     margin-bottom: 1;
-    Button {
-        width: 1fr;
-        /* Textual can't wrap a label into no width, which a window that jumps narrower leaves for a moment */
-        min-width: 6;
-    }
+}
+
+#server_use_folder, #server_make_folder {
+    width: 1fr;
+    /* Textual can't wrap a label into no width, which a window that jumps narrower leaves for a moment */
+    min-width: 6;
 }
 
 #server_make_folder {
@@ -883,45 +877,31 @@ Check.-todo .check_mark {
 }
 
 /* The panel is already the colour a focused row takes elsewhere */
-#server_panel Setting:focus-within {
+ServerPanel Setting:focus-within {
     background: $panel-lighten-1;
 }
 
-#server_panel Check Button {
+Check Button {
     color: $text-accent;
     background: transparent;
-    &:hover {
+    &:enabled:blur:hover {
         background: $block-hover-background;
     }
 }
 
-/* Buttons for what's left to do are filled */
-#server_rows #server_patcher, #server_rows #server_laa, #server_setup Choice.-unchosen Button {
-    color: $text-warning;
-    background: $warning-muted;
+/* Buttons for what's left to do are filled, and bold */
+Check Button.-warning {
     text-style: bold;
-    &:hover {
-        color: $text;
-        background: $warning;
-    }
 }
 
-#server_foot {
+ServerFoot {
     margin-top: 1;
     Button {
         margin-right: 2;
         color: $foreground;
         background: $surface-lighten-1;
-        &:hover {
+        &:enabled:blur:hover {
             background: $surface-lighten-2;
-        }
-    }
-    Button.-danger {
-        color: $text-error;
-        background: $error-muted;
-        &:hover {
-            color: $text;
-            background: $error;
         }
     }
 }
@@ -932,11 +912,9 @@ Check.-todo .check_mark {
 
 #provision_status {
     max-width: 70%;
-    text-wrap: nowrap;
-    text-overflow: ellipsis;
 }
 
-#provision_progress {
+ServerPanel ProgressBar {
     width: 1fr;
     margin: 0 2;
     Bar {
@@ -959,19 +937,19 @@ Check.-todo .check_mark {
     display: none;
 }
 
-#server_setup.-custom {
+ServerSetup.-custom {
     #setup_name_row {
         display: block;
     }
     #setup_source_row {
         margin-top: 1;
     }
-    #setup_error_row.-over, #server_choices {
+    Check.-over, #server_choices {
         margin: 1 0;
     }
 }
 
-#server_setup.-named {
+ServerSetup.-named {
     #setup_slug_row, #setup_patcher_row {
         display: block;
     }
@@ -983,7 +961,7 @@ Check.-todo .check_mark {
     }
 }
 
-#server_setup.-making {
+ServerSetup.-making {
     #setup_source_row, #setup_destination_row, #setup_note, #setup_confirm {
         display: block;
     }
@@ -996,11 +974,11 @@ Check.-todo .check_mark {
 }
 
 /* Its patcher rows say what follows for a custom server */
-#server_setup.-custom #setup_note {
+ServerSetup.-custom #setup_note {
     display: none;
 }
 
-#server_setup Input {
+ServerSetup Input {
     width: 1fr;
 }
 
@@ -1030,8 +1008,8 @@ Choice.-typing {
     color: $text-error;
 }
 
-/* Above the buttons, no indent */
-#setup_error_row.-over {
+/* The error, above the buttons, has no indent */
+Check.-over {
     margin-bottom: 1;
     .check_mark, .setting_name {
         display: none;
@@ -1053,12 +1031,12 @@ Choice.-typing {
 }
 
 /* Only when stacked. The full panel already says what Enter does. */
-#servers_scroll HintLine {
+ServersTab HintLine {
     display: none;
 }
 
 /* Too narrow for two columns, so the panel goes under the list */
-#servers_scroll.-stacked {
+ServersTab.-stacked {
     #servers_body {
         layout: vertical;
     }
@@ -1069,51 +1047,52 @@ Choice.-typing {
     #server_add, HintLine {
         display: block;
     }
-    #server_panel {
+    ServerPanel {
         margin: 0;
         padding: 0 1;
     }
     #server_about {
         display: none;
     }
-    #server_switch, #server_choices Button, #setup_confirm Button {
+    /* The big buttons take one line */
+    #server_switch, #server_use_folder, #server_make_folder, #setup_create, #setup_back {
         width: auto;
         min-width: 0;
         height: 1;
         padding: 0 1;
         border: none;
     }
-    #server_choices Button {
+    #server_use_folder, #server_make_folder {
         margin: 0 0 1 0;
     }
     #server_choices {
         layout: vertical;
         margin-bottom: 0;
     }
-    #server_setup #setup_note {
+    ServerSetup #setup_note {
         display: none;
     }
-    #server_setup.-custom #server_choices {
+    ServerSetup.-custom #server_choices {
         margin: 1 0 0 0;
     }
 }
 
 /* The panel by server state */
-#server_panel.-playing #server_switch {
+ServerPanel.-playing #server_switch {
     display: none;
 }
 
-#server_panel.-offer {
+ServerPanel.-offer {
     #server_switch {
         display: none;
     }
-    #server_setup {
+    ServerSetup {
         display: block;
     }
 }
 
-#server_panel.-setup {
-    #server_switch, #server_setup, #server_rows, #server_about {
+ServerPanel.-setup {
+    #server_switch, ServerSetup, #server_rows, #server_about {
         display: none;
     }
     #server_title_row {
@@ -1158,7 +1137,7 @@ QuestionScreen {
     color: $text-muted;
 }
 
-#question_about Link {
+QuestionScreen Link {
     color: $text-muted;
     &:hover {
         color: $foreground;
@@ -1170,12 +1149,10 @@ QuestionScreen {
     padding: 0 4;
     color: $text-muted;
     background: $panel;
-    text-wrap: nowrap;
-    text-overflow: ellipsis;
 }
 
 /* The answers in a row share its width, and are as tall as the tallest */
-#answers {
+Answers {
     height: auto;
     margin-top: 1;
     grid-gutter: 1 2;
@@ -1204,11 +1181,12 @@ QuestionScreen {
 }
 
 /* As tall as Update on Fetch */
-#yesmq, #nomq {
+RestartVVMQScreen Button {
     min-height: 5;
 }
 
-#eq_folder_list {
+/* The EverQuest folders to pick from */
+QuestionScreen OptionList {
     max-height: 8;
     margin-top: 1;
     background: transparent;
@@ -1226,7 +1204,7 @@ QuestionScreen.-narrow {
     #question_hint {
         padding: 0 2;
     }
-    #answers.-trio {
+    Answers.-trio {
         grid-size: 2;
         .-across {
             column-span: 1;
@@ -1242,20 +1220,21 @@ QuestionScreen.-tiny {
     #question_hint {
         display: none;
     }
-    #answers {
+    Answers {
         margin-top: 0;
         grid-gutter: 0 2;
     }
-    #yesmq, #nomq {
-        min-height: 3;
-    }
-    #eq_folder_list {
+    OptionList {
         max-height: 5;
         margin-top: 0;
     }
-    #question_note, #rename_slug {
+    #question_note, Input {
         margin-top: 0;
     }
+}
+
+RestartVVMQScreen.-tiny Button {
+    min-height: 3;
 }
 
 QuestionScreen.-tiny.-narrow #question_body {
@@ -1270,7 +1249,7 @@ QuestionScreen.-tiny.-narrow #question_body {
     color: $text-muted;
 }
 
-#rename_slug {
+RenameServerScreen Input {
     margin-top: 1;
 }
 
@@ -1279,12 +1258,12 @@ QuestionScreen.-tiny.-narrow #question_body {
     color: $text-error;
 }
 
-/* Focused like the block cursor. Last, to beat hover rules of the same weight. */
+/* Focused like the block cursor. Last, to beat rules of the same weight: -textual-compact makes
+   these as heavy as the filled buttons' rule. */
 
 Notice Button:focus, Notice Link:focus,
-.shortcut_column Button:focus, #account_links Link:focus, #question_about Link:focus,
-#servers_body #server_add:focus, #servers_body #server_panel Check Button:focus,
-#servers_body #server_foot Button:focus {
+.shortcut_column Button:focus, SettingsTab Link:focus, QuestionScreen Link:focus,
+#server_add:focus, Check Button.-textual-compact:focus, ServerFoot Button.-textual-compact:focus {
     color: $block-cursor-foreground;
     background: $block-cursor-background;
     text-style: $block-cursor-text-style;

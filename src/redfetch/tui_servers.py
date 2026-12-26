@@ -6,7 +6,7 @@ from urllib.parse import urlsplit
 # textual framework
 from textual import events, on
 from textual.app import ComposeResult
-from textual.containers import Grid, HorizontalGroup, VerticalGroup, VerticalScroll
+from textual.containers import HorizontalGroup, VerticalGroup, VerticalScroll
 from textual.content import Content
 from textual.message import Message
 from textual.widgets import Button, Input, Label, OptionList, ProgressBar
@@ -21,7 +21,7 @@ from redfetch import provision
 from redfetch import servers
 from redfetch import shortcuts
 from redfetch import utils
-from redfetch.tui_modals import FolderPicker, QuestionScreen
+from redfetch.tui_modals import Answers, FolderPicker, QuestionScreen
 from redfetch.tui_server_setup import CUSTOM_SERVER_ID, ServerSetup
 from redfetch.tui_widgets import (
     BARE_SETUP_ID, BUSY_MESSAGE, SNUG, Check, FolderValue, HintLine, Notice, Setting, StatusValue,
@@ -291,6 +291,14 @@ class ServerList(OptionList):
         self.call_after_refresh(self._fit)  # the bar takes a cell from each row
 
 
+class ServerPanel(VerticalGroup):
+    """About the highlighted server: where it stands, and what's left to do there."""
+
+
+class ServerFoot(HorizontalGroup):
+    """Rename and Remove, under the panel's rows."""
+
+
 class ServersTab(VerticalScroll):
     """Manage a multi-server env's servers."""
 
@@ -312,23 +320,22 @@ class ServersTab(VerticalScroll):
             with VerticalGroup(id="server_browser"):
                 with HorizontalGroup(id="server_actions"):
                     yield Label("YOUR SERVERS", classes="servers_heading")
-                    yield Button("＋ Add", id="server_add", compact=True)
+                    yield Button("＋ Add", id="server_add", variant="primary", compact=True)
                 yield ServerList(id="server_list", compact=True)
-            # About the highlighted server. _refresh_panel fills it in.
-            with VerticalGroup(id="server_panel"):
+            with ServerPanel():  # _refresh_panel fills it in
                 with HorizontalGroup(id="server_title_row"):
                     yield Label("", id="server_title")
                     yield Label("", id="server_chip")
                 yield Label("", id="server_about")
                 yield Button("", id="server_switch", variant="primary")
-                yield ServerSetup(id="server_setup")
+                yield ServerSetup()
                 with VerticalGroup(id="server_rows"):
                     yield folder_setting(
                         "EverQuest folder", "server_eq_path", row=Check, short="EverQuest",
                         about="This server's folder, the one with eqgame.exe.",
                         tooltip="This server's EverQuest folder, the one with eqgame.exe.",
                     )
-                    get = Button("⇣ Get", id="server_patcher", compact=True)
+                    get = Button("⇣ Get", id="server_patcher", variant="warning", compact=True)
                     get.hint = "Download this server's patcher into its folder."
                     run = Button("Run 🩹", id="server_run_patcher", compact=True)
                     run.hint = PATCHER_SHORTCUT.tooltip
@@ -336,7 +343,7 @@ class ServersTab(VerticalScroll):
                         "Patcher", StatusValue(id="patcher_status"), get, run,
                         id="patcher_row", classes="-status",
                     )
-                    allow = Button("Allow", id="server_laa", compact=True)
+                    allow = Button("Allow", id="server_laa", variant="warning", compact=True)
                     allow.hint = "Let eqgame.exe use up to 4GB of memory."
                     yield Check(
                         "4GB memory", StatusValue(id="laa_status"), allow,
@@ -352,7 +359,7 @@ class ServersTab(VerticalScroll):
                         Button("↗ Open", id="server_guide", compact=True),
                         id="guide_row", classes="-status",
                     )
-                with HorizontalGroup(id="server_foot"):
+                with ServerFoot():
                     yield Button(
                         "Rename", id="server_rename", compact=True,
                         tooltip="Give this server another short name.",
@@ -461,7 +468,7 @@ class ServersTab(VerticalScroll):
         )
         context = row_context(row, env)
         playing, offered = row.state == "active", row.state in NOT_SET_UP
-        panel = self.query_one("#server_panel")
+        panel = self.query_one(ServerPanel)
         panel.set_class(playing, "-playing")
         panel.set_class(offered, "-offer")
         panel.set_class(app.provision_running, "-setup")
@@ -513,9 +520,9 @@ class ServersTab(VerticalScroll):
         rename.display = named and not known
         # A known server that isn't set up has nothing to reset.
         delete.display = named and not (known and offered)
-        self.query_one("#server_foot").display = delete.display and not app.provision_running
+        self.query_one(ServerFoot).display = delete.display and not app.provision_running
         delete.label = "Reset this server" if known else "Remove"
-        delete.set_class(not known, "-danger")
+        delete.variant = "default" if known else "error"
         delete.tooltip = (
             "Forget this server's settings. Nothing on disk is deleted."
             if known else "Remove this server from settings. Nothing on disk is deleted."
@@ -696,7 +703,7 @@ class RenameServerScreen(QuestionScreen[str | None]):
         yield Input(placeholder="New short name: a-z 0-9 - _", id="rename_slug", compact=True)
         # markup=False: validate_server_slug quotes the raw slug the user typed.
         yield Label("", id="server_dialog_error", markup=False)
-        with Grid(id="answers", classes="-pair"):
+        with Answers(classes="-pair"):
             yield Button("Rename", id="rename_confirm", variant="primary")
             yield Button("Cancel", id="rename_cancel", action="screen.dismiss")
 
@@ -741,6 +748,6 @@ class ConfirmDeleteServerScreen(QuestionScreen[bool | None]):
                 f"This is your active server, so you'll switch to {config.BARE_SERVER_LABEL}.",
                 id="question_note",
             )
-        with Grid(id="answers", classes="-pair"):
+        with Answers(classes="-pair"):
             yield Button(verb, id="delete_confirm", variant="error", action="screen.dismiss(True)")
             yield Button("Cancel", id="delete_cancel", action="screen.dismiss")

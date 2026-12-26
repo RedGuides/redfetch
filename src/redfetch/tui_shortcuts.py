@@ -22,7 +22,7 @@ These work from the command line too, e.g. `redfetch run vvmq`
 WATCHED = ("is_updating", "download_folder", "eq_path", "current_env",
            "active_server", "provision_running", "patcher_install_running")
 
-# The room the shortcuts need in one, two and three columns.
+# The room the shortcuts need in one, two and three columns. The widths add up the min-widths in tui.tcss.
 ROOM = {1: Size(26, 19), 2: Size(50, 11), 3: Size(74, 7)}
 
 
@@ -45,10 +45,13 @@ class ShortcutRows(HorizontalGroup):
                     icon_first(runnable.label),
                     id=f"run_{runnable.key}",
                     classes="executable",
+                    variant="error",
                     compact=True,
                 )
         with VerticalGroup(classes="shortcut_column -open"):
-            for css, heading in (("folder", "OPEN A FOLDER 📁"), ("file", "OPEN A FILE 📎")):
+            for css, variant, heading in (
+                ("folder", "warning", "OPEN A FOLDER 📁"), ("file", "primary", "OPEN A FILE 📎"),
+            ):
                 with VerticalGroup(classes=f"shortcut_group -{css}"):
                     yield Label(heading, classes=f"shortcut_heading -{css}")
                     for openable in shortcuts.OPENABLES:
@@ -57,6 +60,7 @@ class ShortcutRows(HorizontalGroup):
                                 icon_first(openable.label),
                                 id=f"open_{openable.key}",
                                 classes=css,
+                                variant=variant,
                                 compact=True,
                             )
 
@@ -103,7 +107,7 @@ class ShortcutsTab(ScrollableContainer):
     HELP = HELP
 
     def compose(self) -> ComposeResult:
-        yield ShortcutRows(id="shortcut_rows")
+        yield ShortcutRows()
         yield HintLine()
 
     def on_resize(self, event: events.Resize) -> None:

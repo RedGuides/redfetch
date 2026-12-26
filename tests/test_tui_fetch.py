@@ -80,7 +80,8 @@ async def test_a_bigger_window_adds_to_fetch(app, size, layout, tabs):
         assert app.query_one("#fetch_single").display is (size[1] >= 20)  # by the height alone
         commands = [command.title for command in app.get_system_commands(app.screen)]
         assert ("Update one resource" in commands) is (size[1] >= 20)
-        assert app.query_one("#fetch_more").display is more
+        rows = app.query_one("FetchTab ShortcutRows")
+        assert rows.display is more
         fetch = app.query_one("#fetch_scroll")
         assert (fetch.max_scroll_x, fetch.max_scroll_y) == (0, 0)
         if not more:
@@ -90,23 +91,21 @@ async def test_a_bigger_window_adds_to_fetch(app, size, layout, tabs):
         assert sentence.y == app.query_one("#fetch_digits").region.bottom
         gap = 0 if size[1] < 18 else 1  # a tiny window has no blank rows
         assert app.query_one("#update_watched").region.y == sentence.bottom + gap
-        shortcuts = [button for button in app.query("#fetch_shortcuts Button") if button.display]
+        shortcuts = [button for button in rows.query(Button) if button.display]
         assert len(shortcuts) > 10
-        for widget in (*app.query("#fetch_more Label"), *shortcuts):
+        for widget in (*rows.query("Label"), *shortcuts):
             if not widget.region:
                 continue
             assert app.screen.region.contains_region(widget.region), widget
             text = widget.label if isinstance(widget, Button) else widget.render()
             assert widget.content_size.width >= text.cell_length, text
-        card, column = app.query_one("#fetch_card").region, app.query_one("#fetch_more").region
-        rows = app.query_one("#fetch_shortcuts")
+        card, column = app.query_one("FetchCard").region, rows.region
         room = app.query_one("#fetch_top").region
         if layout == "stack":
             assert (column.x, column.width) == (card.x, card.width) and column.y > card.bottom
         else:
             assert column.x > card.right
             assert abs((card.x - room.x) - (room.right - column.right)) <= 1
-        assert (rows.region.x, rows.region.y, rows.region.width) == (column.x, column.y, column.width)
         assert rows.has_class("-stacked") is (layout in ("columns", "full"))
         assert rows.has_class("-spread") is (layout == "flat")
 
@@ -197,7 +196,7 @@ async def test_the_help_panel_takes_the_room_back(app):
         await _until(pilot, lambda: app.fetch_layout == "card")
         await pilot.pause()
         assert "Shortcuts" in _tabs(app)
-        assert not app.query_one("#fetch_more").display
+        assert not app.query_one("FetchTab ShortcutRows").display
         assert app.query_one("#fetch_single").region
         fetch = app.query_one("#fetch_scroll")
         assert (fetch.max_scroll_x, fetch.max_scroll_y) == (0, 0)
@@ -410,7 +409,7 @@ async def test_a_narrow_card_says_it_in_fewer_words(app, size, patch, interface,
                 setattr(app, attr, value)
             await pilot.pause()
             sentence, detail, *_ = _card(app)
-            assert max(cell_len(sentence), cell_len(detail)) <= app.query_one("#fetch_card").size.width
+            assert max(cell_len(sentence), cell_len(detail)) <= app.query_one("FetchCard").size.width
             for attr in state:
                 setattr(app, attr, False)
             return sentence, detail
