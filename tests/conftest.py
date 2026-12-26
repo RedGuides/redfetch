@@ -14,6 +14,7 @@ from redfetch import detecteq
 from redfetch import laa
 from redfetch import runtime_errors
 from redfetch import tui
+from redfetch import tui_modals
 from redfetch.sync_types import ExecutionPlan, PlannedAction, SyncOutcome
 
 
@@ -73,6 +74,12 @@ def no_error_dialog(monkeypatch):
     """Keep a crash in the test's own output: hatch.exe is a PyApp binary, so under `hatch test`
     redfetch takes itself for redfetch.exe and opens a message box that waits for a click."""
     monkeypatch.setattr(runtime_errors, "_show_windows_error_dialog", lambda message: None)
+
+
+@pytest.fixture(autouse=True)
+def no_beat(monkeypatch):
+    """Questions take an answer at once: a test presses sooner than a person can."""
+    monkeypatch.setattr(tui_modals.QuestionScreen, "BEAT", 0)
 
 
 @pytest.fixture

@@ -2,6 +2,7 @@
 # standard
 import asyncio
 import os
+import time
 from pathlib import Path
 
 # third-party
@@ -11,6 +12,7 @@ from textual_fspicker.parts import DirectoryNavigation
 # textual framework
 from textual import on
 from textual.app import ComposeResult
+from textual.await_complete import AwaitComplete
 from textual.containers import Grid, HorizontalGroup, Vertical
 from textual.content import Content
 from textual.screen import ModalScreen, ScreenResultType
@@ -50,12 +52,22 @@ class QuestionScreen(ModalScreen[ScreenResultType]):
 
     AUTO_FOCUS = "#answers Button"  # past a link in the line above them
     HINT = ""
+    BEAT = 0.5  # seconds, as long as a double-click can take
 
     def compose(self) -> ComposeResult:
         with Vertical(id="question"):
             with Vertical(id="question_body"):
                 yield from self.compose_question()
             yield Label(self.HINT, id="question_hint")
+
+    def on_mount(self) -> None:
+        self._answers_from = time.monotonic() + self.BEAT
+
+    def dismiss(self, result: ScreenResultType | None = None) -> AwaitComplete:
+        """Take no answer for a beat to prevent accidents from double clicks."""
+        if time.monotonic() < self._answers_from:
+            return AwaitComplete.nothing()
+        return super().dismiss(result)
 
     def compose_question(self) -> ComposeResult:
         """The sentence, the line about it, and the answers."""
