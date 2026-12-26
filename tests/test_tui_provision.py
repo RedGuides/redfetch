@@ -102,7 +102,7 @@ async def test_worker_clears_the_latch_before_switching(monkeypatch):
     (tui.provision.ProvisionCancelled("Setup was canceled, so nothing was created."), "warning", ["canceled"]),
     (tui.provision.ProvisionError("There isn't enough room in D:/downloads."), "error", ["enough room"]),
     # add_server raises ValueError after the copy; the tree is real, just unregistered.
-    (ValueError("that name is taken"), "error", ["D:/EQ-Laz", "Use a folder I have"]),
+    (ValueError("that name is taken"), "error", ["D:/EQ-Laz", "Use existing folder"]),
 ], ids=["canceled", "failed", "not registered"])
 async def test_worker_says_why_a_setup_ended_early(monkeypatch, failure, severity, says):
     app, log = _provision_app(monkeypatch, provision_running=True)

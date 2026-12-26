@@ -83,7 +83,7 @@ class CloseEQScreen(QuestionScreen[bool]):
 
     def compose_question(self) -> ComposeResult:
         yield Label("Close EverQuest to finish restarting Very Vanilla MQ", id="question_title")
-        yield Label("This closes by itself once EverQuest has exited.", id="question_about")
+        yield Label("This window closes when EverQuest exits.", id="question_about")
         with Answers():
             yield Button("Cancel", id="canceleq")
 

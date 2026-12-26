@@ -95,6 +95,7 @@ def short_name(name: str) -> str:
 class ServerSetup(VerticalGroup):
     """The form that sets up the highlighted server."""
 
+    USE_FOLDER_LABEL = "Use existing folder"
     CLEAN = "A clean RoF2 copy is a zip, an iso, a DVD drive or a folder that no server has patched."
 
     class Changed(Message):
@@ -134,8 +135,8 @@ class ServerSetup(VerticalGroup):
         # markup=False: errors quote paths and typed text.
         yield Check("", Label("", id="setup_error", markup=False), id="setup_error_row", classes="-status")
         with HorizontalGroup(id="server_choices"):
-            yield Button("Use a folder I have", id="server_use_folder", variant="primary")
-            yield Button("Make one from my RoF2 copy", id="server_make_folder", variant="primary")
+            yield Button(self.USE_FOLDER_LABEL, id="server_use_folder", variant="primary")
+            yield Button("Create from RoF2 copy", id="server_make_folder", variant="primary")
         yield Label("", id="setup_note", markup=False)
         with HorizontalGroup(id="setup_confirm"):
             yield Button("Create the folder", id="setup_create", variant="primary")

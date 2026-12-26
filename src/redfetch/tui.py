@@ -711,7 +711,7 @@ class Redfetch(App):
         except ValueError as exc:
             self.notify(
                 f"{payload['destination']} was created, but adding the server failed: "
-                f'{exc} Add it with "Use a folder I have".',
+                f'{exc} Add it with "{ServerSetup.USE_FOLDER_LABEL}".',
                 severity="error", markup=False,
             )
             return

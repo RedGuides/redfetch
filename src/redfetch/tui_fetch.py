@@ -78,7 +78,7 @@ INTERFACE_DETAIL = (
 NO_FOLDER_DETAIL = Content.from_markup(
     "It's in [@click=app.show_tab('settings')]Settings[/], under Folders."
 )
-FAILED_DETAIL = Content.from_markup("The [@click=app.focus_search]log[/] says which.")
+FAILED_DETAIL = Content.from_markup("Check the [@click=app.focus_search]log[/] for details.")
 NOTHING_DETAIL = (
     Content.from_markup(
         "Turn on maps in [@click=app.show_tab('settings')]Settings[/], or "

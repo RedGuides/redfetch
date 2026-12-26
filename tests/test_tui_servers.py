@@ -24,6 +24,7 @@ async def test_the_panel_is_about_the_highlighted_server(app):
         await pilot.pause()
         app.query_one(TabbedContent).active = "servers"
         server_list = app.query_one("#server_list", OptionList)
+        await _until(pilot, lambda: server_list.region)
         parts = ("server_switch", "server_choices", "server_eq_path_row", "select_server_eq_path",
                  "eqhost_row", "server_rename", "server_delete")
 
@@ -37,6 +38,8 @@ async def test_the_panel_is_about_the_highlighted_server(app):
         assert _text(app, "#server_about") == "1 thing left to do."
 
         assert await highlight("takp") == ("PEQ [TAKP]", " 1 to do ")
+        assert not _text(app, "#server_about")
+        assert not app.query_one("#server_about").region
         assert _shown(app, *parts) == ["server_switch", "server_eq_path_row", "server_rename", "server_delete"]
         assert app.query_one("#server_switch", Button).label.plain == "Switch to PEQ [TAKP]"
         assert app.query_one("#server_delete", Button).label.plain == "Remove"
@@ -53,8 +56,7 @@ async def test_the_panel_is_about_the_highlighted_server(app):
 
         assert await highlight(tui_server_setup.CUSTOM_SERVER_ID) == ("NEW SERVER", " Not set up ")
         assert _shown(app, *parts, "guide_row") == ["server_choices"]
-        assert _text(app, "#server_about") == (
-            "Name it, then give it an EverQuest folder.")
+        assert _text(app, "#server_about") == "Enter a server name and choose an EverQuest folder."
 
         # Setup owns the list while it runs.
         app.provision_running = True
@@ -78,7 +80,7 @@ def _shown(within, *ids):
     return [name for name in ids if within.query_one(f"#{name}").region]
 
 
-async def test_use_a_folder_i_have_is_the_folder_picker(app, tmp_path):
+async def test_use_existing_folder_opens_the_folder_picker(app, tmp_path):
     """And nothing else. Cancel changes nothing. A folder without eqgame.exe leaves a line over
     the two buttons, which goes when either is pressed again. One with it sets the server up,
     and it's switched to."""
@@ -114,7 +116,7 @@ async def test_use_a_folder_i_have_is_the_folder_picker(app, tmp_path):
 
 
 async def test_a_folder_is_made_from_rows_in_the_panel(app, tmp_path, monkeypatch, archive):
-    """"Make one from my RoF2 copy" swaps the two buttons for the copy and the new folder, a
+    """"Create from RoF2 copy" swaps the two buttons for the copy and the new folder, a
     sentence about what follows, then Create the folder and Back. Until there's a copy its row
     has the ! and the filled Choose, and Create waits."""
     monkeypatch.setattr(tui_server_setup, "pick_clean_source", AsyncMock(return_value=str(archive)))
@@ -132,7 +134,7 @@ async def test_a_folder_is_made_from_rows_in_the_panel(app, tmp_path, monkeypatc
         await _press(pilot, app, "#server_make_folder")
         await _until(pilot, lambda: setup.query_one("#setup_confirm").region)
         assert _shown(setup, *parts) == ["setup_source_row", "setup_destination_row", "setup_note", "setup_confirm"]
-        assert _text(app, "#server_about") == "Make its EverQuest folder from your clean RoF2 copy."
+        assert _text(app, "#server_about") == "Create a new EverQuest folder from your clean RoF2 copy."
         assert _text(app, "#server_chip") == " Not set up "
         create, back = setup.query_one("#setup_create", Button), setup.query_one("#setup_back", Button)
         choose = setup.query_one("#setup_source_change", Button)
@@ -267,7 +269,8 @@ async def test_create_says_no_under_the_row_its_about(app, monkeypatch, archive)
         create.press()
         await _until(pilot, lambda: error.region)
         assert str(error.render()) == (
-            f"{app.eq_path} already has files in it. If it's an EverQuest folder, use it as it is instead.")
+            f"{app.eq_path} already has files in it. If this is an existing EverQuest "
+            "installation, add it without copying.")
         assert error.region.y == row.region.bottom
         assert _text(setup, "#setup_destination_row .check_mark") == "!"
         assert not started
@@ -435,7 +438,7 @@ async def test_a_custom_server_made_from_the_copy_has_its_rows_in_order(app):
         assert rows() == ["setup_name_row", "setup_slug_row", "setup_source_row", "setup_destination_row",
                           "setup_patcher_row", "setup_confirm"]
         assert setup.query_one("#setup_destination", FolderValue).path.endswith("EverQuest_thegrind")
-        assert _text(app, "#server_about") == "Name it, then give it an EverQuest folder."
+        assert _text(app, "#server_about") == "Enter a server name and choose an EverQuest folder."
 
         setup.query_one("#setup_patcher_add", Button).press()
         await _until(pilot, lambda: "setup_patcher_url_row" in rows())
@@ -770,8 +773,7 @@ async def test_a_wide_servers_tab_has_the_panel_beside_the_list(app):
 
 @pytest.mark.parametrize("width, beside", [(113, False), (114, True)])
 async def test_the_panel_goes_beside_the_list_where_its_buttons_fit(app, width, beside):
-    """From 114 wide. A cell narrower and "Make one from my RoF2 copy" would wrap in its half
-    of the panel, so until then the panel stays under the list."""
+    """At 114 columns the panel moves beside the list and both buttons fit without wrapping."""
     async with app.run_test(size=(width, 30)) as pilot:
         await pilot.pause()
         tab = await _servers(pilot, app, 46 if beside else width - 4)
@@ -823,7 +825,8 @@ async def test_a_finished_4gb_change_reaches_the_list(app):
         await pilot.pause()
         assert servers.get_option("takp").prompt.plain.endswith(" 1 to do ")
         await _press(pilot, app, "#server_laa")
-        await _until(pilot, lambda: _text(app, "#server_about") == "Ready to play.")
+        await _until(pilot, lambda: tab.query_one("#server_about").region)
+        assert _text(app, "#server_about") == "Ready to play."
         assert "to do" not in servers.get_option("takp").prompt.plain
         assert servers.highlighted_option.id == "takp"
 

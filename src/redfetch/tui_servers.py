@@ -239,9 +239,9 @@ def row_prompt(row: ServerRow, width: int) -> Content:
 def panel_about(row: ServerRow, checks: Checks, making: bool) -> str:
     """The sentence under the panel's title."""
     if row.slug == CUSTOM_SERVER_ID:
-        return "Name it, then give it an EverQuest folder."
+        return "Enter a server name and choose an EverQuest folder."
     if row.state in NOT_SET_UP and making:
-        return "Make its EverQuest folder from your clean RoF2 copy."
+        return "Create a new EverQuest folder from your clean RoF2 copy."
     if row.state in NOT_SET_UP:
         gets = "folder, maps and patcher" if checks.patcher is not None else "folder and maps"
         return f"Set it up with its own EverQuest {gets}."
@@ -250,6 +250,8 @@ def panel_about(row: ServerRow, checks: Checks, making: bool) -> str:
     left = checks.count(False)
     if not left:
         return "Ready to play."
+    if row.todo:
+        return ""
     return "1 thing left to do." if left == 1 else f"{left} things left to do."
 
 
@@ -485,7 +487,10 @@ class ServersTab(VerticalScroll):
 
         memory = laa.status(context.eqpath)
         checks = server_checks(context, memory, playing=playing)
-        self.query_one("#server_about", Label).update(panel_about(row, checks, setup.making))
+        about = panel_about(row, checks, setup.making)
+        description = self.query_one("#server_about", Label)
+        description.update(about)
+        description.set_class(not about, "-empty")
 
         for name, done in zip(("server_eq_path", "patcher", "laa"), checks):
             self.query_one(f"#{name}_row", Check).done = done

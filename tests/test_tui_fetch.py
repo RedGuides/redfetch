@@ -209,8 +209,9 @@ async def test_the_failure_line_goes_to_the_log_thats_showing(app, size, log):
         await pilot.pause()
         app.watched_flash = "error"
         await pilot.pause()
-        assert _card(app)[1] == "The log says which."
-        await pilot.click("#fetch_detail", offset=(5, 0))  # on "log"
+        detail = _card(app)[1]
+        assert detail == "Check the log for details."
+        await pilot.click("#fetch_detail", offset=(detail.index("log"), 0))
         await _until(pilot, lambda: app.focused is app.query_one(f"{log} #log_search"))
         assert app.query_one(TabbedContent).active == ("fetch" if log == "#log_band" else "log")
 
