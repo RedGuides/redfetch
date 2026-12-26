@@ -21,6 +21,7 @@ from textual.widgets import Button, Checkbox, Digits, Input, Label
 
 # local
 from redfetch import config
+from redfetch import net
 from redfetch import shortcuts
 from redfetch import utils
 from redfetch.tui_log import LogPanel
@@ -29,7 +30,7 @@ from redfetch.tui_widgets import CHECKBOX_CELLS, first_fit, level_words
 
 
 EASY_UPDATE_HELP = f"""
-To add more MacroQuest scripts, "watch" them [on RedGuides]({utils.COMMUNITY_URL}/resources).
+To add more MacroQuest scripts, "watch" them [on RedGuides]({net.BASE_URL}/resources).
 """
 AUTO_RUN_HELP = """
 If MQ is already running when Very Vanilla updates, redfetch always asks before restarting it.
@@ -55,7 +56,7 @@ VVMQ = shortcuts.find_runnable("vvmq")
 # Pairs are (wide, narrow) wordings.
 PATCH = ("Very Vanilla MQ is down for the patch 💔", "VV MQ is down for the patch 💔")
 PATCH_DETAIL = Content.from_markup(
-    f"Check [@click=app.link('{utils.COMMUNITY_URL}')]redguides.com[/] for news."
+    f"Check [@click=app.link('{net.BASE_URL}')]redguides.com[/] for news."
 )
 SETUP_DETAIL = (
     Content.from_markup(

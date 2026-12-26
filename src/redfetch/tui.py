@@ -296,7 +296,7 @@ class Redfetch(App):
         yield SystemCommand(
             "Open RedGuides",
             "Open the RedGuides website",
-            partial(self.action_link, utils.COMMUNITY_URL),
+            partial(self.action_link, net.BASE_URL),
             discover=False,
         )
         yield SystemCommand(

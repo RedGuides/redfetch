@@ -9,6 +9,7 @@ from urllib.parse import urlparse
 
 # Local
 from redfetch import config
+from redfetch import net
 
 #
 # path functions
@@ -127,10 +128,9 @@ def set_eq_maps(choice: str | None) -> None:
         config.update_setting(["SPECIAL_RESOURCES", resource_id, "opt_in"], choice in (name, "all"))
 
 
-COMMUNITY_URL = "https://www.redguides.com/community"
-WATCHED_URL = f"{COMMUNITY_URL}/watched/resources"
-SIGNUP_URL = f"{COMMUNITY_URL}/amember-sso/?to=signup"
-UI_CATEGORY_URL = f"{COMMUNITY_URL}/resources/categories/user-interfaces.29/"
+WATCHED_URL = f"{net.BASE_URL}/watched/resources"
+SIGNUP_URL = f"{net.BASE_URL}/amember-sso/?to=signup"
+UI_CATEGORY_URL = f"{net.BASE_URL}/resources/categories/user-interfaces.29/"
 
 
 def maps_offer_wanted() -> bool:
@@ -206,19 +206,18 @@ def dismiss_dx9_notice() -> None:
     config.update_setting(["DX9_NOTICE_DISMISSED"], True)
 
 
-WINDOWS_TERMINAL_GUIDE_URL = "https://www.redguides.com/community/threads/redfetch.92998/post-634938"
+WINDOWS_TERMINAL_GUIDE_URL = f"{net.BASE_URL}/threads/redfetch.92998/post-634938"
 
 
 def in_old_console() -> bool:
-    """True in the win 10 cmd prompt before Windows Terminal."""
-    # Windows Terminal sets WT_SESSION
-    if sys.platform != "win32" or os.environ.get("WT_SESSION"):
+    """True when the window is the classic Windows console, not Windows Terminal or another terminal."""
+    if sys.platform != "win32":
         return False
     import win32console  # pywin32; Windows-only
     import win32gui
 
     window = win32console.GetConsoleWindow()
-    # Other terminals use another window class, or keep this one hidden.
+    # Terminals use another window class, or keep this one hidden.
     return (
         bool(window)
         and win32gui.GetClassName(window) == "ConsoleWindowClass"

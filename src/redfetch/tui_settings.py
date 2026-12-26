@@ -17,6 +17,7 @@ from textual.widgets import Button, Checkbox, Label, Link, Select, Switch
 from redfetch import config
 from redfetch import desktop_shortcut
 from redfetch import navmesh
+from redfetch import net
 from redfetch import provision
 from redfetch import servers
 from redfetch import shortcuts
@@ -34,7 +35,7 @@ SWITCH_SETTINGS = {
     "auto_update": ("AUTO_UPDATE", "Background updates"),
 }
 
-RESOURCE_LINK = f"[The redfetch resource]({utils.COMMUNITY_URL}/resources/redfetch.3177/)"
+RESOURCE_LINK = f"[The redfetch resource]({net.BASE_URL}/resources/redfetch.3177/)"
 # Help for the items a tooltip can't cover, worded like the README.
 VVMQ_HELP = """
 Assign your MQ folder here, regardless of where you obtain it.
@@ -79,8 +80,8 @@ ACCOUNT_LINKS = (
     ("btn_watched", "Watched 👀", "Watched resources", utils.WATCHED_URL,
      "Manage the resources you're watching."),
     ("btn_licensed", "Licenses 🎫", "Licensed resources",
-     f"{utils.COMMUNITY_URL}/resources/market-place-user/licenses", "Manage your purchased resources."),
-    ("btn_account", "Membership 🧾", "Membership", f"{utils.COMMUNITY_URL}/amember-sso/?to=member",
+     f"{net.BASE_URL}/resources/market-place-user/licenses", "Manage your purchased resources."),
+    ("btn_account", "Membership 🧾", "Membership", f"{net.BASE_URL}/amember-sso/?to=member",
      "Manage your RedGuides level 2 subscription."),
 )
 

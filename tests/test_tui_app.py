@@ -28,6 +28,7 @@ import preview
 from redfetch import config
 from redfetch import detecteq
 from redfetch import listener
+from redfetch import net
 from redfetch import post_update
 from redfetch import tui
 from redfetch import tui_fetch
@@ -415,7 +416,7 @@ async def test_the_name_line_says_when_the_lookup_failed(app, monkeypatch):
 
 # --- level 1 ------------------------------------------------------------------
 
-UI_PAGE = "https://www.redguides.com/community/resources/categories/user-interfaces.29/"
+UI_PAGE = f"{net.BASE_URL}/resources/categories/user-interfaces.29/"
 
 
 def _maps_on():
@@ -832,7 +833,7 @@ async def test_detect_says_what_to_do_when_it_finds_nothing(app):
 # --- the old console ----------------------------------------------------------
 
 LOOKS_BETTER = "redfetch looks better in Windows Terminal"
-GUIDE = "https://www.redguides.com/community/threads/redfetch.92998/post-634938"
+GUIDE = f"{net.BASE_URL}/threads/redfetch.92998/post-634938"
 
 
 @pytest.fixture
@@ -1082,13 +1083,51 @@ async def test_the_log_search_finds_lines_written_since(app):
             (selection,) = app.screen.selections.values()
             seen.append(log.lines[selection.start.y])
 
-        log.write_lines(["needle one", "hay"])
+        log.write_lines(["needle one", "needle two", "hay"])
+        step(tab.action_search_next)  # the newest first
         step(tab.action_search_next)
-        log.write_line("needle two")
-        step(tab.action_search_next)
-        step(tab.action_search_next)  # round to the top
+        log.write_line("needle three")
+        step(tab.action_search_next)  # round to the end
         step(tab.action_search_prev)  # and back
-        assert seen == ["needle one", "needle two", "needle one", "needle two"]
+        assert seen == ["needle two", "needle one", "needle three", "needle one"]
+
+
+async def test_the_log_search_starts_at_the_end_and_stays_put(app):
+    """The newest match is the one someone sent to the log is after, and the first search found
+    the oldest. A new term carried on from the last one's match. And during an update the next
+    line printed took the log back to its end, with the match out of sight."""
+    async with app.run_test(size=SIZE) as pilot:
+        await pilot.pause()
+        app.query_one(TabbedContent).active = "log"
+        tab = app.query_one("#log_panel", tui.LogPanel)
+        log, search = tab.query_one(Log), tab.query_one(Input)
+        lines = ["hay one", "needle one", *(f"line {n}" for n in range(100)), "hay two", "needle two"]
+        print("\n".join(lines))
+        await _until(pilot, lambda: "needle two" in log.lines)
+        await _until(pilot, lambda: log.region and log.scroll_y == log.max_scroll_y > 0)
+
+        def found():
+            (selection,) = app.screen.selections.values()
+            return log.lines[selection.start.y]
+
+        search.focus()
+        await pilot.press(*"needle", "enter", "enter")
+        assert found() == "needle one"
+        row = log.scroll_y
+        print("still updating")
+        await _until(pilot, lambda: "still updating" in log.lines)
+        await pilot.pause()
+        assert log.scroll_y == row < log.max_scroll_y
+
+        search.value = "hay"
+        await pilot.press("enter")
+        assert found() == "hay two"
+
+        log.scroll_end(animate=False, immediate=True)  # back at the end, it follows again
+        print("\n".join(f"more {n}" for n in range(50)))
+        await _until(pilot, lambda: "more 49" in log.lines)
+        await pilot.pause()
+        assert log.scroll_y == log.max_scroll_y
 
 
 @pytest.mark.parametrize("size, home, tabs", [

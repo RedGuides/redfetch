@@ -38,15 +38,14 @@ def test_ensure_cooked_console_tolerates_no_console():
 
 
 @pytest.mark.skipif(sys.platform != "win32", reason="it asks Windows")
-def test_asking_windows_about_the_window_gives_an_answer(monkeypatch):
+def test_asking_windows_about_the_window_gives_an_answer():
     """The one test that really asks Windows. Which answer is right depends on where
     the tests run, so this only pins that there is one.
 
-    WT_SESSION alone can't decide it: an exe double-clicked on Windows 11 is handed to
+    WT_SESSION can't decide it: an exe double-clicked on Windows 11 is handed to
     Windows Terminal after it has started, too late for the variable. The console window's
     class says where it is: ConsoleWindowClass in the old console, PseudoConsoleWindow in a
     terminal. Measured on Windows 11 build 26300, 2026-12-18."""
-    monkeypatch.delenv("WT_SESSION", raising=False)
     assert utils.in_old_console() in (True, False)
 
 
