@@ -22,8 +22,8 @@ These work from the command line too, e.g. `redfetch run vvmq`
 WATCHED = ("is_updating", "download_folder", "eq_path", "current_env",
            "active_server", "provision_running", "patcher_install_running")
 
-# The room the shortcuts need in one, two and three columns. The widths add up the min-widths in tui.tcss.
-ROOM = {1: Size(26, 19), 2: Size(50, 11), 3: Size(74, 7)}
+# Minimum size by column count, including the gaps in tui.tcss.
+SHORTCUT_MIN_SIZES = {1: Size(26, 19), 2: Size(50, 11), 3: Size(74, 7)}
 
 
 def icon_first(label: str) -> Content:
@@ -33,8 +33,6 @@ def icon_first(label: str) -> Content:
 
 
 class ShortcutRows(HorizontalGroup):
-    """The shortcut buttons, in as many columns as their tab asks for."""
-
     HELP = HELP
 
     def compose(self) -> ComposeResult:
@@ -70,15 +68,13 @@ class ShortcutRows(HorizontalGroup):
         self._recompute()
 
     def on_show(self) -> None:
-        self._recompute()  # files may have come or gone since
+        self._recompute()  # Files may have changed while the tab was hidden.
 
     def in_columns(self, columns: int) -> None:
-        """Put the shortcuts in one, two or three columns."""
         self.set_class(columns == 1, "-stacked")
         self.set_class(columns == 3, "-spread")
 
     def _recompute(self) -> None:
-        """Bring each shortcut up to date: its tooltip, and whether it's shown and enabled."""
         self.disabled = self.app.updates_busy
         for runnable in shortcuts.RUNNABLES:
             button = self.query_one(f"#run_{runnable.key}", Button)
@@ -113,7 +109,7 @@ class ShortcutsTab(ScrollableContainer):
     def on_resize(self, event: events.Resize) -> None:
         hint = 0 if self.screen.has_class("-tiny") else 1  # a tiny window has no hint line
         room = event.size - (0, hint)
-        fit = (columns for columns, needs in ROOM.items()
+        fit = (columns for columns, needs in SHORTCUT_MIN_SIZES.items()
                if room.width >= needs.width and room.height >= needs.height)
-        # As few columns as fit whole, or else one, which scrolls.
+        # Prefer fewer columns. Fall back to one scrollable column.
         self.query_one(ShortcutRows).in_columns(next(fit, 1))

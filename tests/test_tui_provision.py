@@ -272,10 +272,10 @@ def _setup(monkeypatch, *, slug="lazarus", name="", short="", source="", destina
         query=lambda selector: SimpleNamespace(set=lambda **changes: None),
         set_class=lambda add, name: None,
         _mark=lambda: None,
-        _refuse=lambda message, row=None: refused.append((message, row)),
-        _clear_refusal=lambda: None,
+        _show_error=lambda message, row=None: refused.append((message, row)),
+        _clear_error=lambda: None,
         _server=tui.servers.ServerContext(label="Project Lazarus", eqpath=""),
-        _refused=None, _default_slug="", _default_destination="", _saved_source="",
+        _invalid_row=None, _default_slug="", _default_destination="", _saved_source="",
         CLEAN=ServerSetup.CLEAN,
     )
     setup._details = lambda: ServerSetup._details(setup)

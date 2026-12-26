@@ -41,22 +41,22 @@ class _TuiPostUpdate:
         return await self.app.push_screen_wait(RestartVVMQScreen())
 
     async def ask_cold_start(self) -> post_update.ColdStartChoice:
-        return "no"  # never asked: the checkbox on Fetch decides a cold start
+        return "no"  # Fetch handles cold starts via the checkbox.
 
     async def wait_for_eq_close(self) -> bool:
         return await self.app.push_screen_wait(CloseEQScreen())
 
 
 class Answers(Grid):
-    """A question's answers, as big buttons."""
+    """Button grid for question dialogs."""
 
 
 class QuestionScreen(ModalScreen[ScreenResultType]):
-    """A dialog that asks a question, with big buttons for the answers."""
+    """Dialog with a scrollable body and a fixed keyboard hint."""
 
-    AUTO_FOCUS = "Answers Button"  # past a link in the line above them
+    AUTO_FOCUS = "Answers Button"  # Skip links in the question text.
     HINT = ""
-    BEAT = 0.5  # seconds, as long as a double-click can take
+    DOUBLE_CLICK_GUARD_SECONDS = 0.5
 
     def compose(self) -> ComposeResult:
         with Vertical(id="question"):
@@ -65,21 +65,21 @@ class QuestionScreen(ModalScreen[ScreenResultType]):
             yield Label(self.HINT, id="question_hint")
 
     def on_mount(self) -> None:
-        self._answers_from = time.monotonic() + self.BEAT
+        self._dismiss_after = time.monotonic() + self.DOUBLE_CLICK_GUARD_SECONDS
 
     def dismiss(self, result: ScreenResultType | None = None) -> AwaitComplete:
-        """Take no answer for a beat to prevent accidents from double clicks."""
-        if time.monotonic() < self._answers_from:
+        """Ignore the second click if a double-click opened the dialog."""
+        if time.monotonic() < self._dismiss_after:
             return AwaitComplete.nothing()
         return super().dismiss(result)
 
     def compose_question(self) -> ComposeResult:
-        """The sentence, the line about it, and the answers."""
+        """Override to supply the dialog body and buttons."""
         yield from ()
 
 
 class CloseEQScreen(QuestionScreen[bool]):
-    """Wait for the user to close EverQuest; dismisses True once it's gone, False on Cancel."""
+    """Return True when EverQuest exits, False on Cancel."""
 
     def compose_question(self) -> ComposeResult:
         yield Label("Close EverQuest to finish restarting Very Vanilla MQ", id="question_title")
@@ -91,8 +91,8 @@ class CloseEQScreen(QuestionScreen[bool]):
         self.set_interval(1.0, self._check_closed)
 
     async def _check_closed(self) -> None:
-        # dismiss() closes whatever is on top, so only dismiss while this is.
         if not await asyncio.to_thread(processes.get_eqgame_process_pids):
+            # Another screen may have opened during the process check.
             if self.is_current:
                 self.dismiss(True)
 

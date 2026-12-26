@@ -1,12 +1,10 @@
-/* How wide a page and the Fetch card get. CARD_WIDTH in tui_fetch.py is $card. */
 $page: 112;
-$card: 56;
+$card: 56;  /* Keep in sync with CARD_WIDTH in tui_fetch.py. */
 
-/* Screen's size classes are the breakpoints in tui.py. A tab sets its own in on_resize. */
+/* Screen breakpoints are in tui.py. Tabs set their own size classes in on_resize. */
+/* Custom widgets by type, shared styles by class, Textual internals by ID or parent. */
 
-/* Selectors: our widgets by type, shared looks by class, Textual's by id or under ours */
-
-/* Frame: header, tabs, footer */
+/* Header and tabs */
 
 Header {
     color: $error-lighten-1;
@@ -17,7 +15,7 @@ ClientHeader {
     align-horizontal: center;
 }
 
-/* As wide as the icon at the other end */
+/* Balance the header icon to keep the controls centered. */
 ClientHeader HeaderClockSpace {
     width: 8;
 }
@@ -70,8 +68,7 @@ ServerSelect.-unused {
     display: none;
 }
 
-/* Server rows need more width than the dropdown itself, and the list keeps inside the window.
-   SelectOverlay is a private Textual widget  */
+/* Server names need a wider menu. SelectOverlay is private to Textual. */
 ServerSelect > SelectOverlay {
     width: 34;
     constrain: inside inside;
@@ -90,12 +87,10 @@ TabPane {
     height: 1fr;
 }
 
-/* A tab's content keeps to its width, in the middle of a wider window */
 #fetch_top, ShortcutsTab, SettingsTab, ServersTab {
     align-horizontal: center;
 }
 
-/* Narrow windows trade margin and the server dropdown for content */
 Screen.-narrow {
     TabbedContent, & > Notice {
         padding: 0 2;
@@ -105,21 +100,18 @@ Screen.-narrow {
     }
 }
 
-/* Until the window is wide, the clients and the server dropdown need the title's room */
 Screen.-narrow, Screen.-medium {
     ClientHeader HeaderTitle {
         display: none;
     }
 }
 
-/* Until the window is wide, scrollbars are thin */
 Screen.-narrow, Screen.-medium {
     PrintCapturingLog, ShortcutsTab, SettingsTab, ServersTab {
         scrollbar-size-vertical: 1;
     }
 }
 
-/* A warning banner. Its button reads as plain text until it's pointed at or has the focus. */
 Notice {
     color: $text-warning;
     background: $warning-muted;
@@ -141,7 +133,7 @@ Notice Button {
     }
 }
 
-/* The win10 terminal banner under the tabs, one row in a wide window */
+/* Windows Terminal prompt */
 Screen > Notice {
     padding: 0 4;
 }
@@ -160,7 +152,7 @@ Screen.-wide {
     }
 }
 
-/* Each label sits flush over its content, with the underline exactly as wide */
+/* Use margin, not padding, so the underline matches the label. */
 Tab {
     padding: 0;
     margin-right: 2;
@@ -178,8 +170,7 @@ Underline > .underline--bar {
     color: $error-lighten-1;
 }
 
-/* In a wide window the tabs fit, in a strip as wide as a page and centred like one.
-   #tabs-scroll and #tabs-list-bar are Textual's own ids. */
+/* #tabs-scroll and #tabs-list-bar are internal Textual IDs. */
 Screen.-wide {
     Tabs #tabs-scroll {
         align-horizontal: center;
@@ -191,7 +182,8 @@ Screen.-wide {
     }
 }
 
-/* Pointer shapes when supported by the terminal; Textual sets the rest */
+/* Shared controls */
+
 Select {
     pointer: pointer;
 }
@@ -206,14 +198,11 @@ ProgressBar {
     pointer: progress;
 }
 
-/* -textual-compact is Textual's own class */
 Button.-textual-compact {
     min-width: 0;
     text-style: none;
 }
 
-/* A one-line button with a variant is filled: muted, and solid when pointed at, unless it's
-   off or has the focus. */
 Button.-textual-compact.-primary {
     color: $text-primary;
     background: $primary-muted;
@@ -244,14 +233,12 @@ Button.-textual-compact.-error:enabled:blur:hover {
     background: $error;
 }
 
-/* Text that's cut to fit one line */
 FetchCard Label, .setting_name, .setting_about, FolderValue, StatusValue, HintLine,
 .servers_heading, ServerList, #server_title, #provision_status, #question_hint {
     text-wrap: nowrap;
     text-overflow: ellipsis;
 }
 
-/* Looks like the panel's own help box below it */
 HelpPanel #item_tooltip {
     height: auto;
     margin-top: 1;
@@ -259,14 +246,13 @@ HelpPanel #item_tooltip {
     background: $panel;
 }
 
-/* Short windows give up padding for content */
 Screen.-tiny, Screen.-short {
     HelpPanel #item_tooltip {
         padding: 0 2;
     }
 }
 
-/* Fetch: the card */
+/* Fetch card */
 
 FetchCard {
     max-width: $card;
@@ -292,7 +278,6 @@ FetchCard Digits {
     }
 }
 
-/* With the big count showing, the detail line is blank, so its row goes */
 FetchCard.-count {
     #fetch_sentence {
         margin-top: 0;
@@ -303,7 +288,6 @@ FetchCard.-count {
     }
 }
 
-/* The lines over and under the button */
 FetchCard > HorizontalGroup {
     height: 1;
     margin-top: 1;
@@ -327,7 +311,7 @@ UpdateButton {
     text-style: bold;
 }
 
-/* During an update the fill is the whole button, so it has no bevel */
+/* Let the progress fill cover the entire button. */
 UpdateButton.-progress {
     border: none;
 }
@@ -349,7 +333,7 @@ FetchCard Input {
     width: 1fr;
 }
 
-/* A tiny window keeps the card to six rows */
+/* Fit the card in six rows at 40x10. */
 Screen.-tiny {
     #fetch_sentence, UpdateButton, #fetch_options {
         margin-top: 0;
@@ -362,7 +346,7 @@ Screen.-tiny {
     }
 }
 
-/* Fetch: what joins the card where there's room, under it or in a column beside it */
+/* Fetch layout */
 
 FetchTab ShortcutRows, FetchTab > LogPanel {
     display: none;
@@ -377,8 +361,7 @@ FetchTab.-roomy ShortcutRows {
     display: block;
 }
 
-/* Beside the card the shortcuts are one column, and the two are centred as a pair.
-   PAST_CARD in tui_fetch.py is the margin. */
+/* Keep the shortcut margins in sync with SHORTCUT_OFFSET in tui_fetch.py. */
 FetchTab.-columns {
     #fetch_top {
         layout: horizontal;
@@ -392,7 +375,6 @@ FetchTab.-columns {
     }
 }
 
-/* A window too low for one column has room beside the card for two, or for three */
 FetchTab.-low ShortcutRows {
     max-width: $card;
 }
@@ -400,13 +382,12 @@ FetchTab.-flat ShortcutRows, ShortcutsTab ShortcutRows.-spread {
     max-width: 80;
 }
 
-/* The biggest windows: the log runs under the card and shortcuts */
 FetchTab.-full > LogPanel {
     display: block;
     margin: 1 0;
 }
 
-/* Shortcut rows. The min-widths fit the longest name, and ROOM in tui_shortcuts.py adds them up. */
+/* Shortcuts: keep column widths in sync with SHORTCUT_MIN_SIZES in tui_shortcuts.py. */
 
 .shortcut_column {
     &.-run {
@@ -418,7 +399,6 @@ FetchTab.-full > LogPanel {
     }
 }
 
-/* A heading is the colour of the rows under it, and its text lines up with their icons */
 .shortcut_heading {
     width: 100%;
     padding: 0 2;
@@ -435,7 +415,6 @@ FetchTab.-full > LogPanel {
     }
 }
 
-/* Too narrow for two columns, one goes under the other */
 ShortcutRows.-stacked {
     layout: vertical;
     .shortcut_column.-run {
@@ -443,7 +422,6 @@ ShortcutRows.-stacked {
     }
 }
 
-/* In three columns the folders and the files have one each */
 ShortcutRows.-spread {
     .shortcut_column.-open {
         layout: horizontal;
@@ -462,12 +440,10 @@ ShortcutRows.-spread {
     }
 }
 
-/* On its own tab the one column ends short of the scrollbar */
 ShortcutsTab ShortcutRows.-stacked {
     margin-right: 2;
 }
 
-/* The colours of Textual's flat buttons */
 .shortcut_column Button {
     width: 100%;
     padding: 0 1;
@@ -480,14 +456,14 @@ ShortcutsTab ShortcutRows.-stacked {
     }
 }
 
-/* Log: one panel on its own tab, another as the band on Fetch */
+/* Log */
 
 LogPanel Label {
     margin-right: 2;
     color: $text-muted;
 }
 
-/* Short enough that Copy and Clear stay beside it */
+/* Reserve space for Copy and Clear. */
 LogPanel Input {
     width: 1fr;
     max-width: 48;
@@ -508,7 +484,6 @@ FetchTab PrintCapturingLog {
     padding: 1 0 1 2;
 }
 
-/* A narrow window keeps only the search and its arrows */
 Screen.-narrow {
     LogPanel Label, #copy_log, #clear_log {
         display: none;
@@ -521,18 +496,15 @@ Screen.-narrow {
     }
 }
 
-/* On its own tab, a tall window leaves a row free over the footer */
 Screen.-tall TabPane > LogPanel {
     margin-bottom: 1;
 }
-
-/* Shortcuts tab: the same rows as Fetch, over a line about the focused one */
 
 ShortcutsTab ShortcutRows {
     max-width: $card;
 }
 
-/* Settings: sections of one-line rows, each a name, then its control */
+/* Settings */
 
 #settings_locked {
     dock: top;
@@ -582,7 +554,7 @@ Setting.-unavailable .setting_name,
     color: $text-muted;
 }
 
-/* Why it's unavailable takes the control's place, until there's a column for it */
+/* Show the reason in place of the control until the description column fits. */
 Setting.-unavailable {
     .setting_control {
         display: none;
@@ -613,7 +585,6 @@ LaunchSetting Checkbox {
     }
 }
 
-/* As the tab narrows, the checkboxes drop under the name, then into two columns */
 LaunchSetting.-stacked {
     layout: vertical;
 }
@@ -629,7 +600,6 @@ LaunchSetting.-wrapped .setting_control {
     }
 }
 
-/* Rows that show a path or a status before their buttons */
 Setting.-filling, Setting.-status {
     .setting_control {
         width: 1fr;
@@ -652,7 +622,6 @@ FolderValue, StatusValue {
     color: $text-warning;
 }
 
-/* The account's links */
 SettingsTab Link {
     margin-left: 2;
     color: $foreground 80%;
@@ -664,7 +633,6 @@ SettingsTab Link {
     }
 }
 
-/* Default is for a Very Vanilla MQ folder that was picked */
 #default_vvmq_path {
     display: none;
 }
@@ -673,7 +641,6 @@ Setting.-custom #default_vvmq_path {
     display: block;
 }
 
-/* No room for Detect or Default */
 SettingsTab.-snug {
     #detect_eq_path, #default_vvmq_path {
         display: none;
@@ -686,7 +653,7 @@ SettingsTab.-snug {
     }
 }
 
-/* Wide tabs have a description column, so no hint line */
+/* Inline descriptions replace the hint line. */
 SettingsTab.-described {
     .setting_control {
         width: 20;
@@ -727,24 +694,22 @@ HintLine {
     color: $text-muted;
 }
 
-/* A tiny window keeps the row for content. ServersTab is named to outweigh its stacked rule. */
+/* The second selector overrides ServersTab.-stacked HintLine. */
 Screen.-tiny HintLine, Screen.-tiny ServersTab HintLine {
     display: none;
 }
 
-/* The name column in Settings and Servers rows */
+/* Settings and Servers label widths */
 
 .setting_name {
     width: 1fr;
 }
 
-/* No wider than the longest name */
 SettingsTab .setting_name {
     max-width: 18;
     margin-right: 2;
 }
 
-/* Fixed, so values and descriptions line up */
 SettingsTab Setting.-filling .setting_name, SettingsTab.-described .setting_name {
     width: 18;
 }
@@ -758,24 +723,22 @@ ServersTab.-stacked ServerPanel .setting_name {
     margin-right: 1;
 }
 
-/* Fits the short names */
 SettingsTab.-snug Setting.-filling .setting_name, ServersTab.-snug ServerPanel .setting_name {
     width: 10;
 }
 
-/* Servers: the list, and a panel about the highlighted server, beside it or under it */
+/* Servers */
 
 #servers_body, ServersTab > Notice {
     max-width: $page;
 }
 
-/* The DirectX 9 banner */
+/* DirectX 9 notice */
 ServersTab > Notice {
     margin-bottom: 1;
     padding: 0 1;
 }
 
-/* A narrow window scrolls this tab, so keep its rows off the scrollbar */
 Screen.-narrow {
     ServersTab > Notice {
         margin: 0 2 1 0;
@@ -797,12 +760,11 @@ Screen.-narrow {
     text-style: bold;
 }
 
-/* A one-line button is a block with two cells either side of its label */
 #server_add, Check Button, ServerFoot Button {
     padding: 0 1;
 }
 
-/* Only when stacked, where the list leaves out the servers to add */
+/* In stacked mode, Add switches between configured and available servers. */
 #server_add {
     display: none;
 }
@@ -813,7 +775,6 @@ ServerList {
     & > .option-list--option {
         padding: 0 1;
     }
-    /* The panel's colour, so the row joins onto it */
     & > .option-list--option-highlighted {
         color: $foreground;
         background: $panel;
@@ -822,7 +783,7 @@ ServerList {
     &:focus > .option-list--option-highlighted {
         background: $panel-lighten-1;
     }
-    /* The heading over the servers to add */
+    /* The "ADD A SERVER" heading is a disabled option. */
     & > .option-list--option-disabled {
         color: $text-secondary;
         text-style: bold;
@@ -864,7 +825,7 @@ ServerSetup {
 
 #server_use_folder, #server_make_folder {
     width: 1fr;
-    /* Textual can't wrap a label into no width, which a window that jumps narrower leaves for a moment */
+    /* Textual can't wrap a label at zero width during resize. */
     min-width: 6;
 }
 
@@ -881,7 +842,6 @@ Check.-todo .check_mark {
     color: $text-warning;
 }
 
-/* The panel is already the colour a focused row takes elsewhere */
 ServerPanel Setting:focus-within {
     background: $panel-lighten-1;
 }
@@ -894,7 +854,6 @@ Check Button {
     }
 }
 
-/* Buttons for what's left to do are filled, and bold */
 Check Button.-warning {
     text-style: bold;
 }
@@ -936,7 +895,8 @@ ServerPanel ProgressBar {
     color: $text-muted;
 }
 
-/* The setup form. Its classes decide which rows show. */
+/* Server setup */
+
 #setup_name_row, #setup_slug_row, #setup_source_row, #setup_destination_row,
 #setup_patcher_row, #setup_patcher_url_row, #setup_patcher_exe_row, #setup_note, #setup_confirm {
     display: none;
@@ -978,7 +938,7 @@ ServerSetup.-making {
     }
 }
 
-/* Its patcher rows say what follows for a custom server */
+/* Custom servers have patcher fields instead of a setup note. */
 ServerSetup.-custom #setup_note {
     display: none;
 }
@@ -987,7 +947,6 @@ ServerSetup Input {
     width: 1fr;
 }
 
-/* While typing, the box replaces the value and its button */
 Choice Input {
     display: none;
 }
@@ -1007,13 +966,12 @@ Choice.-typing {
     color: $text-muted;
 }
 
-/* In a row with an empty name, so it lines up with the values */
+/* Field errors align with the input. Form errors span the whole row. */
 #setup_error {
     width: 1fr;
     color: $text-error;
 }
 
-/* The error, above the buttons, has no indent */
 Check.-over {
     margin-bottom: 1;
     .check_mark, .setting_name {
@@ -1035,12 +993,12 @@ Check.-over {
     margin-left: 2;
 }
 
-/* Only when stacked. The full panel already says what Enter does. */
 ServersTab HintLine {
     display: none;
 }
 
-/* Too narrow for two columns, so the panel goes under the list */
+/* Stacked server layout */
+
 ServersTab.-stacked {
     #servers_body {
         layout: vertical;
@@ -1059,7 +1017,6 @@ ServersTab.-stacked {
     #server_about {
         display: none;
     }
-    /* The big buttons take one line */
     #server_switch, #server_use_folder, #server_make_folder, #setup_create, #setup_back {
         width: auto;
         min-width: 0;
@@ -1082,7 +1039,8 @@ ServersTab.-stacked {
     }
 }
 
-/* The panel by server state */
+/* Server panel states */
+
 ServerPanel.-playing #server_switch {
     display: none;
 }
@@ -1108,7 +1066,7 @@ ServerPanel.-setup {
     }
 }
 
-/* Questions: the whole of a small window, and a panel that size in the middle of a bigger one */
+/* Question dialogs */
 
 QuestionScreen {
     align: center middle;
@@ -1156,7 +1114,6 @@ QuestionScreen Link {
     background: $panel;
 }
 
-/* The answers in a row share its width, and are as tall as the tallest */
 Answers {
     height: auto;
     margin-top: 1;
@@ -1165,7 +1122,6 @@ Answers {
         width: 100%;
         height: 100%;
         min-width: 0;
-        /* Brighten the whole button, not just its label */
         &:focus {
             text-style: bold;
             background-tint: $foreground 15%;
@@ -1185,12 +1141,10 @@ Answers {
     }
 }
 
-/* As tall as Update on Fetch */
 RestartVVMQScreen Button {
     min-height: 5;
 }
 
-/* The EverQuest folders to pick from */
 QuestionScreen OptionList {
     max-height: 8;
     margin-top: 1;
@@ -1201,7 +1155,6 @@ QuestionScreen OptionList {
     }
 }
 
-/* Narrow windows give up margin, and three answers in a row */
 QuestionScreen.-narrow {
     #question_body {
         padding: 2 2 0 2;
@@ -1217,7 +1170,6 @@ QuestionScreen.-narrow {
     }
 }
 
-/* Tiny windows give up the blank rows and the hint */
 QuestionScreen.-tiny {
     #question_body {
         padding: 0 4;
@@ -1246,7 +1198,7 @@ QuestionScreen.-tiny.-narrow #question_body {
     padding: 0 2;
 }
 
-/* Questions: rename and remove a server */
+/* Server dialogs */
 
 #question_note {
     width: 100%;
@@ -1263,8 +1215,7 @@ RenameServerScreen Input {
     color: $text-error;
 }
 
-/* Focused like the block cursor. Last, to beat rules of the same weight: -textual-compact makes
-   these as heavy as the filled buttons' rule. */
+/* Keep focus styles last: -textual-compact matches the specificity of the variant rules. */
 
 Notice Button:focus, Notice Link:focus,
 .shortcut_column Button:focus, QuestionScreen Link:focus,

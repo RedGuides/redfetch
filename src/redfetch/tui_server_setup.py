@@ -1,4 +1,4 @@
-"""The setup form in the Servers tab's panel."""
+"""Server setup form."""
 # standard
 from pathlib import Path
 
@@ -19,22 +19,21 @@ from redfetch.tui_modals import FolderPicker
 from redfetch.tui_widgets import BUSY_MESSAGE, Check, FolderValue, StatusValue, pick_clean_source
 
 
-# The row that offers a server redfetch doesn't know.
 CUSTOM_SERVER_ID = "__custom__"
 
 
 class Choice(Check):
-    """A Check for something you choose, with a picker or by typing it.
+    """Setup field with a picker or inline editor.
 
-    A typed one shows a box after Change. Enter closes the box, and Esc puts the old value back.
+    Enter accepts edits. Esc restores the previous value.
     """
 
     class Changed(Message):
-        """The value was edited, or put back with Esc."""
+        """The value was edited or reverted."""
 
     value: reactive[str] = reactive("", init=False)
     typing: reactive[bool] = reactive(False, toggle_class="-typing", init=False)
-    _before = ""  # the value Esc puts back
+    _before = ""
 
     def __init__(self, name: str, key: str, *, typed: bool = False) -> None:
         box = (Input(compact=True, select_on_focus=False),) if typed else ()
@@ -48,7 +47,7 @@ class Choice(Check):
         self.query_one(FolderValue).path = value
         button = self.query_one(Button)
         button.label = "Change" if value else "Choose"
-        button.variant = "default" if value else "warning"  # filled while there's something to choose
+        button.variant = "default" if value else "warning"
 
     def watch_typing(self, typing: bool) -> None:
         box = self.query_one(Input)
@@ -57,10 +56,11 @@ class Choice(Check):
             with self.prevent(Input.Changed):
                 box.value = self.value
             box.action_home()
-            self.call_after_refresh(box.action_end)  # once it has a width, so a long path shows its end
+            # Scrolling to the end requires the input's final width.
+            self.call_after_refresh(box.action_end)
             box.focus()
         elif box.has_focus:
-            self.query_one(Button).focus()  # the box takes the focus with it when it goes
+            self.query_one(Button).focus()  # Keep focus in this row when the input closes.
 
     def on_key(self, event: events.Key) -> None:
         if event.key == "escape" and self.typing:
@@ -71,7 +71,7 @@ class Choice(Check):
 
     @on(Button.Pressed)
     def _change(self, event: Button.Pressed) -> None:
-        if self.query(Input):  # without a box, the form opens a picker
+        if self.query(Input):  # Let picker buttons bubble up to the form.
             event.stop()
             self.typing = True
 
@@ -88,21 +88,21 @@ class Choice(Check):
 
 
 def short_name(name: str) -> str:
-    """The short name a server's name gives, like "thegrind" for "The Grind"."""
+    """Generate a server slug from the display name."""
     return "".join(servers.SERVER_SLUG_RE.findall(name.lower()))
 
 
 class ServerSetup(VerticalGroup):
-    """The form that sets up the highlighted server."""
+    """Setup form for the highlighted server."""
 
     USE_FOLDER_LABEL = "Use existing folder"
     CLEAN = "A clean RoF2 copy is a zip, an iso, a DVD drive or a folder that no server has patched."
 
     class Changed(Message):
-        """The server's name, or the way it's being set up, changed."""
+        """The server name or setup mode changed."""
 
     class Ready(Message):
-        """A folder was picked for the server. The payload is what servers.add_server takes."""
+        """An existing folder is ready to register with servers.add_server."""
 
         def __init__(self, payload: dict, *, switch_after: bool) -> None:
             super().__init__()
@@ -110,9 +110,9 @@ class ServerSetup(VerticalGroup):
 
     making: reactive[bool] = reactive(False, toggle_class="-making", init=False)
 
-    slug = ""  # the row this is about: a server's short name, or CUSTOM_SERVER_ID
+    slug = ""  # Server slug or CUSTOM_SERVER_ID
     _server = servers.ServerContext(label="", eqpath="")
-    _refused: Check | None = None  # the row with the error
+    _invalid_row: Check | None = None
     _default_slug = _default_destination = _saved_source = ""
 
     def compose(self) -> ComposeResult:
@@ -156,7 +156,7 @@ class ServerSetup(VerticalGroup):
         return self.query_one("#setup_name", Input).value.strip()
 
     def offer(self, slug: str, context: servers.ServerContext) -> None:
-        """Point the form at this server, clearing it if it was on another."""
+        """Reset the form only when the selected server changes."""
         self._server = context
         if slug != self.slug:
             self.slug = slug
@@ -167,11 +167,11 @@ class ServerSetup(VerticalGroup):
             for field in self.query("#setup_name, #setup_patcher_url, #setup_patcher_exe").results(Input):
                 field.value = ""
             self._default_slug = self._default_destination = self._saved_source = ""
-            self._clear_refusal()
+            self._clear_error()
         self._refresh()
 
     def take_focus(self) -> None:
-        """Focus the first thing to do here."""
+        """Focus the next setup step."""
         if self.making:
             waiting = self.query_one("#setup_create", Button).disabled
             self.query_one("#setup_source_change" if waiting else "#setup_create").focus()
@@ -181,7 +181,7 @@ class ServerSetup(VerticalGroup):
             self.query_one("#server_use_folder").focus()
 
     def _refresh(self) -> None:
-        """Show the rows this server needs, and disable the buttons until they're filled in."""
+        """Update defaults without overwriting manual edits."""
         name = self.label
         slug_row = self.query_one("#setup_slug_row", Choice)
         source = self.query_one("#setup_source_row", Choice)
@@ -197,14 +197,14 @@ class ServerSetup(VerticalGroup):
             self._default_slug = default_slug
             slug = slug_row.value
             try:
-                if slug:  # with none, the row's own "Not chosen" says so
+                if slug:  # Empty fields already show "Not chosen".
                     servers.validate_server_slug(slug, must_be_new=True)
             except ValueError as exc:
                 problem = str(exc)
         if problem:
-            self._refuse(problem, slug_row)
-        elif self._refused is slug_row:
-            self._clear_refusal()
+            self._show_error(problem, slug_row)
+        elif self._invalid_row is slug_row:
+            self._clear_error()
 
         saved = provision.clean_source()
         if source.value == self._saved_source:
@@ -218,26 +218,26 @@ class ServerSetup(VerticalGroup):
         ready = bool(slug) and not problem
         self.query("#server_choices Button").set(disabled=not ready)
         self.query_one("#setup_create", Button).disabled = not (ready and source.value)
-        then = "lets eqgame.exe use 4GB of memory."
+        steps = "lets eqgame.exe use 4GB of memory."
         if patcher.has_download(self._server):
-            then = f"downloads {self._server.label}'s patcher into it and {then}"
-        self.query_one("#setup_note", Label).update(f"Then redfetch {then}" if source.value else self.CLEAN)
+            steps = f"downloads {self._server.label}'s patcher into it and {steps}"
+        self.query_one("#setup_note", Label).update(f"Then redfetch {steps}" if source.value else self.CLEAN)
         self._mark()
 
     def _mark(self) -> None:
-        """Give the ! to a row with nothing chosen, and to the one that was refused."""
+        """Flag missing choices and validation errors."""
         for row in self.query(Check):
-            row.done = False if row is self._refused or (isinstance(row, Choice) and not row.value) else None
+            row.done = False if row is self._invalid_row or (isinstance(row, Choice) and not row.value) else None
 
-    def _clear_refusal(self) -> None:
-        self._refused = None
+    def _clear_error(self) -> None:
+        self._invalid_row = None
         self.query_one("#setup_error_row").display = False
         self._mark()
 
-    def _refuse(self, message: str, row: Check | None = None) -> None:
-        """Show an error under its row, or above the buttons."""
+    def _show_error(self, message: str, row: Check | None = None) -> None:
+        """Show field errors below the field and form errors above the buttons."""
         line = self.query_one("#setup_error_row", Check)
-        self._refused = row
+        self._invalid_row = row
         self.query_one("#setup_error", Label).update(message)
         line.display = True
         line.set_class(row is None, "-over")
@@ -248,25 +248,24 @@ class ServerSetup(VerticalGroup):
         self._mark()
 
     def _details(self) -> dict | None:
-        """The server's part of the payload, or None after showing an error."""
+        """Return server settings or None on validation failure."""
         if not self.custom:
             return {"slug": self.slug, "label": "", "patcher_url": "", "patcher_exe": ""}
         try:
-            # The patcher gates are shared with `redfetch server add`.
             patcher_url, patcher_exe = servers.validate_patcher_pair(
                 self.query_one("#setup_patcher_url", Input).value,
                 self.query_one("#setup_patcher_exe", Input).value,
             )
         except ValueError as exc:
-            self._refuse(str(exc), self.query_one("#setup_patcher_exe_row", Check))
+            self._show_error(str(exc), self.query_one("#setup_patcher_exe_row", Check))
             return None
         return {"slug": self.query_one("#setup_slug_row", Choice).value, "label": self.label,
                 "patcher_url": patcher_url, "patcher_exe": patcher_exe}
 
     def watch_making(self, making: bool) -> None:
-        self._clear_refusal()
+        self._clear_error()
         self._refresh()
-        if self.has_focus_within and making:  # the button that was pressed has gone
+        if self.has_focus_within and making:
             self.take_focus()
         elif self.has_focus_within:
             self.query_one("#server_make_folder").focus()
@@ -283,7 +282,7 @@ class ServerSetup(VerticalGroup):
 
     @on(Choice.Changed)
     def handle_choice_changed(self, event: Choice.Changed) -> None:
-        self._clear_refusal()
+        self._clear_error()
         self._refresh()
 
     @on(Button.Pressed, "#setup_patcher_add")
@@ -298,19 +297,19 @@ class ServerSetup(VerticalGroup):
         path = await pick_clean_source(self.app, source.value)
         if not path:
             return
-        self._clear_refusal()
+        self._clear_error()
         source.value = path
-        # Save the first copy they name, so the next server needs no choosing.
+        # Remember the first RoF2 copy as the default.
         if not provision.clean_source():
             try:
                 provision.set_clean_source(path)
             except provision.ProvisionError as exc:
-                self._refuse(str(exc), source)
+                self._show_error(str(exc), source)
         self._refresh()
 
     @on(Button.Pressed, "#server_use_folder")
     def handle_use_folder_pressed(self, event: Button.Pressed) -> None:
-        self._clear_refusal()
+        self._clear_error()
         details = self._details()
         if details is None:
             return
@@ -320,7 +319,7 @@ class ServerSetup(VerticalGroup):
             if path is None:
                 return
             if not detecteq.is_valid_eq_dir(str(path)):
-                self._refuse(f"No eqgame.exe in {path}.")
+                self._show_error(f"No eqgame.exe in {path}.")
                 return
             self.post_message(self.Ready({**details, "eqpath": str(path)}, switch_after=not self.custom))
 
@@ -338,29 +337,28 @@ class ServerSetup(VerticalGroup):
 
     @on(Button.Pressed, "#setup_create")
     def handle_create_pressed(self) -> None:
-        """Check the copy and the new folder, then hand them over to be made."""
-        self._clear_refusal()
+        self._clear_error()
         details = self._details()
         if details is None:
             return
         if self.app.server_files_busy:
-            self._refuse(BUSY_MESSAGE)
+            self._show_error(BUSY_MESSAGE)
             return
         source_row = self.query_one("#setup_source_row", Choice)
         destination_row = self.query_one("#setup_destination_row", Choice)
         source, destination = source_row.value, destination_row.value
         if not destination:
-            self._refuse("Choose where to create the new EverQuest folder.", destination_row)
+            self._show_error("Choose where to create the new EverQuest folder.", destination_row)
             return
         try:
             provision.check_source(source)
         except provision.ProvisionError as exc:
-            self._refuse(str(exc), source_row)
+            self._show_error(str(exc), source_row)
             return
         try:
             provision.validate_destination(Path(destination), Path(source))
         except provision.ProvisionError as exc:
-            self._refuse(str(exc), destination_row)
+            self._show_error(str(exc), destination_row)
             return
         self.app.provision_server(
             {**details, "source": source, "destination": destination}, switch_after=not self.custom)

@@ -1,4 +1,4 @@
-"""Widgets and helpers shared by more than one TUI tab."""
+"""Shared TUI widgets and helpers."""
 # standard
 from collections.abc import Callable
 from pathlib import Path
@@ -29,14 +29,12 @@ from redfetch.tui_modals import FolderPicker, SourceTypeScreen
 
 
 BUSY_MESSAGE = "redfetch is busy; try again when it finishes."
-# Under this width, a tab's rows go by their short names.
-SNUG = 48
-# How much wider a compact Checkbox is than its label.
-CHECKBOX_CELLS = 5
+SNUG = 48  # Use short labels below this width.
+CHECKBOX_CELLS = 5  # Compact checkbox width excluding the label.
 
 
 def level_words(app) -> str:
-    """The account's level in words, or "" until the level or the name is known."""
+    """Distinguish an unverified account from a level 1 account."""
     if app.is_level_2:
         return "Level 2 💛"
     if app.is_level_2 is False:
@@ -45,7 +43,7 @@ def level_words(app) -> str:
 
 
 def item_text(item: Widget | None, *attrs: str) -> "VisualType | None":
-    """The item's hint or tooltip, or that of the nearest widget around it."""
+    """Look up hints and tooltips on the widget, then its ancestors."""
     for node in item.ancestors_with_self if item else ():
         for attr in attrs:
             if text := getattr(node, attr, None):
@@ -61,7 +59,6 @@ class ItemHelpPanel(HelpPanel):
         yield from super().compose()
 
     def on_mount(self) -> None:
-        # A tab can change a tooltip while its item keeps the focus.
         self.app.hints_changed_signal.subscribe(self, lambda _: self.show_tooltip())
 
     def refresh_help(self) -> None:
@@ -72,7 +69,6 @@ class ItemHelpPanel(HelpPanel):
         self.show_tooltip()
 
     def show_tooltip(self) -> None:
-        """Show the focused item's tooltip, or hide the box when it has none."""
         if not self.app.app_focus or not self.screen.is_active:
             return
         tooltip = item_text(self.screen.focused, "tooltip")
@@ -82,27 +78,25 @@ class ItemHelpPanel(HelpPanel):
 
 
 class HintLine(Static):
-    """A line describing the tab's focused item: its hint, or its tooltip."""
+    """Show the focused control's hint, falling back to its tooltip."""
 
     def on_mount(self) -> None:
         self.watch(self.screen, "focused", self.describe)
-        # A tab can change a hint while its item keeps the focus.
         self.app.hints_changed_signal.subscribe(self, lambda _: self.describe())
 
     def describe(self) -> None:
-        """Describe whatever has the focus now."""
         focused = self.screen.focused
         inside = focused is not None and self.parent in focused.ancestors
         self.update((inside and item_text(focused, "hint", "tooltip")) or "")
 
 
 def first_fit[T: (str, Content)](wordings: tuple[T, ...], width: int) -> T:
-    """The first of the wordings that fits in width, or else the last."""
+    """Return the first variant that fits the cell width, or the last as a fallback."""
     return next((wording for wording in wordings if cell_len(str(wording)) <= width), wordings[-1])
 
 
 def path_tail(path: str, width: int) -> str:
-    """The end of path that fits in width, cut between folders if possible."""
+    """Truncate from the left, preferably at a directory separator."""
     if cell_len(path) <= width:
         return path
     for start, character in enumerate(path):
@@ -114,18 +108,18 @@ def path_tail(path: str, width: int) -> str:
 
 
 class TextButton(Button):
-    """A compact button no wider than its label, to read as a word in a line."""
+    """Inline button without Textual's default padding."""
 
     def __init__(self, label: str, **kwargs) -> None:
         super().__init__(label, compact=True, **kwargs)
-        self.styles.line_pad = 0  # the stylesheet takes no zero here
+        self.styles.line_pad = 0  # TCSS doesn't accept zero here.
 
     def get_content_width(self, container: Size, viewport: Size) -> int:
         return super().get_content_width(container, viewport) - 2  # Button adds a cell either side
 
 
 class Notice(VerticalGroup):
-    """A warning banner: a line, a link, and a Dismiss button that hides it for good."""
+    """Dismissible warning with a help link."""
 
     def __init__(self, text: str, link: str, url: str, dismiss: Callable[[], None], id: str) -> None:
         super().__init__(id=id)
@@ -144,7 +138,7 @@ class Notice(VerticalGroup):
 
 
 class FolderValue(Widget):
-    """A path on one line, cut from the left so its end shows, or a few words where there's none."""
+    """Truncated path with the full path in a tooltip."""
 
     path: reactive[str] = reactive("")
 
@@ -161,7 +155,7 @@ class FolderValue(Widget):
 
 
 class StatusValue(Widget):
-    """A one-line status, worded shorter when space is tight."""
+    """Single-line status with shorter variants for narrow columns."""
 
     wordings: reactive[tuple[str, ...]] = reactive(("",))
 
@@ -170,7 +164,7 @@ class StatusValue(Widget):
 
 
 class Setting(HorizontalGroup):
-    """One line: a name, its controls and, where there's room, what they're for."""
+    """Settings row with a label, controls and optional description."""
 
     def __init__(self, name: str, *controls: Widget, short: str = "", about: str = "",
                  tooltip: str = "", help: str = "", id: str | None = None,
@@ -192,12 +186,11 @@ class Setting(HorizontalGroup):
         yield Label(self._about, classes="setting_about")
 
     def shorten(self, snug: bool) -> None:
-        """Use the short name when the tab is narrow."""
         for name in self.query(".setting_name").results(Label):
             name.update(self._short if snug else self._title)
 
     def needs(self, reason: str) -> None:
-        """Dim the row and show why it's unavailable. "" restores it."""
+        """Disable the row with a reason, or pass an empty string to re-enable it."""
         self.set_class(bool(reason), "-unavailable")
         for control in self._controls:
             control.disabled = bool(reason)
@@ -205,7 +198,7 @@ class Setting(HorizontalGroup):
 
 
 class Check(Setting):
-    """A Setting on a checklist: ✓ before its name once it's done, ! while it's left to do."""
+    """Checklist row. A status of None hides the marker."""
 
     done: reactive[bool | None] = reactive(None, init=False)
 
@@ -220,7 +213,6 @@ class Check(Setting):
 
 def folder_setting(name: str, key: str, *buttons: Button, row: type[Setting] = Setting,
                    **described: str) -> Setting:
-    """A row for a folder: its path, then Change."""
     change = Button("Change", id=f"select_{key}", compact=True)
     return row(name, FolderValue("Not set", id=key), *buttons, change,
                id=f"{key}_row", classes="-filling", **described)
@@ -236,7 +228,7 @@ def clean_source_filters() -> Filters:
 
 
 async def pick_clean_source(app: App, start: str) -> str | None:
-    """Ask file or folder, open that picker near start, and return the pick. For a worker."""
+    """Prompt for a RoF2 file or folder. Must run in a Textual worker."""
     kind = await app.push_screen_wait(SourceTypeScreen())
     if kind is None:
         return None
@@ -271,9 +263,9 @@ class ServerSelect(Select[str]):
         self.server_rows = options
 
     def sync(self) -> None:
-        """Show the current client's servers and the one in use."""
+        """Refresh the server list without firing a selection change."""
         show = servers.is_multi_server(self.app.current_env)
-        self.set_class(not show, "-unused")  # the stylesheet hides it, as it does in a narrow window
+        self.set_class(not show, "-unused")  # Leave narrow-window visibility to TCSS.
         if not show:
             return
         rows, value = server_select_state(self.app)
@@ -327,7 +319,7 @@ class ClientSwitch(HorizontalGroup):
 
 
 class ClientHeader(Header):
-    """Textual's header, with a button for each client and the server dropdown in its middle."""
+    """Header with client and server controls."""
 
     def compose(self) -> ComposeResult:
         yield from super().compose()

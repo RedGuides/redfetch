@@ -77,9 +77,9 @@ def no_error_dialog(monkeypatch):
 
 
 @pytest.fixture(autouse=True)
-def no_beat(monkeypatch):
-    """Questions take an answer at once: a test presses sooner than a person can."""
-    monkeypatch.setattr(tui_modals.QuestionScreen, "BEAT", 0)
+def disable_double_click_guard(monkeypatch):
+    """Let tests dismiss dialogs immediately."""
+    monkeypatch.setattr(tui_modals.QuestionScreen, "DOUBLE_CLICK_GUARD_SECONDS", 0)
 
 
 @pytest.fixture

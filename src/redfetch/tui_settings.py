@@ -28,7 +28,7 @@ from redfetch.tui_widgets import (
 )
 
 
-# Switches that only save a setting: id -> (setting, the row's name).
+# Switch ID -> (config key, label)
 SWITCH_SETTINGS = {
     "navmesh": ("NAVMESH_DOWNLOADS", "Nav meshes"),
     "ui_downloads": ("UI_DOWNLOADS", "EverQuest UIs"),
@@ -36,7 +36,6 @@ SWITCH_SETTINGS = {
 }
 
 RESOURCE_LINK = f"[The redfetch resource]({net.BASE_URL}/resources/redfetch.3177/)"
-# Help for the items a tooltip can't cover, worded like the README.
 VVMQ_HELP = """
 Assign your MQ folder here, regardless of where you obtain it.
 """
@@ -64,12 +63,10 @@ RESET_HELP = """
 Your next update will re-download everything for this client.
 """
 
-# The tab width from which rows get a description column.
-DESCRIBED = 100
-# The cells a row loses to its section's sides, and the gap between a row's parts.
+DESCRIBED = 100  # Minimum tab width for inline descriptions.
 SECTION_SIDES, GAP = 3, 2
 LAUNCH_NAME = "Also start"
-# What locks the settings, and the banner for it. The first match wins.
+# Lock messages in priority order.
 LOCKED = (
     ("provision_running", "Locked while a server is set up."),
     ("is_updating", "Locked while an update runs."),
@@ -87,7 +84,6 @@ ACCOUNT_LINKS = (
 
 
 def get_staff_pick_ids_for_env(env: str) -> list[str]:
-    """The IDs of this client's staff picks."""
     specials = config.settings.from_env(env).SPECIAL_RESOURCES
     return [
         rid
@@ -104,13 +100,12 @@ def staff_picks_enabled(env: str) -> bool:
 
 
 def myseq_enabled(env: str) -> bool:
-    """True when the client has a MySEQ and it's opted in."""
     specials = config.settings.from_env(env).SPECIAL_RESOURCES
     return specials.get(utils.get_current_myseq_id(), {}).get("opt_in", False)
 
 
 class LaunchSetting(Setting):
-    """The row of programs that start along with MacroQuest."""
+    """Checkboxes for programs launched with MacroQuest."""
 
 
 class SettingsTab(VerticalScroll):
@@ -296,7 +291,7 @@ class SettingsTab(VerticalScroll):
         self._recompute()
 
     def on_show(self) -> None:
-        # The RoF2 copy may have been chosen on Servers, or the shortcut deleted from the Desktop.
+        # The RoF2 source and Desktop shortcut can change outside this tab.
         self._recompute()
 
     def on_resize(self, event: events.Resize) -> None:
@@ -311,10 +306,10 @@ class SettingsTab(VerticalScroll):
         """Shorten names and stack the launch checkboxes when the tab is narrow."""
         for row in self.query(Setting):
             row.shorten(self.has_class("-snug"))
-        # What a row can count on, whether or not the tab is scrolling.
+        # Reserve scrollbar space even before the tab starts scrolling.
         room = self.size.width - self.styles.scrollbar_size_vertical - SECTION_SIDES
         boxes = [box for box in self.query("LaunchSetting Checkbox") if box.display]
-        # Less one: the space that ends the last box can hang over the edge.
+        # The last checkbox's trailing space can extend past the row.
         wanted = sum(cell_len(box.label.plain) + CHECKBOX_CELLS for box in boxes) + GAP * (len(boxes) - 1) - 1
         beside = self.has_class("-described") or cell_len(LAUNCH_NAME) + GAP + wanted <= room
         for row in self.query(LaunchSetting):
@@ -322,7 +317,6 @@ class SettingsTab(VerticalScroll):
             row.set_class(wanted > room, "-wrapped")
 
     def _recompute(self) -> None:
-        """Derive every Settings widget from app state + per-env config."""
         app = self.app
 
         if self._rebuilding:
@@ -330,7 +324,7 @@ class SettingsTab(VerticalScroll):
 
         server_scoped = app.active_server is not None
         if server_scoped != self.has_server_section:
-            self._rebuilding = True  # the new rows aren't in until the rebuild is done
+            self._rebuilding = True
             self.refresh(recompose=True)
             return
 
@@ -341,7 +335,6 @@ class SettingsTab(VerticalScroll):
         banner = self.query_one("#settings_locked", Label)
         banner.display = bool(locked)
         banner.update(locked)
-        # Account links always work.
         self.query(".settings_section").exclude("#account_settings").set(disabled=bool(locked))
 
         if server_scoped:
@@ -411,7 +404,7 @@ class SettingsTab(VerticalScroll):
 
         def picked(path: Path | None) -> None:
             self.app.update_selected_directory(path, getattr(self.app, f"set_{key}"))
-            self._recompute()  # the VVMQ folder isn't a reactive
+            self._recompute()  # The VVMQ path isn't reactive.
 
         self.app.push_screen(FolderPicker(location=start), callback=picked)
 
@@ -419,7 +412,7 @@ class SettingsTab(VerticalScroll):
     def handle_default_pressed(self, event: Button.Pressed) -> None:
         self.app.set_vvmq_path("")
         self._recompute()
-        self.query_one("#select_vvmq_path").focus()  # Default goes, and would take the focus with it
+        self.query_one("#select_vvmq_path").focus()  # Resetting hides the Default button.
 
     @on(Button.Pressed, "#select_clean_source")
     @work
@@ -456,7 +449,7 @@ class SettingsTab(VerticalScroll):
         setting, name = SWITCH_SETTINGS[event.switch.id]
         env = self.app.current_env
         config.update_setting([setting], event.value, env=env)
-        if setting != "AUTO_UPDATE":  # which changes when updates run, not what there is to fetch
+        if setting != "AUTO_UPDATE":  # Scheduling doesn't affect the download count.
             self.app.forget_update_count()
         state = "enabled" if event.value else "disabled"
         self.app.notify(f"{name} for {config.ENVS[env]} are now {state}")

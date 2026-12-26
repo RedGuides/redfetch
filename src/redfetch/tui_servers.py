@@ -30,7 +30,7 @@ from redfetch.tui_widgets import (
 
 
 class Look(NamedTuple):
-    """How a server in one state looks in the list and on its panel."""
+    """List and panel styling for a server state."""
 
     line: str
     chip: str = ""
@@ -39,7 +39,7 @@ class Look(NamedTuple):
     hint: str = "Enter sets up the highlighted server."
 
 
-# The names go in as variables, so their [brackets] stay text.
+# Pass names as markup variables so brackets stay literal.
 LOOKS = {
     "active": Look("[$text-success]●[/] $label", "playing", "● Playing here",
                    "$text-success on $success-muted", "This is the active server."),
@@ -51,16 +51,14 @@ LOOKS = {
 }
 NOT_SET_UP = ("no_folder", "available")
 
-# The tab's width from which the panel is beside the list.
 TWO_COLUMN_WIDTH = 106
 
-# The Servers tab surfaces the Shortcuts tab's eqhost.txt entry, rather than its own.
 EQHOST_SHORTCUT = shortcuts.find_openable("eqhost")
 PATCHER_SHORTCUT = shortcuts.find_runnable("patcher")
 
 
 class ProvisionProgress(Message):
-    """A step of a running provision. Posted from the copy thread and the worker alike."""
+    """Setup progress from the copy thread or provisioning worker."""
 
     def __init__(self, label: str, fraction: float | None) -> None:
         super().__init__()
@@ -69,7 +67,7 @@ class ProvisionProgress(Message):
 
 
 class Checks(NamedTuple):
-    """Whether a server's folder, patcher and 4GB memory are done (True), left to do (False) or neither (None)."""
+    """Checklist states: complete (True), pending (False) or not counted (None)."""
 
     folder: bool | None
     patcher: bool | None
@@ -77,9 +75,8 @@ class Checks(NamedTuple):
 
 
 def server_checks(context: servers.ServerContext, memory: laa.LaaStatus, *, playing: bool) -> Checks:
-    """Which of the server's checklist items are done."""
     has_patcher = bool(context.patcher_url or context.patcher_exe)
-    # A setup with no folder isn't in use, unless it's the one you're on.
+    # Don't flag a missing folder on an unused bare setup.
     in_use = playing or bool(context.eqpath.strip())
     return Checks(
         folder=detecteq.is_valid_eq_dir(context.eqpath) if in_use else None,
@@ -89,7 +86,7 @@ def server_checks(context: servers.ServerContext, memory: laa.LaaStatus, *, play
 
 
 class RowButton(NamedTuple):
-    """A button on one of the panel's rows: its tooltip, whether it's off, and what the row says beside it."""
+    """Button state and optional status text for a checklist row."""
 
     tooltip: str
     disabled: bool
@@ -97,16 +94,15 @@ class RowButton(NamedTuple):
 
 
 def patcher_button(context: servers.ServerContext, installed: bool, app) -> RowButton:
-    """The Patcher row's Get button."""
     exe = context.patcher_exe
     downloadable = patcher.has_download(context)
     if installed:
         wordings = (exe, "Installed")
     elif not downloadable and context.patcher_url:
-        # Reachable only by hand-editing: a link with no file name to install or run.
+        # A hand-edited config can have a URL without a filename.
         wordings = ("Needs a file name in settings.local.toml", "Needs a file name")
     elif not downloadable:
-        # A patcher the user already has (from the client, or a friend): nothing to fetch.
+        # Without a URL the patcher must be installed manually.
         wordings = (f"Put {exe} in its EverQuest folder", "Not found")
     elif app.patcher_install_running and app.server_files_eqpath == context.eqpath:
         wordings = ("Downloading…",)
@@ -119,14 +115,12 @@ def patcher_button(context: servers.ServerContext, installed: bool, app) -> RowB
 
 
 def run_patcher_button(app, playing: bool) -> RowButton:
-    """The Patcher row's Run button."""
     # The shortcut always runs the active server's patcher.
     off = not playing or app.server_files_busy or not shortcuts.runnable_available(PATCHER_SHORTCUT)
     return RowButton(shortcuts.runnable_tooltip(PATCHER_SHORTCUT), off)
 
 
 def eqhost_button() -> RowButton:
-    """The eqhost.txt row's Open button."""
     found = shortcuts.openable_available(EQHOST_SHORTCUT)
     wordings = (
         ("Which login server EverQuest uses", "Login server") if found
@@ -136,7 +130,6 @@ def eqhost_button() -> RowButton:
 
 
 def laa_button(context: servers.ServerContext, memory: laa.LaaStatus, app) -> RowButton:
-    """The 4GB memory row's Allow button."""
     wordings = {
         laa.LaaState.HIDDEN: ("Needs an EverQuest folder", "No folder"),
         laa.LaaState.BLOCKED: (memory.problem, "Can't be set"),
@@ -154,13 +147,12 @@ def laa_button(context: servers.ServerContext, memory: laa.LaaStatus, app) -> Ro
 
 
 def guide_button(context: servers.ServerContext) -> RowButton:
-    """The Setup guide row's Open button."""
     site = (urlsplit(context.guide).hostname or "").removeprefix("www.")
     return RowButton(f"Open {context.label}'s setup guide in your browser.", not context.guide, (site, ""))
 
 
 class ServerRow(NamedTuple):
-    """A server in the list: where it stands (a key of LOOKS), its folder, and how much is left to do there."""
+    """Server list entry with a state from LOOKS and a pending task count."""
 
     slug: str
     label: str
@@ -170,14 +162,14 @@ class ServerRow(NamedTuple):
 
 
 def row_context(row: ServerRow, env: str) -> servers.ServerContext:
-    """The ServerContext for a row, whether or not the server has an entry in settings."""
+    """Build a context even for servers not yet in settings."""
     if row.slug in servers.list_servers(env):
         return servers.server_context(row.slug, env, eqpath=row.eqpath)
     return servers.ServerContext(label=row.label, eqpath=row.eqpath)
 
 
 def ready_row(slug: str, label: str, eqpath: str, env: str) -> ServerRow:
-    """A row for a server that's set up and isn't the one you're on, counting what's left to do there."""
+    """Count pending tasks for an inactive server."""
     row = ServerRow(slug, label, "ready", eqpath)
     checks = server_checks(row_context(row, env), laa.status(eqpath), playing=False)
     return row._replace(todo=checks.count(False))
@@ -185,9 +177,9 @@ def ready_row(slug: str, label: str, eqpath: str, env: str) -> ServerRow:
 
 def server_rows(env: str, eq_path: str, setting_up: str,
                 label: str) -> tuple[list[ServerRow], list[ServerRow]]:
-    """The client's servers as the list groups them: yours, the bare setup first, then the ones to add.
+    """Group the client's servers into configured and available entries.
 
-    A server being set up is one of yours, under `label` until it has an entry of its own.
+    The bare setup comes first. Include in-progress setups before they're saved.
     """
     active = servers.get_active_server(env)
     bare = config.BARE_SERVER_LABEL
@@ -200,7 +192,7 @@ def server_rows(env: str, eq_path: str, setting_up: str,
     for slug, entry in sorted(listed.items()):
         name = entry.get("label") or slug  # Tolerate hand-edited entries.
         if slug == active:
-            # The active snapshot lags live settings until switch-away.
+            # The saved path isn't updated until the user switches servers.
             yours.append(ServerRow(slug, name, "active", eq_path))
         elif servers.is_server_configured(slug, env):
             yours.append(ready_row(slug, name, entry["eqpath"], env))
@@ -217,7 +209,7 @@ def server_rows(env: str, eq_path: str, setting_up: str,
 
 
 def chip(row: ServerRow, *, panel: bool = False) -> Content:
-    """The chip that says where a server stands, like "playing" or "1 to do"."""
+    """Format the status badge for the list or panel."""
     look = LOOKS[row.state]
     words = look.panel_chip if panel else look.chip
     if not words or (row.state == "ready" and not row.todo):
@@ -226,7 +218,7 @@ def chip(row: ServerRow, *, panel: bool = False) -> Content:
 
 
 def row_prompt(row: ServerRow, width: int) -> Content:
-    """The row's line for a list this wide: its name, cut where it's long, and its chip at the right end."""
+    """Truncate the server name, keeping the full badge right-aligned."""
     name = Content.from_markup(LOOKS[row.state].line, label=row.label)
     end = chip(row)
     room = max(0, width - 2 - end.cell_length)  # a cell either side
@@ -256,18 +248,16 @@ def panel_about(row: ServerRow, checks: Checks, making: bool) -> str:
 
 
 class ServerList(OptionList):
-    """The servers, a line each: yours, then the ones to add under a heading of their own."""
-
     rows: dict[str, ServerRow] = {}
 
     def show(self, yours: list[ServerRow], addable: list[ServerRow], opening: str, *,
              stay: bool) -> None:
-        """List the rows, highlighting `opening` unless the highlight can stay on the server it's on."""
+        """Rebuild the list, falling back to `opening` if the selection can't be kept."""
         previous = self.highlighted_option.id if stay else None
         self.rows = {row.slug: row for row in (*yours, *addable)}
         options = [self._option(row) for row in yours]
         if addable:
-            # A disabled option is one the highlight steps over.
+            # Skip the section heading during keyboard navigation.
             options.append(Option("\nADD A SERVER", disabled=True))
             options.extend(self._option(row) for row in addable)
         self.set_options(options)
@@ -294,24 +284,22 @@ class ServerList(OptionList):
 
 
 class ServerPanel(VerticalGroup):
-    """About the highlighted server: where it stands, and what's left to do there."""
+    """Details and setup controls for the highlighted server."""
 
 
 class ServerFoot(HorizontalGroup):
-    """Rename and Remove, under the panel's rows."""
+    """Server rename and removal controls."""
 
 
 class ServersTab(VerticalScroll):
-    """Manage a multi-server env's servers."""
-
     HELP = """
     Each server has its own EverQuest folder and maps choice.
 
     Highlight a server to see where it stands. Press Enter to switch to it, or to set it up.
     """
 
-    _playing = ""  # the server the list last opened on
-    _adding = False  # the stacked list is showing the servers to add
+    _playing = ""  # Active server at the last refresh
+    _adding = False  # Show available servers in the stacked layout
 
     def compose(self) -> ComposeResult:
         yield Notice(
@@ -324,7 +312,7 @@ class ServersTab(VerticalScroll):
                     yield Label("YOUR SERVERS", classes="servers_heading")
                     yield Button("＋ Add", id="server_add", variant="primary", compact=True)
                 yield ServerList(id="server_list", compact=True)
-            with ServerPanel():  # _refresh_panel fills it in
+            with ServerPanel():
                 with HorizontalGroup(id="server_title_row"):
                     yield Label("", id="server_title")
                     yield Label("", id="server_chip")
@@ -369,7 +357,6 @@ class ServersTab(VerticalScroll):
                     remove = Button("Remove", id="server_delete", compact=True)
                     remove.hint = "Forget a server's settings. Nothing on disk is deleted."
                     yield remove
-                # Only visible during a provision, which is the one action long enough to watch.
                 with VerticalGroup(id="server_provision"):
                     with HorizontalGroup():
                         # markup=False: the labels quote server names and paths.
@@ -399,14 +386,14 @@ class ServersTab(VerticalScroll):
         self.set_class(event.size.width < SNUG, "-snug")
         for row in self.query(Setting):
             row.shorten(self.has_class("-snug"))
-        # The list scrolls, so cap it to leave room for the rest of the tab.
+        # Reserve space for the panel when stacked.
         fewest, rest = (3, 10) if stacked else (5, 3)
         self.query_one(ServerList).styles.max_height = max(fewest, min(20, event.size.height - rest))
         if layout_changed:
-            # Under the panel the list has your servers or the ones to add, so it stays with the highlighted one.
+            # Keep the highlighted server's group visible when stacking.
             row = self.query_one(ServerList).highlighted_row
             self._adding = stacked and row is not None and row.state == "available"
-            self._recompute()  # the wide list also shows the servers to add
+            self._recompute()
 
     def _recompute(self) -> None:
         app = self.app
@@ -420,11 +407,10 @@ class ServersTab(VerticalScroll):
         self._refresh_panel()
 
     def show_provision_progress(self, label: str, fraction: float | None) -> None:
-        """Report a step of the running provision."""
         self.query_one("#provision_status", Label).update(label)
         bar = self.query_one("#provision_progress", ProgressBar)
         if fraction is None:
-            bar.update(total=None)  # indeterminate! No way to know size
+            bar.update(total=None)  # Indeterminate progress
         else:
             bar.update(total=1.0, progress=fraction)
 
@@ -433,16 +419,16 @@ class ServersTab(VerticalScroll):
         env = app.current_env
         setting_up = app.provision_slug if app.provision_running else ""
         playing = servers.get_active_server(env) or BARE_SETUP_ID
-        # The highlight goes to the server you're on when that changes, and to one being set up.
+        # Keep the selection unless setup starts or the active server changes.
         stay = not setting_up and playing == self._playing
         self._playing = playing
-        self._adding = self._adding and stay  # otherwise the highlight goes to one of your servers
+        self._adding = self._adding and stay
         yours, addable = server_rows(env, app.eq_path, setting_up, app.provision_label)
         opening = setting_up or playing
         server_list = self.query_one(ServerList)
         was = server_list.highlighted_row
         if stay and was and was.state == "setting_up" and all(row.slug != was.slug for row in yours):
-            # A setup that made nothing goes back to the form it came from, among the servers to add.
+            # Return to the original form if setup didn't create a server.
             opening, self._adding = self.query_one(ServerSetup).slug, self.has_class("-stacked")
         if self._adding:
             yours, addable = addable, []
@@ -453,12 +439,10 @@ class ServersTab(VerticalScroll):
             server_list.show(yours, addable, opening, stay=stay)
 
     def _refresh_panel(self) -> None:
-        """Fill the panel in for the highlighted server."""
         app = self.app
         env = app.current_env
         server_list = self.query_one(ServerList)
         row = server_list.highlighted_row
-        # A setup keeps the list on the server it's for.
         self.query("#server_list, #server_add").set(disabled=app.provision_running)
         server_list.hint = LOOKS[row.state].hint
         self.query_one(".servers_heading", Label).update("ADD A SERVER" if self._adding else "YOUR SERVERS")
@@ -475,10 +459,10 @@ class ServersTab(VerticalScroll):
         panel.set_class(offered, "-offer")
         panel.set_class(app.provision_running, "-setup")
         setup = self.query_one(ServerSetup)
-        if not app.provision_running:  # a setup may yet fail, and its form is what there is to try again
+        # Preserve the form so the user can retry if setup fails.
+        if not app.provision_running:
             setup.offer(row.slug, context)
         app.making_server_folder = offered and setup.making and not app.provision_running
-        # One being set up is in the list under its name, and the form still has what was typed.
         naming = setup.custom and not app.provision_running
         title = (setup.label or "New server") if naming else context.label
         self.query_one("#server_title", Label).update(Content(title.upper()))
@@ -514,16 +498,14 @@ class ServersTab(VerticalScroll):
                 self.query_one(f"#{name}_status", StatusValue).wordings = state.wordings
         # Only the active server's folder can change.
         self.query_one("#select_server_eq_path", Button).disabled = not playing
-        # A row has a button only while there's something for it to do.
         for button in self.query("#server_rows Button").results(Button):
             button.display = not button.disabled
 
-        # The bare setup has no entry to rename or remove, and a known server's name comes from redfetch.
+        # Only custom servers can be renamed.
         named = row.slug in servers.list_servers(env)
         known = named and servers.is_known_server(row.slug, env)
         rename, delete = self.query_one("#server_rename"), self.query_one("#server_delete", Button)
         rename.display = named and not known
-        # A known server that isn't set up has nothing to reset.
         delete.display = named and not (known and offered)
         self.query_one(ServerFoot).display = delete.display and not app.provision_running
         delete.label = "Reset this server" if known else "Remove"
@@ -535,7 +517,7 @@ class ServersTab(VerticalScroll):
         app.hints_changed_signal.publish(None)
 
     def _shown(self) -> servers.ServerContext:
-        """The server the panel is about."""
+        """Return the highlighted server, not necessarily the active one."""
         return row_context(self.query_one(ServerList).highlighted_row, self.app.current_env)
 
     def on_option_list_option_highlighted(self, event: OptionList.OptionHighlighted) -> None:
@@ -587,7 +569,7 @@ class ServersTab(VerticalScroll):
 
     @on(Button.Pressed, "#server_add")
     def handle_add_pressed(self, event: Button.Pressed) -> None:
-        """Swap the list between your servers and the ones to add."""
+        """Toggle between configured and available servers in the stacked layout."""
         self._adding = not self._adding
         self._rebuild_list()
         self._refresh_panel()
@@ -599,7 +581,7 @@ class ServersTab(VerticalScroll):
 
     @on(ServerSetup.Ready)
     def handle_setup_ready(self, event: ServerSetup.Ready) -> None:
-        """Add the server with the folder picked for it, and switch to it if it's a known server."""
+        """Register an existing folder and switch to known servers automatically."""
         if self._busy():
             return
         slug, env = event.payload["slug"], self.app.current_env
@@ -608,7 +590,7 @@ class ServersTab(VerticalScroll):
         except ValueError as exc:
             self.app.notify(str(exc), severity="error", markup=False)
             return
-        self._adding = False  # it's one of yours now
+        self._adding = False
         self.app.load_env_state()
         label = servers.server_label(slug, env)
         if event.switch_after:

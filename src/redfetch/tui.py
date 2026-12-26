@@ -52,44 +52,38 @@ from redfetch.tui_widgets import BARE_SETUP_ID, BUSY_MESSAGE, ClientHeader, Item
 
 # dev mode, from root dir: "hatch shell dev", then "textual run --dev .\src\redfetch\main.py"
 
-# Window widths where the layout changes.
 MEDIUM, WIDE = 64, 108
-# The narrowest window whose footer has room to list each key.
-FOOTER_ROOM = {
+FOOTER_MIN_WIDTHS = {
     "start_interface": MEDIUM, "stop_interface": MEDIUM, "cycle_theme": MEDIUM, "focus_search": 100,
     "back": 68,
 }
-# The startup line names this many of what's waiting, then counts the rest.
-LOGGED_NAMES = 10
+MAX_LOGGED_NAMES = 10
 
 
 def _startup_update_summary(execution_plan: ExecutionPlan) -> tuple[int, str]:
-    """How many downloads are waiting, and the log lines that list them."""
+    """Return the pending download count and startup log summary."""
     downloads = [a for a in execution_plan.actions.values() if a.action == "download"]
     count = len(downloads)
     if not count:
         nothing = execution_plan.nothing_installed()
         return 0, sync.NOTHING_TO_UPDATE if nothing else "Watched resources are up to date."
-    # "download" on a first run (nothing held yet); "update" once anything already installed is outdated
     verb = "update" if any(action.reason == "outdated" for action in downloads) else "download"
     s = "" if count == 1 else "s"
     vvmq_id = utils.get_current_vvmq_id()
     downloads.sort(key=lambda action: action.resource_id != vvmq_id)  # Very Vanilla MQ first
-    listed = [action.title or action.resource_id for action in downloads[:LOGGED_NAMES]]
-    if count > LOGGED_NAMES:
-        listed.append(f"and {count - LOGGED_NAMES} more")
+    listed = [action.title or action.resource_id for action in downloads[:MAX_LOGGED_NAMES]]
+    if count > MAX_LOGGED_NAMES:
+        listed.append(f"and {count - MAX_LOGGED_NAMES} more")
     return count, "\n".join(
         [f"{count} resource{s} will {verb} if you press the big button:", *(f"  {name}" for name in listed)])
 
 
 class AppTabs(TabbedContent):
-    """The tabs. They set Fetch's layout and show the open tab's help."""
-
     def on_resize(self) -> None:
         self.app.fetch_layout = fetch_layout(self.get_child_by_type(ContentSwitcher).size)
 
     def on_tabbed_content_tab_activated(self, event: TabbedContent.TabActivated) -> None:
-        """Show the new tab's help, even while the tab bar has the focus."""
+        """Update help even when focus stays on the tab bar."""
         self.HELP = event.pane.children[0].HELP
         for panel in self.screen.query(ItemHelpPanel):
             panel.refresh_help()
@@ -98,7 +92,7 @@ class AppTabs(TabbedContent):
 
 
 class RoomyFooter(Footer):
-    """Textual's footer, listing only the keys this window has room for. The rest still work."""
+    """Hide shortcuts in narrow windows without disabling their bindings."""
 
     def compose(self) -> ComposeResult:
         for key in super().compose():
@@ -111,7 +105,7 @@ class RoomyFooter(Footer):
             key.display = self._has_room(key)
 
     def _has_room(self, key: Widget) -> bool:
-        return self.app.size.width >= FOOTER_ROOM.get(key.action, 0)
+        return self.app.size.width >= FOOTER_MIN_WIDTHS.get(key.action, 0)
 
 
 class Redfetch(App):
@@ -120,7 +114,6 @@ class Redfetch(App):
     # Reactive state: neutral defaults here, real values from __init__ and the startup workers
     interface_running: reactive[bool] = reactive(False, bindings=True)
     is_updating: reactive[bool] = reactive(False)
-    # An update's progress, as the sync reports it
     progress_total: reactive[int] = reactive(0)
     progress_done: reactive[int] = reactive(0)
     progress_title: reactive[str] = reactive("")
@@ -130,28 +123,22 @@ class Redfetch(App):
     current_env: reactive[str] = reactive("")
     # Active server slug on a multi-server env, else None. Setting it always refreshes the tabs.
     active_server: reactive[str | None] = reactive(None, always_update=True)
-    # The login, and its level: None until known
     username: reactive[str] = reactive("")
     is_level_2: reactive[bool | None] = reactive(None)
-    # Startup update check: None = unknown, int = resources to be fetched
+    # None means the download count is unknown, not zero.
     update_count: reactive[int | None] = reactive(None)
-    # True when nothing is installed and nothing will be
     nothing_installed: reactive[bool] = reactive(False)
-    # True while the startup check is counting
     counting: reactive[bool] = reactive(False)
-    # How the last update went: "success" for a few seconds, "error" until the next one
     watched_flash: reactive[str | None] = reactive(None)
-    # What Fetch has room for: "card", "stack", "columns" or "full"
     fetch_layout: reactive[str] = reactive("card", init=False)
 
     patcher_install_running: reactive[bool] = reactive(False)
     laa_enable_running: reactive[bool] = reactive(False)
     provision_running: reactive[bool] = reactive(False, bindings=True)
     provision_cancellable: reactive[bool] = reactive(False)
-    provision_label = provision_slug = ""  # the server being set up, for Fetch and Servers to name
-    # True while the Servers tab is asking where to make a server's folder
+    provision_label = provision_slug = ""
     making_server_folder: reactive[bool] = reactive(False, bindings=True)
-    server_files_eqpath = ""  # the folder a patcher download or a 4GB change is working in
+    server_files_eqpath = ""  # Target of the current patcher install or 4GB change
     _provision_cancel: threading.Event
 
     # True while the post-update prompts are up
@@ -174,7 +161,7 @@ class Redfetch(App):
 
     def __init__(self) -> None:
         super().__init__()
-        # A tab publishes this after changing its hints or tooltips.
+        # Hints and tooltips can change without a focus event.
         self.hints_changed_signal = Signal[None](self, "hints-changed")
         # Set before compose: the tabs read these, and widgets with a CSS transition miss a later theme.
         self.set_reactive(Redfetch.current_env, config.settings.ENV)
@@ -182,7 +169,7 @@ class Redfetch(App):
         self.theme = config.settings.THEME
 
     def compose(self) -> ComposeResult:
-        # The tabs come first, so the header's buttons and dropdown are last in the focus order.
+        # Compose tabs before the notice and header so they get initial focus.
         with AppTabs():
             with TabPane("Fetch", id="fetch"):
                 yield FetchTab(id="fetch_scroll")
@@ -198,7 +185,6 @@ class Redfetch(App):
 
             with TabPane("Settings", id="settings"):
                 yield SettingsTab(id="settings_scroll")
-        # For the win 10 console. Under the tabs, so the launch focus stays on them.
         yield Notice(
             "redfetch looks better in Windows Terminal", "Show me how",
             utils.WINDOWS_TERMINAL_GUIDE_URL, utils.dismiss_terminal_offer, id="terminal_notice",
@@ -277,7 +263,7 @@ class Redfetch(App):
             self.action_stop_interface,
             discover=self.interface_running,
         )
-        if self.query_one("#fetch_single").display:  # its box is on Fetch only where there's room
+        if self.query_one("#fetch_single").display:
             yield SystemCommand(
                 "Update one resource",
                 "Update a single resource by its ID or URL",
@@ -358,7 +344,6 @@ class Redfetch(App):
         self.open_url(href)
 
     def action_show_tab(self, tab: str) -> None:
-        """Switch to a tab by its id."""
         self.query_one(TabbedContent).active = tab
 
     def action_cycle_env(self) -> None:
@@ -370,13 +355,13 @@ class Redfetch(App):
         self.current_env = order[(order.index(self.current_env) + 1) % len(order)]
 
     def action_focus_search(self) -> None:
-        """Focus the log search, wherever the log is showing."""
+        """Focus the search box on Fetch or the Log tab."""
         on_fetch = self.fetch_layout == "full"
         self.query_one(TabbedContent).active = "fetch" if on_fetch else "log"
         self.query_one("#log_band" if on_fetch else "#log_panel", LogPanel).focus_search()
 
     def action_back(self) -> None:
-        """Go back to the two setup buttons."""
+        """Return to the server folder options."""
         self.query_one(ServerSetup).making = False
 
     def action_cycle_theme(self) -> None:
@@ -386,7 +371,6 @@ class Redfetch(App):
         self.notify(f"Theme changed to: {self.theme}")
 
     def check_action(self, action: str, parameters: tuple[object, ...]) -> bool | None:
-        """Hide keys that don't apply."""
         if action == "start_interface" and (self.interface_running or self.provision_running):
             return False
         if action == "stop_interface" and not self.interface_running:
@@ -397,16 +381,15 @@ class Redfetch(App):
         return True
 
     def refresh_bindings(self) -> None:
-        """Update the footer's keys, unless the app has closed."""
+        # Workers can finish after the last screen closes.
         if self.is_running:
             super().refresh_bindings()
 
     #
-    # Folders, each named for its row on Settings
+    # Folders
     #
 
     def set_dl_path(self, path: str) -> None:
-        """Save the download folder."""
         try:
             config.update_setting(['DOWNLOAD_FOLDER'], path, env=self.current_env)
         except ValidationError as e:
@@ -449,17 +432,15 @@ class Redfetch(App):
         self._offer_maps()
 
     def set_clean_source(self, path: str) -> None:
-        """Save the clean RoF2 copy."""
         try:
             provision.set_clean_source(path)
         except provision.ProvisionError as exc:
-            # A source redfetch can't read, or a folder that's already serving a server.
             self.notify(str(exc), severity="error", markup=False)
             return
         self.notify("RoF2 copy updated")
 
     def set_vvmq_path(self, path: str) -> None:
-        """Save where Very Vanilla MQ lives, or go back to the default when the path is empty."""
+        """Set the Very Vanilla MQ folder. An empty path restores the default."""
         vvmq_id = utils.get_current_vvmq_id()
         try:
             config.update_setting(['SPECIAL_RESOURCES', vvmq_id, 'custom_path'], path, env=self.current_env)
@@ -501,8 +482,8 @@ class Redfetch(App):
         utils.dismiss_maps_offer()
         if choice:
             self.update_eq_maps_settings(choice)
-            self.load_env_state()  # the Settings tab follows
-            self.load_startup_status()  # and the big button counts them
+            self.load_env_state()
+            self.load_startup_status()  # Include the selected maps in the download count.
 
     @work(exclusive=True, group="detect_eq_group")
     async def action_detect_eq_folder(self) -> None:
@@ -520,7 +501,6 @@ class Redfetch(App):
             self.set_eq_path(folder)
 
     def update_selected_directory(self, selected_path: Path | None, setter: Callable[[str], None]) -> None:
-        """Save the folder the user picked, if any."""
         if selected_path:
             setter(str(selected_path))
 
@@ -571,20 +551,19 @@ class Redfetch(App):
             tabbed.hide_tab("servers")
 
     def load_env_state(self) -> None:
-        """Read the current client's folders and server from settings; the tabs follow."""
+        """Load the current client's folders and active server."""
         env = self.current_env
         settings_for_env = config.settings.from_env(env)
         self.eq_path = settings_for_env.EQPATH or ""
         self.download_folder = settings_for_env.DOWNLOAD_FOLDER or ""
-        # These were about the last client or server.
         self.forget_update_count()
         self.watched_flash = None
         active = servers.get_active_server(env) if servers.is_multi_server(env) else None
-        # Last, so the tabs it refreshes see the rest.
+        # Set this last: its watchers refresh the tabs.
         self.active_server = active
 
     def forget_update_count(self) -> None:
-        """Drop the count of waiting updates, for when a folder or a setting like maps changes what there is to fetch."""
+        """Invalidate the download count after a client, server or settings change."""
         self.update_count = None
         self.nothing_installed = False
 
@@ -741,7 +720,7 @@ class Redfetch(App):
         self.query_one(ServersTab).show_provision_progress(message.label, message.fraction)
 
     def handle_server_selected(self, value: str) -> None:
-        """Switch to the server, or the bare setup, picked in the dropdown."""
+        """Apply the server dropdown selection."""
         env = self.current_env
         if value == BARE_SETUP_ID:
             active = servers.get_active_server(env)
@@ -791,7 +770,7 @@ class Redfetch(App):
         self._flash_log_buttons("#clear_log")
 
     def _flash_log_buttons(self, selector: str) -> None:
-        """Turn a log button green for a moment, on each of the log's panels."""
+        """Show brief success feedback on both log panels."""
         def show(variant: str) -> None:
             for button in self.query(selector).results(Button):
                 button.variant = variant
@@ -912,13 +891,12 @@ class Redfetch(App):
             self.notify("Update canceled.", severity="warning")
 
     def _show_sync_progress(self, event: SyncEvent) -> None:
-        """Keep the update's progress in step with the sync."""
         match event:
             case ("total", int(total), _):
                 self.progress_done, self.progress_title = 0, ""
                 self.progress_total = total
             case ("add_total", int(extra), _):
-                # The navmesh phase names no files as it goes.
+                # Navmesh downloads don't report individual filenames.
                 self.progress_title = "Nav meshes"
                 self.progress_total += extra
             case ("start", str(resource_id), title):
@@ -950,12 +928,12 @@ class Redfetch(App):
             return SyncOutcome(success=False)
 
     def _clear_watched_flash(self) -> None:
-        """Drop the green of an update that worked. One that failed stays red until the next."""
+        """Clear the success indicator. Errors persist until the next update."""
         if self.watched_flash == "success":
             self.watched_flash = None
 
     def _report_outcome(self, outcome: SyncOutcome) -> str | None:
-        """Toast how an update went, and return the variant for its button."""
+        """Notify the user and return the status for the Fetch card."""
         if outcome:
             nothing = outcome.execution_plan.nothing_installed()
             self.notify(sync.NOTHING_TO_UPDATE if nothing else "All resources updated successfully.")
@@ -996,12 +974,12 @@ class Redfetch(App):
         finally:
             self.progress_total = 0
             self.is_updating = False
-        if not self.is_running:  # quitting cancels the sync, and the input is gone
+        if not self.is_running:  # The input may already be unmounted.
             return
         if self._report_outcome(outcome) != "error":
             self.query_one("#resource_id_input", Input).value = ""
         if outcome:
-            self.forget_update_count()  # it may have been one of those counted
+            self.forget_update_count()  # This resource may have been counted at startup.
 
     def action_reset_downloads(self) -> None:
         if self.updates_busy:
@@ -1056,7 +1034,7 @@ class Redfetch(App):
 
     @work
     async def load_startup_status(self):
-        """Check the account and count what's waiting."""
+        """Check the account and count pending downloads."""
         self.counting = True
         try:
             await self._load_startup_status()
@@ -1092,7 +1070,8 @@ class Redfetch(App):
         # is_level_2 first so the username-triggered recompute sees the resolved level.
         self.is_level_2 = prepared.sync_info.is_level_2
         self.username = username
-        if counted == (self.current_env, self.active_server):  # or the count is for one they've since left
+        # Discard the count if the client or server changed during the check.
+        if counted == (self.current_env, self.active_server):
             plan = prepared.execution_plan
             count, summary = _startup_update_summary(plan)
             self.nothing_installed = plan.nothing_installed()
@@ -1131,7 +1110,7 @@ class Redfetch(App):
         if sync_info.is_level_2:
             self.is_level_2 = True
             self.notify("🎉 DING! Welcome to level 2!", severity="information")
-            self.load_startup_status()  # the big button counts what just unlocked
+            self.load_startup_status()  # Include newly unlocked resources.
         else:
             self.notify("You're still level 1. Opening the upgrade page…", severity="warning")
             self.action_link(utils.SIGNUP_URL)

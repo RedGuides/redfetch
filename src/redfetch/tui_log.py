@@ -1,4 +1,4 @@
-"""The log: what redfetch printed, with search, copy and clear."""
+"""Searchable log shared by the Fetch and Log tabs."""
 # textual framework
 from textual import on
 from textual.app import ComposeResult
@@ -14,7 +14,7 @@ class PrintCapturingLog(Log):
 
     def on_mount(self) -> None:
         self.begin_capture_print()
-        self.anchor()  # stay at the end, even while hidden, until a search or the user scrolls away
+        self.anchor()  # Follow output even while hidden, until the user scrolls or searches.
         self.auto_scroll = False
 
     def on_print(self, event: Print) -> None:
@@ -22,8 +22,6 @@ class PrintCapturingLog(Log):
 
 
 class LogPanel(Vertical):
-    """The log and its toolbar, on the Log tab and again on Fetch."""
-
     HELP = """
     What redfetch has done since it started.
 
@@ -72,7 +70,7 @@ class LogPanel(Vertical):
             )
         yield PrintCapturingLog(id="fetch_log")
 
-    _search_row = -1  # the log line the last search landed on, or -1 before the first
+    _search_row = -1  # No previous match
 
     def focus_search(self) -> None:
         self.query_one("#log_search", Input).focus()
@@ -82,7 +80,7 @@ class LogPanel(Vertical):
         self._search_row = -1
 
     def _step_search(self, delta: int) -> None:
-        """Highlight the next match above (1) or below (-1) the last one, wrapping around."""
+        """Search older (+1) or newer (-1) entries, wrapping at either end."""
         term = self.query_one("#log_search", Input).value
         if not term:
             self.app.notify("Enter a search term first.")
