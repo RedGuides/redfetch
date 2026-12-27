@@ -628,17 +628,17 @@ def test_the_theme_key_starts_from_the_current_theme():
 def test_fetch_grows_at_the_sizes_it_was_drawn_for():
     """A tab's room is its window less eight columns and four rows. More joins the card under
     it from 64x40, and beside it from 94x25, where one column of shortcuts fits whole. From
-    158x40 the log runs under them. A window too low for the one column has the shortcuts
-    beside the card in two from 118x17, and one too low for two has them in three from
-    142x13."""
+    158x40 the log runs under them, and in a narrower window from 100x58. A window too low for
+    the one column has the shortcuts beside the card in two from 118x17, and one too low for
+    two has them in three from 142x13."""
     def layout(width, height):
         return tui_fetch.fetch_layout(Size(width - 8, height - 4))
 
     sizes = [(40, 10), (64, 18), (64, 39), (64, 40), (93, 40), (93, 25), (94, 24), (94, 25),
-             (120, 30), (157, 45), (158, 39), (158, 40), (160, 45)]
+             (120, 30), (157, 45), (158, 39), (158, 40), (160, 45), (99, 58), (100, 57), (100, 58)]
     assert [layout(*size) for size in sizes] == [
         "card", "card", "card", "stack", "stack", "card", "card", "columns",
-        "columns", "columns", "columns", "full", "full"]
+        "columns", "columns", "columns", "full", "full", "columns", "columns", "full"]
     low = [(117, 17), (118, 16), (118, 17), (200, 24), (200, 25), (141, 16), (142, 12), (142, 13),
            (200, 16), (200, 17)]
     assert [layout(*size) for size in low] == [

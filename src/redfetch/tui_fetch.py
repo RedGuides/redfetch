@@ -57,6 +57,7 @@ SIDE_BY_SIDE_LAYOUTS = {
     "flat": (3, SHORTCUT_MIN_SIZES[3] + SHORTCUT_OFFSET),
 }
 STACK_HEIGHT = 36  # Minimum height for shortcuts below the card.
+TALL_FULL_SIZE = Size(92, 54)  # A very tall tab fits "full" at a narrower width.
 SINGLE_HEIGHT = 16  # Minimum height for "Update just one".
 
 VVMQ = shortcuts.find_runnable("vvmq")
@@ -114,6 +115,8 @@ class CardState(NamedTuple):
 
 def fetch_layout(room: Size) -> str:
     """Prefer shortcuts beside the card, then below it, then the card alone."""
+    if room.width >= TALL_FULL_SIZE.width and room.height >= TALL_FULL_SIZE.height:
+        return "full"
     for layout, (_, needs) in SIDE_BY_SIDE_LAYOUTS.items():
         if room.width >= needs.width and room.height >= needs.height:
             return layout

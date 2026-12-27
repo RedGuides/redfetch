@@ -1425,8 +1425,8 @@ async def test_the_log_search_starts_at_the_end_and_stays_put(app):
 ])
 async def test_the_log_is_on_screen_once(app, size, home, tabs):
     """Up to 120x30 the log has its tab. From 158x40 it's a band across Fetch instead, under
-    everything else, and the tab is gone. Both panels take every line, so whichever one shows
-    has the whole log, and ^f goes to that one."""
+    everything else, and the tab is gone, as it is in a narrower window from 100x58. Both panels
+    take every line, so whichever one shows has the whole log, and ^f goes to that one."""
     async with app.run_test(size=size) as pilot:
         await pilot.pause()
         logs = list(app.query(tui.PrintCapturingLog))

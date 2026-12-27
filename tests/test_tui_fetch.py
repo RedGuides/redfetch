@@ -62,6 +62,7 @@ async def test_the_card_fits_its_window(app, size):
     ((94, 25), "columns", "Fetch|Log|Servers|Settings"),
     ((120, 30), "columns", "Fetch|Log|Servers|Settings"),
     ((160, 45), "full", "Fetch|Servers|Settings"),
+    ((100, 58), "full", "Fetch|Servers|Settings"),
 ])
 async def test_a_bigger_window_adds_to_fetch(app, size, layout, tabs):
     """The count drawn big, the box for one resource and the shortcuts, with nothing cut off
