@@ -16,6 +16,7 @@ import preview
 from redfetch import auth
 from redfetch import config
 from redfetch import detecteq
+from redfetch import download
 from redfetch import laa
 from redfetch import main
 from redfetch import net
@@ -201,14 +202,20 @@ def registry(monkeypatch):
     return FakeRegistry(monkeypatch)
 
 
+@pytest.fixture(autouse=True)
+def no_retry_waits(monkeypatch):
+    """Skip HTTP retry delays without changing the number of attempts."""
+    for retried in (net.get_json, download.download_file_async):
+        monkeypatch.setattr(retried.retry, "wait", wait_none())
+
+
 @pytest.fixture
 def no_connection(monkeypatch):
-    """Simulate a Windows DNS failure without waiting between retries."""
+    """Simulate a Windows DNS failure."""
     def lookup(*args, **kwargs):
         raise socket.gaierror(11002, "getaddrinfo failed")
 
     monkeypatch.setattr(socket, "getaddrinfo", lookup)
-    monkeypatch.setattr(net.get_json.retry, "wait", wait_none())
 
 
 @pytest.fixture

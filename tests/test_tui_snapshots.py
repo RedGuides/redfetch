@@ -136,7 +136,7 @@ def up_to_date(app):
 
 def no_connection(app):
     app.update_count = app.is_level_2 = None
-    app.unreachable = True
+    app.trouble = "no_connection"
 
 
 def setting_up(app):

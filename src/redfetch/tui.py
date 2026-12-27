@@ -43,7 +43,7 @@ from redfetch import shortcuts
 from redfetch import laa
 from redfetch.sync_types import ExecutionPlan, SyncEvent, SyncOutcome
 from redfetch.runtime_errors import display_fatal_error
-from redfetch.tui_fetch import FetchTab, can_update, fetch_layout
+from redfetch.tui_fetch import TROUBLE, FetchTab, can_update, fetch_layout
 from redfetch.tui_log import LogPanel, PrintCapturingLog
 from redfetch.tui_modals import EQFolderScreen, MapsScreen, UninstallScreen, _TuiPostUpdate
 from redfetch.tui_server_setup import ServerSetup
@@ -175,7 +175,7 @@ class Redfetch(App):
     progress_done: reactive[int] = reactive(0)
     progress_title: reactive[str] = reactive("")
     mq_down: reactive[bool | None] = reactive(None)
-    unreachable: reactive[bool] = reactive(False)  # MQ status check failed
+    trouble: reactive[str] = reactive("")  # Connection or server error from the last check or update.
     download_folder: reactive[str] = reactive("")
     eq_path: reactive[str] = reactive("")
     current_env: reactive[str] = reactive("")
@@ -930,15 +930,11 @@ class Redfetch(App):
 
     @work(exclusive=True, group="mq_status_group")
     async def check_mq_status_worker(self):
-        if self.unreachable:
-            self.mq_down = None
         try:
-            mq_down = await net.is_mq_down()
+            self.mq_down = await net.is_mq_down()
         except httpx.HTTPError as exc:
-            print(f"Can't reach RedGuides: {str(exc) or type(exc).__name__}")
-            self.unreachable, self.mq_down = True, False
-            return
-        self.unreachable, self.mq_down = False, mq_down
+            print(f"Couldn't check MQ status: {str(exc) or type(exc).__name__}")
+            self.mq_down = False
 
     def handle_update_watched(self) -> None:
         if not can_update(self):
@@ -1017,9 +1013,13 @@ class Redfetch(App):
                 on_event=self._show_sync_progress,
             )
             return result
-        except Exception:
-            traceback.print_exc()
-            return SyncOutcome(success=False)
+        except Exception as exc:
+            status = net.trouble(exc)
+            if status:
+                print(f"Update failed: {str(exc) or type(exc).__name__}")
+            else:
+                traceback.print_exc()
+            return SyncOutcome(success=False, status=status)
 
     def _clear_watched_flash(self) -> None:
         """Clear the success indicator. Errors persist until the next update."""
@@ -1029,12 +1029,24 @@ class Redfetch(App):
     def _report_outcome(self, outcome: SyncOutcome) -> str | None:
         """Notify the user and return the status for the Fetch card."""
         if outcome:
+            self.trouble = ""
             nothing = outcome.execution_plan.nothing_installed()
             self.notify(sync.NOTHING_TO_UPDATE if nothing else "All resources updated successfully.")
             return "success"
         if outcome.status == "busy":
             self.notify("Another update is already in progress; try again shortly.", severity="warning")
         if outcome.status in ("busy", "cancelled"):
+            return None
+        if outcome.status in TROUBLE:
+            sentence, detail = TROUBLE[outcome.status]
+            message = f"{sentence}. {detail}"
+            if outcome.execution_plan:
+                total = outcome.execution_plan.action_counts()["download"]
+                done = sum(item.outcome == "downloaded" for item in outcome.execution_result.items.values())
+                message = f"Lost connection to RedGuides. {done} of {total} updated."
+            self.notify(message, severity="error")
+            self.trouble = outcome.status
+            self.forget_update_count()  # The old count may include completed downloads.
             return None
         print("Some resources failed to update.")
         self.notify("Failed to update some resources.", severity="error")
@@ -1071,7 +1083,8 @@ class Redfetch(App):
             self.is_updating = False
         if not self.is_running:  # The input may already be unmounted.
             return
-        if self._report_outcome(outcome) != "error" and box is not None:
+        self._report_outcome(outcome)
+        if box is not None and outcome.status in ("ok", "busy", "cancelled"):
             box.value = ""
         if outcome:
             self.forget_update_count()  # This resource may have been counted at startup.
@@ -1133,6 +1146,7 @@ class Redfetch(App):
             self.forget_update_count()
             self.watched_flash = None
             self.notify("Checking for updates…")
+            self.mq_down = None  # Keep Update disabled until the MQ status check finishes.
             self.check_mq_status_worker()
         client = self.current_env, self.active_server
         self.counting = True
@@ -1153,7 +1167,8 @@ class Redfetch(App):
     async def _load_startup_status(self) -> None:
         try:
             username = await auth.get_username()
-        except (RuntimeError, httpx.HTTPError):
+        except (RuntimeError, httpx.HTTPError) as exc:
+            self.trouble = net.trouble(exc) or ""
             message = "Couldn't verify your RedGuides account right now."
             print(message)
             self.query_one("#account_label", Label).update(message)
@@ -1161,9 +1176,10 @@ class Redfetch(App):
 
         try:
             headers = await auth.get_api_headers()
-        except (RuntimeError, httpx.HTTPError):
+        except (RuntimeError, httpx.HTTPError) as exc:
             # Don't assume level 1 if the lookup failed.
             self.username = username
+            self.trouble = net.trouble(exc) or ""
             return
 
         counted = (self.current_env, self.active_server)
@@ -1171,11 +1187,13 @@ class Redfetch(App):
             db_name = store.db_name(self.current_env)
             await asyncio.to_thread(store.initialize_db, db_name)
             prepared = await sync.prepare_sync(store.get_db_path(db_name), headers)
-        except Exception:
+        except Exception as exc:
             self.username = username
+            self.trouble = net.trouble(exc) or ""
             print("Couldn't check for updates right now.")
             return
 
+        self.trouble = ""
         # is_level_2 first so the username-triggered recompute sees the resolved level.
         self.is_level_2 = prepared.sync_info.is_level_2
         self.username = username

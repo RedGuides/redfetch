@@ -5,6 +5,7 @@ import os
 import sqlite3
 import zipfile
 
+import httpx
 import pytest
 
 from conftest import _eq_folder, _install_macroquest, _install_settings
@@ -186,8 +187,9 @@ async def test_only_a_link_download_must_be_a_zip(tmp_path, monkeypatch, entry, 
 LINKS = ("3367", "3368")  # two UIs that shakahr.com hosts; UI is one that RedGuides hosts
 
 
-async def _execute(tmp_path, monkeypatch, failing=()):
+async def _execute(tmp_path, monkeypatch, failing=(), unreachable=()):
     """Runs the executor over the two links and the hosted UI, with the downloads and the wait faked.
+    A download in `unreachable` raises a connection error.
 
     Returns the result, the client each download got, and what the links did in order,
     such as ["start", "end", "wait", "start", "end"].
@@ -205,6 +207,8 @@ async def _execute(tmp_path, monkeypatch, failing=()):
 
     async def fake_download(*, client, resource_id, **_):
         clients[resource_id] = client
+        if resource_id in unreachable:
+            raise httpx.ConnectError("connection lost")
         if resource_id in LINKS:
             link_steps.append("start")
             await real_sleep(0)  # gives another link the chance to start before this one ends
@@ -239,6 +243,25 @@ async def test_only_a_failed_link_is_blocked_instead_of_an_error(tmp_path, monke
     # blocked, unlike error, doesn't fail the sync
     assert result.items[f"/{LINKS[0]}/"].outcome == "blocked"
     assert result.items[KEY].outcome == "error"
+
+
+async def test_lost_connection_stops_downloads_not_yet_started(tmp_path, monkeypatch):
+    result, clients, link_steps = await _execute(tmp_path, monkeypatch, unreachable={UI})
+
+    assert result.lost_connection
+    assert list(clients) == [UI]
+    assert link_steps == []  # No offsite requests or delays.
+    assert result.items[KEY].outcome == "error"
+    assert {result.items[f"/{link}/"].outcome for link in LINKS} == {"blocked"}
+
+
+async def test_unreachable_link_host_does_not_stop_the_run(tmp_path, monkeypatch):
+    result, _, _ = await _execute(tmp_path, monkeypatch, unreachable={LINKS[0]})
+
+    assert not result.lost_connection
+    assert result.items[f"/{LINKS[0]}/"].outcome == "blocked"
+    assert result.items[f"/{LINKS[1]}/"].outcome == "downloaded"
+    assert result.items[KEY].outcome == "downloaded"
 
 
 async def test_rof2_keeps_a_ui_row_per_server(tmp_path, monkeypatch):

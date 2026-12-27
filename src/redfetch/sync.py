@@ -265,7 +265,11 @@ async def sync(
         execution_result, utils.get_current_vvmq_id(config.settings.ENV)
     )
 
-    if execution_result.has_errors():
+    if execution_result.lost_connection:
+        done = sum(item.outcome == "downloaded" for item in execution_result.items.values())
+        total = execution_plan.action_counts()["download"]
+        print(f"Lost connection to RedGuides. {done} of {total} updated. Try again when you're back online.")
+    elif execution_result.has_errors():
         errored_items = [
             item
             for item in execution_result.items.values()
@@ -288,6 +292,7 @@ async def sync(
     return SyncOutcome(
         success=success,
         vvmq_updated=vvmq_updated,
+        status="no_connection" if execution_result.lost_connection else None,
         execution_plan=execution_plan,
         execution_result=execution_result,
     )
@@ -346,14 +351,15 @@ async def run_sync(
                 if resource_ids is None:
                     from redfetch import navmesh
 
-                    try:
-                        await navmesh.sync_navmeshes(
-                            db_path,
-                            on_event=on_event,
-                        )
-                    except Exception as exc:
-                        # A navmesh failure must never fail the full sync
-                        print(f"navmesh sync warning: {exc}")
+                    if result.status != "no_connection":
+                        try:
+                            await navmesh.sync_navmeshes(
+                                db_path,
+                                on_event=on_event,
+                            )
+                        except Exception as exc:
+                            # A navmesh failure must never fail the full sync
+                            print(f"navmesh sync warning: {exc}")
 
                     force_easyfind_emu_mode()
 

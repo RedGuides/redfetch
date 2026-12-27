@@ -36,7 +36,7 @@ from redfetch import tui
 from redfetch import tui_fetch
 from redfetch import tui_modals
 from redfetch import tui_widgets
-from redfetch.sync_types import SyncOutcome
+from redfetch.sync_types import ExecutionResult, ExecutionResultItem, SyncOutcome
 from redfetch.tui_settings import LAUNCH_HELP
 
 from conftest import (
@@ -738,7 +738,7 @@ async def test_offline_startup_allows_retry(app, monkeypatch, no_connection, log
     monkeypatch.setattr(net, "is_mq_down", REAL_MQ_STATUS)
     monkeypatch.setattr(tui.auth, "get_api_headers", REAL_API_HEADERS)
     async with app.run_test(size=SIZE) as pilot:
-        await _until(pilot, lambda: app.unreachable and app.username and not app.counting)
+        await _until(pilot, lambda: app.trouble and app.mq_down is False and not app.counting)
         await pilot.pause()
         assert _card(app) == ("Can't reach RedGuides", "Check your connection.", "", "Try again 🔄")
         assert _text(app, "#account_label").endswith("couldn't verify your level")
@@ -746,28 +746,91 @@ async def test_offline_startup_allows_retry(app, monkeypatch, no_connection, log
         _preview(monkeypatch)  # the connection is back
         await _press(pilot, app, "#update_watched")
         await _until(pilot, lambda: app.update_count)
-        assert not app.unreachable
+        assert not app.trouble
         assert _card(app)[0] == f"{len(preview.WAITING)} updates ready for RoF2"
 
 
-async def test_startup_survives_token_refresh_503(app, monkeypatch, login_to_renew, redguides_failing):
+async def test_recheck_keeps_update_disabled_until_mq_status_answers(app, monkeypatch):
+    _preview(monkeypatch)
+    async with app.run_test(size=SIZE) as pilot:
+        await _until(pilot, lambda: app.update_count)
+        patch_day = asyncio.Event()
+        monkeypatch.setattr(net, "is_mq_down", patch_day.wait)  # Returns True once set.
+        app.load_startup_status(refresh=True)
+        await _until(pilot, lambda: app.update_count)
+        await pilot.pause()
+        assert _card(app)[0::3] == ("Checking MQ status… 📞", "Update")
+        assert app.query_one("#update_watched", Button).disabled
+        patch_day.set()
+        await _until(pilot, lambda: app.mq_down)
+
+
+async def test_token_refresh_503_at_startup_offers_retry(app, monkeypatch, login_to_renew, redguides_failing):
     _preview(monkeypatch)
     monkeypatch.setattr(tui.auth, "get_api_headers", REAL_API_HEADERS)
     async with app.run_test(size=SIZE) as pilot:
-        await _until(pilot, lambda: app.username and not app.counting)
+        await _until(pilot, lambda: app.trouble and app.mq_down is False and not app.counting)
         await pilot.pause()
         assert app.is_running
         assert _text(app, "#account_label").endswith("couldn't verify your level")
+        assert _card(app) == (
+            "RedGuides is having trouble", "Try again in a few minutes.", "", "Try again 🔄")
 
 
 async def test_mq_status_failure_does_not_hide_available_updates(app, monkeypatch):
     _preview(monkeypatch)
     monkeypatch.setattr(net, "is_mq_down", AsyncMock(side_effect=httpx.ConnectError("timed out")))
     async with app.run_test(size=SIZE) as pilot:
-        await _until(pilot, lambda: app.unreachable and app.update_count)
+        await _until(pilot, lambda: app.mq_down is False and app.update_count)
         await pilot.pause()
         sentence, _, _, label = _card(app)
         assert (sentence, label) == (f"{len(preview.WAITING)} updates ready for RoF2", tui_fetch.UPDATE_LABEL)
+
+
+LOST = SyncOutcome(
+    success=False, status="no_connection", execution_plan=_plan_with(DOWNLOAD, DOWNLOAD),
+    execution_result=ExecutionResult(items={
+        "/1/": ExecutionResultItem(target_key="/1/", resource_id="1", outcome="downloaded", reason="outdated"),
+        "/2/": ExecutionResultItem(target_key="/2/", resource_id="2", outcome="error", reason="outdated"),
+    }),
+)
+
+
+@pytest.mark.parametrize("outcome, toast, sentence", [
+    (LOST, "Lost connection to RedGuides. 1 of 2 updated.", "Can't reach RedGuides"),
+    (SyncOutcome(success=False, status="no_connection"),
+     "Can't reach RedGuides. Check your connection.", "Can't reach RedGuides"),
+    (SyncOutcome(success=False, status="server_error"),
+     "RedGuides is having trouble. Try again in a few minutes.", "RedGuides is having trouble"),
+])
+async def test_update_without_an_answer_offers_retry(app, monkeypatch, outcome, toast, sentence):
+    _sync_returns(monkeypatch, outcome).set()
+    async with app.run_test(size=SIZE) as pilot:
+        await pilot.pause()
+        app.update_count = 5
+        box = app.query_one("#resource_id_input", Input)
+        box.value = "123"
+        app.handle_update_watched()
+        await _until(pilot, lambda: not app.is_updating)
+        assert toast in app.toasts
+        assert (app.update_count, app.watched_flash) == (None, None)
+        assert _card(app)[0::3] == (sentence, "Try again 🔄")
+
+        app.handle_update_resource_id()
+        await _until(pilot, lambda: not app.is_updating)
+        assert box.value == "123"  # kept for the next try
+
+
+@pytest.mark.parametrize("error, status", [
+    (httpx.ConnectError("[Errno 11002] getaddrinfo failed"), "no_connection"),
+    (httpx.HTTPStatusError("", request=None, response=httpx.Response(503)), "server_error"),
+    (ValueError("anything else"), "failed"),
+])
+async def test_update_errors_become_outcomes(app, monkeypatch, error, status):
+    monkeypatch.setattr(tui.sync, "run_sync", AsyncMock(side_effect=error))
+    async with app.run_test(size=SIZE) as pilot:
+        await pilot.pause()
+        assert (await app.run_synchronization()).status == status
 
 
 async def test_palette_can_cancel_an_update_but_not_start_a_second_one(app, monkeypatch):

@@ -62,7 +62,11 @@ PATCH = ("Very Vanilla MQ is down for the patch 💔", "VV MQ is down for the pa
 PATCH_DETAIL = Content.from_markup(
     f"Check [@click=app.link('{net.BASE_URL}')]redguides.com[/] for news."
 )
-UNREACHABLE_DETAIL = Content("Check your connection.")
+# The Fetch card and update notifications share these messages.
+TROUBLE = {
+    "no_connection": ("Can't reach RedGuides", "Check your connection."),
+    "server_error": ("RedGuides is having trouble", "Try again in a few minutes."),
+}
 SETUP_DETAIL = (
     Content.from_markup(
         "Wait for the server setup on [@click=app.show_tab('servers')]Servers[/] to finish."),
@@ -213,7 +217,7 @@ class FetchTab(ScrollableContainer):
         yield LogPanel(id="log_band")
 
     def on_mount(self) -> None:
-        for attr in ("mq_down", "unreachable", "is_updating", "progress_total", "progress_done",
+        for attr in ("mq_down", "trouble", "is_updating", "progress_total", "progress_done",
                      "progress_title", "interface_running", "download_folder",
                      "current_env", "active_server", "_offer_active", "update_count",
                      "nothing_installed", "counting", "watched_flash",
@@ -287,12 +291,6 @@ class FetchTab(ScrollableContainer):
             return self._progress_state()
         if app.mq_down is None:
             return CardState("Checking MQ status… 📞", Content(""), "Update", "Checking MQ status.")
-        if app.unreachable and app.update_count is None:  # a count means RedGuides answered
-            return CardState(
-                "Can't reach RedGuides", UNREACHABLE_DETAIL, "Try again 🔄",
-                "Check MQ status and look for updates.", variant="primary", disabled=False,
-                tone="-warning", press="retry",
-            )
         if app.mq_down:
             return CardState(
                 first_fit(PATCH, room), PATCH_DETAIL, "Update",
@@ -314,6 +312,12 @@ class FetchTab(ScrollableContainer):
             return CardState(
                 "Choose a download folder first", NO_FOLDER_DETAIL, "Update",
                 "Choose a download folder in Settings first.",
+            )
+        if app.trouble and app.update_count is None and not app.counting:
+            sentence, detail = TROUBLE[app.trouble]
+            return CardState(
+                sentence, Content(detail), "Try again 🔄", "Check MQ status and look for updates without downloading them.",
+                variant="primary", disabled=False, tone="-warning", press="retry",
             )
 
         ready = dict(label=UPDATE_LABEL, tooltip=UPDATE_TOOLTIP, variant="primary", disabled=False)

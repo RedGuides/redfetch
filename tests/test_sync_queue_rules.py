@@ -519,7 +519,7 @@ def test_a_plan_without_a_download_or_a_skip_has_nothing_installed(decisions, no
     assert _plan_with(*decisions).nothing_installed() is nothing
 
 
-async def _sync(*decisions, **kwargs):
+async def _sync(*decisions, executed=None, **kwargs):
     """Run a sync of a plan with these decisions, with nothing fetched and nothing recorded."""
     prepared = PreparedSync(
         DesiredSet(mode="full"), RemoteSnapshot(), LocalSnapshot(), _plan_with(*decisions), SyncInfo(),
@@ -527,7 +527,7 @@ async def _sync(*decisions, **kwargs):
     with patch(
         "redfetch.sync.prepare_sync", new=AsyncMock(return_value=prepared),
     ), patch(
-        "redfetch.sync.sync_executor.execute_plan", new=AsyncMock(return_value=ExecutionResult()),
+        "redfetch.sync.sync_executor.execute_plan", new=AsyncMock(return_value=executed or ExecutionResult()),
     ), patch(
         "redfetch.sync.store.record_installed_state", new=AsyncMock(),
     ):
@@ -548,6 +548,20 @@ async def test_a_run_with_nothing_installed_says_what_to_do(capsys, decisions, l
 # --- progress events ---------------------------------------------------------------
 
 DOWNLOAD = ("download", "outdated")
+
+
+async def test_lost_connection_reports_how_far_it_got(capsys):
+    outcomes = {"/1/": "downloaded", "/2/": "error", "/3/": "error"}
+    executed = ExecutionResult(lost_connection=True, items={
+        key: ExecutionResultItem(target_key=key, resource_id=key.strip("/"), outcome=outcome, reason="outdated")
+        for key, outcome in outcomes.items()
+    })
+
+    outcome = await _sync(DOWNLOAD, DOWNLOAD, DOWNLOAD, executed=executed)
+
+    assert outcome.status == "no_connection"
+    assert capsys.readouterr().out.splitlines()[-1] == (
+        "Lost connection to RedGuides. 1 of 3 updated. Try again when you're back online.")
 
 
 async def test_the_total_counts_what_will_download():

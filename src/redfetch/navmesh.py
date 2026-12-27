@@ -191,7 +191,9 @@ async def download_navmesh_file(
             expected_md5=nm.remote_hash
         )
     except httpx.HTTPError as e:
-        print(f"navmesh: {nm.filename} failed: {e}")
+        print(f"Couldn't download {nm.filename}: {str(e) or type(e).__name__}")
+        if net.trouble(e) == "no_connection":
+            raise
         return False
 
     if ok:
@@ -301,11 +303,18 @@ async def sync_navmeshes(
 
         # Download up to 5 files at once
         semaphore = asyncio.Semaphore(5)
+        lost_connection = False
 
         async def _download_one(nm: NavMeshFile) -> bool:
+            nonlocal lost_connection
+            ok = False
             async with semaphore:
-                print(f"navmesh: Downloading {nm.filename}...")
-                ok = await download_navmesh_file(client, nm, navmesh_dir, db_path)
+                if not lost_connection:
+                    print(f"navmesh: Downloading {nm.filename}...")
+                    try:
+                        ok = await download_navmesh_file(client, nm, navmesh_dir, db_path)
+                    except httpx.TransportError:
+                        lost_connection = True
             if on_event:
                 on_event(("done", nm.filename, "downloaded" if ok else "error"))
             return ok

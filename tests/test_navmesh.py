@@ -2,11 +2,13 @@
 import hashlib
 import os
 import sqlite3
+from unittest.mock import AsyncMock
 
 import httpx
 
 from conftest import _install_macroquest, _install_settings
-from redfetch import navmesh, net
+from redfetch import navmesh, net, sync
+from redfetch.sync_types import SyncOutcome
 
 
 MQMESH_URL = "https://mqmesh.com/updater.json"
@@ -229,6 +231,34 @@ async def test_a_dead_link_doesnt_stop_the_other_meshes(tmp_path, monkeypatch):
     assert ok is False
     assert os.listdir(navmesh_dir) == ["gfaydark.navmesh"]
     assert ("done", "deadlink.navmesh", "error") in events
+
+
+async def test_lost_connection_stops_meshes_not_yet_started(tmp_path, monkeypatch):
+    _install_sync_env(tmp_path, monkeypatch)
+    requests = _serve_meshes(monkeypatch, {f"zone{n}": b"mesh" for n in range(8)})
+
+    def no_route(request):
+        requests.append(request)
+        raise httpx.ConnectError("connection lost")
+
+    monkeypatch.setattr(
+        net, "new_unauth_client", lambda: httpx.AsyncClient(transport=httpx.MockTransport(no_route)))
+
+    assert await navmesh.sync_navmeshes(_make_db(tmp_path)) is False
+    assert len(requests) == 5 * 5  # Five concurrent downloads, five attempts each.
+
+
+async def test_lost_connection_skips_navmeshes(tmp_path, monkeypatch):
+    monkeypatch.setenv("REDFETCH_DATA_DIR", str(tmp_path))
+    monkeypatch.setattr(sync, "_file_lock", None)
+    monkeypatch.setattr(sync, "sync", AsyncMock(return_value=SyncOutcome(success=False, status="no_connection")))
+    monkeypatch.setattr(sync, "force_easyfind_emu_mode", lambda: None)
+    checked = AsyncMock()
+    monkeypatch.setattr(navmesh, "sync_navmeshes", checked)
+
+    await sync.run_sync("db", {})
+
+    checked.assert_not_awaited()
 
 
 async def test_blank_manifest_url_skips_without_fetching(tmp_path, monkeypatch):

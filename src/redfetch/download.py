@@ -19,12 +19,13 @@ import aiofiles
 from tenacity import (
     retry,
     stop_after_attempt,
-    wait_exponential,
+    wait_exponential_jitter,
     retry_if_exception,
 )
 
 # local
 from redfetch import config
+from redfetch import net
 from redfetch import utils
 
 # ZIP safety constants
@@ -71,22 +72,17 @@ async def download_install_target_async(
             return False
         return True
     except httpx.HTTPError as e:
-        print(f"Failed to fetch or download resource {resource_id}: {str(e)}")
+        print(f"Couldn't download {filename} (resource {resource_id}): {str(e) or type(e).__name__}")
+        if net.trouble(e) == "no_connection":
+            raise  # The queue decides whether to stop based on the host.
         return False
 
 
-def _is_transient(exc: BaseException) -> bool:
-    """True for a failure worth retrying: a timeout, a network error or a busy server."""
-    if isinstance(exc, httpx.HTTPStatusError):
-        code = exc.response.status_code
-        return code >= 500 or code in (408, 429)
-    return isinstance(exc, (httpx.TimeoutException, httpx.NetworkError))
-
-
+# The waits add up to 15-18 seconds, excluding time spent on requests.
 @retry(
-    stop=stop_after_attempt(3),
-    wait=wait_exponential(multiplier=0.5, min=0.5, max=4),
-    retry=retry_if_exception(_is_transient),
+    stop=stop_after_attempt(5),
+    wait=wait_exponential_jitter(initial=1, max=8),
+    retry=retry_if_exception(net.is_transient),
     reraise=True,
 )
 async def download_file_async(

@@ -353,8 +353,7 @@ async def fetch_me(client: httpx.AsyncClient) -> dict | None:
             'username': data['me']['username']
         }
     except Exception as e:
-        server_error = isinstance(e, httpx.HTTPStatusError) and e.response.is_server_error
-        if server_error or isinstance(e, httpx.TransportError):
+        if net.trouble(e):
             raise  # RedGuides couldn't be asked, which isn't a bad key or login
         print(f"Failed to retrieve user info: {e}")
         return None
