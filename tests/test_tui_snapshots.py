@@ -10,6 +10,7 @@ The other TUI tests say what the app does; these only say what it draws. So ever
 is of the same made-up PC wherever the tests run: Windows, RoF2 with two servers set
 up, the preview's account and downloads, the same folders, and nothing that moves.
 """
+from pathlib import Path
 from types import SimpleNamespace
 from typing import NamedTuple
 
@@ -139,6 +140,12 @@ def no_connection(app):
     app.trouble = "no_connection"
 
 
+def no_macroquest(app):
+    """What most level 1 members have: an MQ folder with nothing in it."""
+    (Path(tui.utils.get_vvmq_path()) / "MacroQuest.exe").unlink()
+    app.query_one(tui.FetchTab)._recompute()
+
+
 def setting_up(app):
     """Most of the way through making Ascendant's folder."""
     app.provision_label, app.provision_slug = "Ascendant", "ascendant"
@@ -191,7 +198,8 @@ SHOTS = [
     Shot("fetch-updating", USUAL, (updating,)),
     Shot("fetch-up-to-date", SMALL, (up_to_date,)),
     Shot("fetch-no-connection", SMALL, (no_connection,)),
-    Shot("fetch-level-1", SMALL, level_2=False),
+    Shot("fetch-level-1", SMALL, (no_macroquest,), level_2=False),
+    Shot("fetch-level-1-has-mq", SMALL, level_2=False),
     Shot("servers-to-add", SMALL, (tab("servers"), press("#server_add"))),
     Shot("servers-new-folder", USUAL, (tab("servers"), highlight("ascendant"), press("#server_make_folder"))),
     Shot("servers-setting-up", USUAL, (tab("servers"), setting_up)),

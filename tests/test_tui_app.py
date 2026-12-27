@@ -202,7 +202,7 @@ async def test_a_finished_update_is_reported_under_a_dialog(app, monkeypatch):
         assert "All resources updated successfully." in app.toasts
         assert app.update_count == 0
         assert app.watched_flash == "success"
-        assert _card(app) == ("Everything is up to date", "", "", "Update 🍦")
+        assert _card(app) == ("Everything is up to date", "", "", tui_fetch.UPDATE_LABEL)
         # Green is the button that starts MacroQuest, so the sentence over it takes the colour.
         sentence = app.query_one("#fetch_sentence", Label)
         assert sentence.has_class("-success")
@@ -477,21 +477,49 @@ async def _no_dialog_after_startup(app, pilot):
 
 async def test_level_1_is_told_what_it_gets(app):
     """It used to say "some resources won't be downloaded" without naming the one that
-    matters. The line has to fit beside Ding, so it does without the name."""
+    matters, and then "Level 1 😞" where the greeting goes. Level 1 gets a quieter greeting and
+    a sleepy face, which says the level when hovered, as level 2's heart does. What level 2
+    adds is beside Ding, under the button, in place of a checkbox that has no MacroQuest to
+    start."""
     async with app.run_test(size=(64, 18)) as pilot:
         await pilot.pause()
+        assert _text(app, "#account_label") == "Who's this?"  # until the name is in
         app.is_level_2 = False
         app.username = "Bob"
         await pilot.pause()
         line = app.query_one("#account_label", Label)
-        assert _text(app, "#account_label") == "Level 1 😞 Very Vanilla MQ needs level 2"
-        assert line.content_size.width >= line.render().cell_length  # not cut off
-        assert app.query_one("#btn_ding", Button).display
+        mark = app.query_one("#account_level", Label)
+        pitch, ding = app.query_one("#level_pitch", Label), app.query_one("#btn_ding", Button)
+        checkbox = app.query_one("#auto_run_vvmq")
+        assert (_text(app, "#account_label"), _text(app, "#account_level")) == ("Hi Bob.", "😪")
+        assert line.tooltip == mark.tooltip == "Level 1"  # anywhere on the greeting
+        assert mark.region.x == line.region.right  # no gap for the mouse to fall in
+        assert _text(app, "#level_pitch") == "🍦 Very Vanilla MQ comes with level 2"
+        assert pitch.content_size.width >= pitch.render().cell_length  # not cut off
+        assert ding.region.y == pitch.region.y > app.query_one("#update_watched").region.y
+        assert not checkbox.display
+
+        # Whoever has MacroQuest.exe can start it, so the checkbox is theirs to keep.
+        mq_folder = Path(tui.utils.get_vvmq_path())
+        mq_folder.mkdir(parents=True)
+        (mq_folder / "MacroQuest.exe").write_bytes(b"MZ")
+        app.update_count = 1
+        await pilot.pause()
+        assert checkbox.display and not pitch.display
+        assert ding.region.y == checkbox.region.y and ding.region.x >= checkbox.region.right
+        assert checkbox.content_size.width >= checkbox.render().cell_length
 
         app.is_level_2 = True
         await pilot.pause()
-        assert _text(app, "#account_label") == "Hail, Bob! · Level 2 💛"
-        assert not app.query_one("#btn_ding", Button).display
+        assert _text(app, "#account_label") == "Hail, Bob!"  # Settings is where the level is spelled out
+        assert _text(app, "#account_level") == "💛"
+        assert line.tooltip == mark.tooltip == "Level 2, thank you!"
+        assert mark.region.x == line.region.right
+        assert not ding.display
+
+        app.username = "B" * 50  # the longest a name can be
+        await pilot.pause()
+        assert app.query_one("FetchCard").region.contains_region(mark.region)
 
 
 async def test_level_1_is_offered_maps(app, monkeypatch):
@@ -551,7 +579,7 @@ async def test_the_level_1_preview_dings(app, monkeypatch):
     async with app.run_test(size=SIZE) as pilot:
         await pilot.pause()
         await _until(pilot, lambda: app.update_count == len(preview.WAITING) - 1)
-        assert _text(app, "#account_label") == str(tui_fetch.LEVEL_1)
+        assert app.query_one("#btn_ding", Button).display
         app.action_ding_check()
         await _until(pilot, lambda: app.is_level_2 and app.update_count == len(preview.WAITING))
 
@@ -628,6 +656,22 @@ async def test_an_update_of_nothing_says_what_to_do(app, monkeypatch):
         app.handle_update_watched()
         await _until(pilot, lambda: not app.is_updating)
         assert tui.sync.NOTHING_TO_UPDATE in app.toasts
+
+
+@pytest.mark.parametrize("plan, toast", [
+    (_plan_with(DOWNLOAD, BLOCKED), "Updated. Very Vanilla MQ needs level 2."),
+    (_plan_with(BLOCKED), "Very Vanilla MQ needs level 2."),
+])
+async def test_an_update_that_left_very_vanilla_behind_says_so(app, monkeypatch, plan, toast):
+    """A lapsed level 2 was told "All resources updated successfully." while their MacroQuest
+    went on saying it was out of date."""
+    outcome = SyncOutcome(success=True, execution_plan=plan, vvmq_needs_level_2=True)
+    _sync_returns(monkeypatch, outcome).set()
+    async with app.run_test(size=SIZE) as pilot:
+        await pilot.pause()
+        app.handle_update_watched()
+        await _until(pilot, lambda: not app.is_updating)
+        assert app.toasts[-1] == toast
 
 
 # --- command palette ----------------------------------------------------------
@@ -759,7 +803,7 @@ async def test_recheck_keeps_update_disabled_until_mq_status_answers(app, monkey
         app.load_startup_status(refresh=True)
         await _until(pilot, lambda: app.update_count)
         await pilot.pause()
-        assert _card(app)[0::3] == ("Checking MQ status… 📞", "Update")
+        assert _card(app)[0::3] == ("Checking MQ status… 📞", tui_fetch.UPDATE_LABEL_OFF)
         assert app.query_one("#update_watched", Button).disabled
         patch_day.set()
         await _until(pilot, lambda: app.mq_down)
@@ -875,7 +919,7 @@ async def test_a_username_keeps_its_brackets(app):
     async with app.run_test(size=SIZE) as pilot:
         await pilot.pause()
         app.username = "Bob [TAKP]"
-        for level_2 in (None, True):  # the level 1 line has no name in it
+        for level_2 in (None, False, True):
             app.is_level_2 = level_2
             await pilot.pause()
             assert "Bob [TAKP]" in _text(app, "#account_label"), level_2

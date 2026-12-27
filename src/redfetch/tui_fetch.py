@@ -36,7 +36,8 @@ AUTO_RUN_HELP = """
 If MQ is already running when Very Vanilla updates, redfetch always asks before restarting it.
 """
 
-UPDATE_LABEL = "Update 🍦"
+UPDATE_LABEL = "Easy Update Button 🍦"
+UPDATE_LABEL_OFF = "Easy Update Button"  # While it can't be pressed.
 UPDATE_TOOLTIP = (
     "Update all resources that you've watched, as well as those we've marked 'special' like Very Vanilla MQ and other staff picks. "
     "(Manage watched resources on the website, and opt-in or out of any 'special' resources in settings.local.toml)"
@@ -44,6 +45,9 @@ UPDATE_TOOLTIP = (
 AUTO_RUN_LABEL = "Start Very Vanilla MQ when it's done"
 AUTO_RUN_LABEL_NARROW = "Start VV MQ when it's done"
 CARD_WIDTH = 56  # $card in tui.tcss
+MARK_CELLS = 3  # The level's emoji and the space before it.
+LEVEL_MARKS = {True: ("💛", "Level 2, thank you!"), False: ("😪", "Level 1")}  # by is_level_2
+DING_CELLS = 10  # The Ding button and the space before it.
 SHORTCUT_OFFSET = (CARD_WIDTH + 4, 2)  # Includes the margins on FetchTab.-columns.
 # (shortcut columns, minimum tab size), in priority order.
 SIDE_BY_SIDE_LAYOUTS = {
@@ -82,13 +86,14 @@ NO_FOLDER_DETAIL = Content.from_markup(
 FAILED_DETAIL = Content.from_markup("Check the [@click=app.focus_search]log[/] for details.")
 NOTHING_DETAIL = (
     Content.from_markup(
-        "Turn on maps in [@click=app.show_tab('settings')]Settings[/], or "
+        "Turn on maps in [@click=app.show_tab('settings')]Settings[/] or "
         f"[@click=app.link('{utils.UI_CATEGORY_URL}')]watch a UI[/] on RedGuides."),
     Content.from_markup(
         "Turn on [@click=app.show_tab('settings')]maps[/], or "
         f"[@click=app.link('{utils.UI_CATEGORY_URL}')]watch a UI[/]."),
 )
-LEVEL_1 = Content("Level 1 😞 Very Vanilla MQ needs level 2")
+# Level 1 sees this beside Ding, in place of a checkbox that has no MacroQuest to start.
+PITCH = ("🍦 Very Vanilla MQ comes with level 2", "VV MQ comes with level 2")
 
 
 class CardState(NamedTuple):
@@ -179,6 +184,9 @@ class FetchTab(ScrollableContainer):
         input_verb = "Enter" if detect_legacy_windows() else "Paste"
         with VerticalGroup(id="fetch_top"):
             with FetchCard():
+                with HorizontalGroup(id="fetch_account"):
+                    yield Label("Who's this?", id="account_label")
+                    yield Label("", id="account_level")
                 yield Digits("", id="fetch_digits")
                 yield Label("", id="fetch_sentence")
                 with HorizontalGroup(id="fetch_detail_row"):
@@ -190,14 +198,13 @@ class FetchTab(ScrollableContainer):
                     auto_run.HELP = AUTO_RUN_HELP
                     yield auto_run
                     yield Label("", id="also_starts")
+                    yield Label("", id="level_pitch")
                     yield Button(
                         "Update anyway",
                         id="update_anyway",
                         compact=True,
                         tooltip="Run the update again, even though nothing is waiting.",
                     )
-                with HorizontalGroup(id="fetch_account"):
-                    yield Label("", id="account_label")
                     yield Button(
                         "Ding 🆙",
                         id="btn_ding",
@@ -221,7 +228,7 @@ class FetchTab(ScrollableContainer):
                      "progress_title", "interface_running", "download_folder",
                      "current_env", "active_server", "_offer_active", "update_count",
                      "nothing_installed", "counting", "watched_flash",
-                     "provision_running", "fetch_layout"):
+                     "provision_running", "fetch_layout", "is_level_2"):
             self.watch(self.app, attr, self._recompute, init=False)
         for attr in ("username", "is_level_2"):
             self.watch(self.app, attr, self._refresh_account, init=False)
@@ -231,6 +238,7 @@ class FetchTab(ScrollableContainer):
 
     def on_resize(self) -> None:
         self._recompute()
+        self._refresh_account()
 
     _glow_step = 0
 
@@ -251,16 +259,26 @@ class FetchTab(ScrollableContainer):
 
     def _refresh_account(self) -> None:
         app = self.app
-        level_1 = app.is_level_2 is False
-        self.query_one("#btn_ding", Button).display = level_1
-        if level_1:
-            text = LEVEL_1
-        elif not app.username:
+        # Settings states the level. Here it's an emoji after the name, and the greeting's tooltip.
+        emoji, level = LEVEL_MARKS.get(app.is_level_2, ("", ""))
+        mark = self.query_one("#account_level", Label)
+        mark.display = bool(emoji and app.username)
+        mark.update(emoji)
+        label = self.query_one("#account_label", Label)
+        label.tooltip = mark.tooltip = level or None
+        # Cut a long name short before it pushes the emoji out.
+        room = self.query_one(FetchCard).size.width or CARD_WIDTH
+        label.styles.max_width = room - MARK_CELLS if mark.display else room
+        if not app.username:
             return  # keep what the startup check said
+        if app.is_level_2 is False:
+            greeting = "[$foreground italic]Hi [$text-accent bold]$name.[/][/]"
         else:
-            text = Content.from_markup(
-                "[italic]Hail, [bold]$name![/][/] · $level", name=app.username, level=level_words(app))
-        self.query_one("#account_label", Label).update(text)
+            greeting = "[$foreground italic]Hail, [$text-accent bold]$name![/][/]"
+        unverified = app.is_level_2 is None
+        label.update(Content.from_markup(
+            f"{greeting} · $level" if unverified else greeting,
+            name=app.username, level=level_words(app)))
 
     def _can_start(self) -> bool:
         return sys.platform == "win32" and shortcuts.runnable_available(VVMQ)
@@ -290,27 +308,27 @@ class FetchTab(ScrollableContainer):
                 return CardState("Finishing update… 🏁", Content(""), "Stop", "Finishing the update.")
             return self._progress_state()
         if app.mq_down is None:
-            return CardState("Checking MQ status… 📞", Content(""), "Update", "Checking MQ status.")
+            return CardState("Checking MQ status… 📞", Content(""), UPDATE_LABEL_OFF, "Checking MQ status.")
         if app.mq_down:
             return CardState(
-                first_fit(PATCH, room), PATCH_DETAIL, "Update",
+                first_fit(PATCH, room), PATCH_DETAIL, UPDATE_LABEL_OFF,
                 "Very Vanilla MQ is down for patch day, check redguides.com for current status.",
                 tone="-warning",
             )
         if app.provision_running:
             # Setup is cancelled from the Servers tab.
             return CardState(
-                f"Setting up {app.provision_label}", first_fit(SETUP_DETAIL, room), "Update",
+                f"Setting up {app.provision_label}", first_fit(SETUP_DETAIL, room), UPDATE_LABEL_OFF,
                 "Wait for the server setup to finish.",
             )
         if app.interface_running:
             return CardState(
-                "The RedGuides interface is running", first_fit(INTERFACE_DETAIL, room), "Update",
+                "The RedGuides interface is running", first_fit(INTERFACE_DETAIL, room), UPDATE_LABEL_OFF,
                 "Update from redguides.com, or stop the interface first.",
             )
         if not app.download_folder:
             return CardState(
-                "Choose a download folder first", NO_FOLDER_DETAIL, "Update",
+                "Choose a download folder first", NO_FOLDER_DETAIL, UPDATE_LABEL_OFF,
                 "Choose a download folder in Settings first.",
             )
         if app.trouble and app.update_count is None and not app.counting:
@@ -365,6 +383,7 @@ class FetchTab(ScrollableContainer):
         sentence.set_classes(state.tone)
         self.query_one("#fetch_detail", Label).update(state.detail)
         self.query_one("#fetch_percent", Label).update(state.percent)
+        self.query_one("#fetch_detail_row").set_class(bool(state.percent), "-percent")
 
         button = self.query_one("#update_watched", UpdateButton)
         button.label = state.label
@@ -374,16 +393,23 @@ class FetchTab(ScrollableContainer):
         button.progress = state.progress
 
         starting = state.press == "start"
+        level_1 = app.is_level_2 is False
+        # Whoever has MacroQuest.exe can start it, whatever their level.
+        pitching = level_1 and not shortcuts.runnable_available(VVMQ)
         checkbox = self.query_one("#auto_run_vvmq", Checkbox)
-        checkbox.display = not starting
+        checkbox.display = not starting and not pitching
         also_starts = self.query_one("#also_starts", Label)
         also_starts.display = starting
         also_starts.update(Content(also_starts_line(app.current_env) if starting else ""))
         self.query_one("#update_anyway", Button).display = starting
+        self.query_one("#btn_ding", Button).display = level_1
 
         with self.prevent(Checkbox.Changed):
             checkbox.value = app.auto_run_vvmq() == "always"
-        room = self.query_one(FetchCard).size.width or CARD_WIDTH
+        room = (self.query_one(FetchCard).size.width or CARD_WIDTH) - (DING_CELLS if level_1 else 0)
+        pitch = self.query_one("#level_pitch", Label)
+        pitch.display = pitching
+        pitch.update(first_fit(PITCH, room))
         label = first_fit((AUTO_RUN_LABEL, AUTO_RUN_LABEL_NARROW), room - CHECKBOX_CELLS)
         if checkbox.label.plain != label:
             checkbox.label = label

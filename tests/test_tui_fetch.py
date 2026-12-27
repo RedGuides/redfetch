@@ -12,6 +12,7 @@ from textual.widgets import Button, Checkbox, Footer, Input, Select, Switch, Tab
 
 from redfetch import config
 from redfetch import tui
+from redfetch import tui_fetch
 
 from conftest import SIZE, UPDATED, _card, _sync_returns, _tabs, _text, _until
 
@@ -20,9 +21,10 @@ NAMES = ("Very Vanilla MQ Live", "rgmercs", "Brewall's EverQuest Maps")
 
 @pytest.mark.parametrize("size", [(40, 10), (64, 18), (80, 24), (115, 30)])
 async def test_the_card_fits_its_window(app, size):
-    """Every row shows whole, with nothing to scroll. 64x18 is the size it was drawn for, and
-    there's no row to spare there, or at 40x10, which says it in fewer words and has no room
-    for the name line. The sentence with a count names the client the button is about to update."""
+    """Every row shows whole, with nothing to scroll. The card is framed and opens with the name
+    line. 64x18 is the size it was drawn for, and there's no row to spare there, or at 40x10,
+    which says it in fewer words and has no room for the frame or the name line. The sentence
+    with a count names the client the button is about to update."""
     async with app.run_test(size=size) as pilot:
         await pilot.pause()
         app.username = "A_Really_Quite_Long_Username"
@@ -30,7 +32,7 @@ async def test_the_card_fits_its_window(app, size):
         tiny = size == (40, 10)
         rows = ["#fetch_sentence", "#fetch_detail", "#update_watched", "#auto_run_vvmq"]
         if not tiny:
-            rows.append("#account_label")
+            rows.insert(0, "#account_label")
         for count in (3, 12):
             app.update_count = count
             await pilot.pause()
@@ -39,12 +41,16 @@ async def test_the_card_fits_its_window(app, size):
                 widget = app.query_one(row)
                 assert app.screen.region.contains_region(widget.region), row
                 assert widget.content_size.width >= widget.render().cell_length, row
+            if not tiny:
+                assert app.query_one(rows[0]).region.y < app.query_one("#fetch_sentence").region.y
         assert app.query_one("#fetch_scroll").max_scroll_y == 0
         assert app.query_one("#fetch_account").display is not tiny
+        card = app.query_one("FetchCard")
+        assert (card.outer_size != card.size) is not tiny  # the frame
         if tiny:
             assert app.query_one("#auto_run_vvmq", Checkbox).label.plain == "Start VV MQ when it's done"
         if size[1] <= 18:
-            assert app.query_one(rows[-1]).region.bottom == app.query_one(Footer).region.y
+            assert card.region.bottom == app.query_one(Footer).region.y
 
 
 @pytest.mark.parametrize("size, layout, tabs", [
@@ -89,7 +95,7 @@ async def test_a_bigger_window_adds_to_fetch(app, size, layout, tabs):
 
         sentence = app.query_one("#fetch_sentence").region
         assert sentence.y == app.query_one("#fetch_digits").region.bottom
-        gap = 0 if size[1] < 18 else 1  # a tiny window has no blank rows
+        gap = 0 if size[1] < 18 or layout == "low" else 1  # a low window has no blank rows
         assert app.query_one("#update_watched").region.y == sentence.bottom + gap
         shortcuts = [button for button in rows.query(Button) if button.display]
         assert len(shortcuts) > 10
@@ -211,7 +217,8 @@ async def test_the_failure_line_goes_to_the_log_thats_showing(app, size, log):
         await pilot.pause()
         detail = _card(app)[1]
         assert detail == "Check the log for details."
-        await pilot.click("#fetch_detail", offset=(detail.index("log"), 0))
+        indent = (app.query_one("#fetch_detail").size.width - cell_len(detail)) // 2  # it's centred
+        await pilot.click("#fetch_detail", offset=(indent + detail.index("log"), 0))
         await _until(pilot, lambda: app.focused is app.query_one(f"{log} #log_search"))
         assert app.query_one(TabbedContent).active == ("fetch" if log == "#log_band" else "log")
 
@@ -268,7 +275,7 @@ async def test_up_to_date_offers_to_start_macroquest(app, monkeypatch):
         big, anyway = app.query_one("#update_watched", Button), app.query_one("#update_anyway", Button)
         app.update_count = 0
         await pilot.pause()
-        assert (big.label.plain, big.variant, anyway.display) == ("Update 🍦", "default", False)
+        assert (big.label.plain, big.variant, anyway.display) == (tui_fetch.UPDATE_LABEL, "default", False)
 
         mq_folder = Path(tui.utils.get_vvmq_path())
         mq_folder.mkdir(parents=True)
@@ -287,7 +294,7 @@ async def test_up_to_date_offers_to_start_macroquest(app, monkeypatch):
 
         app.update_count = 2
         await pilot.pause()
-        assert (big.label.plain, big.variant) == ("Update 🍦", "primary")
+        assert (big.label.plain, big.variant) == (tui_fetch.UPDATE_LABEL, "primary")
         assert app.query_one("#auto_run_vvmq").display and not anyway.display
 
 
@@ -397,7 +404,7 @@ async def test_fetch_names_the_server_being_set_up(app, monkeypatch, label, name
      "Turn on maps, or watch a UI.", "Wait for it to finish on Servers."),
     ((64, 18), "Very Vanilla MQ is down for the patch 💔",
      "Update from redguides.com, or stop it with Ctrl+R.",
-     "Turn on maps in Settings, or watch a UI on RedGuides.",
+     "Turn on maps in Settings or watch a UI on RedGuides.",
      "Wait for the server setup on Servers to finish."),
 ])
 async def test_a_narrow_card_says_it_in_fewer_words(app, size, patch, interface, nothing, setup):

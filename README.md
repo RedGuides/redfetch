@@ -59,14 +59,14 @@ pipx install --python 3.14 redfetch
 ### 1) Double-click [`redfetch.exe`](https://www.redguides.com/community/resources/redfetch.3177/download) to run the script. 
 Check your folders in Settings.
 
-### 2) Click the big "Update" button.
+### 2) Click the big "Easy Update Button".
 ![a screenshot showing the update button](https://www.redguides.com/images/redfetchupdate.gif)  
 (It's updating *Very Vanilla MQ* and any of its scripts or plugins you have [watched on RedGuides](https://www.redguides.com/community/watched/resources), your licensed resources, and scripts recommended by staff. You can customize this if you like.)
 
 Now you're ready to play EQ with the big boys.
 
 ## Add more MQ Scripts
-To add more MacroQuest scripts, "watch" them on [www.redguides.com/community/resources](https://www.redguides.com/community/resources), and then click the *Update* button again.
+To add more MacroQuest scripts, "watch" them on [www.redguides.com/community/resources](https://www.redguides.com/community/resources), and then click the *Easy Update Button* again.
 
 ![a screenshot showing the watch button on a resource page](https://www.redguides.com/images/clickwatch.gif)
 

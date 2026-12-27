@@ -102,7 +102,9 @@ def fakes(level_2: bool | None = True, step: float = 1.5, fail: bool = False) ->
             for n in range(NAVMESHES):
                 await asyncio.sleep(step / 3)
                 on_event(("done", f"nav{n}", "downloaded"))
-        return SyncOutcome(success=not failed, execution_plan=current)
+        # Very Vanilla MQ is waiting as "outdated", so a level 1 member here once had level 2.
+        lapsed = not level_2 and not resource_ids
+        return SyncOutcome(success=not failed, execution_plan=current, vvmq_needs_level_2=lapsed)
 
     async def get_sync_info(*_, **__):
         nonlocal level_2

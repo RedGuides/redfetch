@@ -506,6 +506,17 @@ def test_the_level_2_line_reads_right_at_any_count(ids, lapsed, expected):
     assert sync._level_2_line(ids, _installed(VVMQ) if lapsed else LocalSnapshot()) == expected
 
 
+@pytest.mark.parametrize("level, local, held_back", [
+    (1, _installed(VVMQ), True),
+    (1, _installed(VVMQ, version=0), False),  # never installed, so nothing of theirs is out of date
+    (1, LocalSnapshot(), False),
+    (2, _installed(VVMQ), False),
+])
+def test_only_a_lapsed_level_2_has_very_vanilla_held_back(level, local, held_back):
+    """The TUI says so after an update, where it used to say everything had updated."""
+    assert sync.vvmq_needs_level_2(_plan(level=level, local=local), local) is held_back
+
+
 # --- nothing installed -----------------------------------------------------------
 
 BLOCKED, SKIPPED = ("block", "needs_level_2"), ("skip", "already_current")

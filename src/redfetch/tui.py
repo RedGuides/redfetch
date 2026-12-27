@@ -1031,7 +1031,12 @@ class Redfetch(App):
         if outcome:
             self.trouble = ""
             nothing = outcome.execution_plan.nothing_installed()
-            self.notify(sync.NOTHING_TO_UPDATE if nothing else "All resources updated successfully.")
+            if outcome.vvmq_needs_level_2:
+                # Don't say everything updated when their MacroQuest didn't.
+                message = "Very Vanilla MQ needs level 2."
+                self.notify(message if nothing else f"Updated. {message}")
+            else:
+                self.notify(sync.NOTHING_TO_UPDATE if nothing else "All resources updated successfully.")
             return "success"
         if outcome.status == "busy":
             self.notify("Another update is already in progress; try again shortly.", severity="warning")

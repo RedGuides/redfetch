@@ -61,14 +61,29 @@ def vvmq_was_updated(execution_result: ExecutionResult, vvmq_id: str | None) -> 
     )
 
 
+def _vvmq_installed(vvmq_id: str, local_snapshot: LocalSnapshot) -> bool:
+    """True when redfetch installed Very Vanilla MQ here. A build from elsewhere doesn't count."""
+    vvmq_row = local_snapshot.install_targets.get(make_root_target_key(vvmq_id))
+    return bool(vvmq_row and vvmq_row.version_local)  # a reset leaves 0 even if it was never installed
+
+
+def vvmq_needs_level_2(execution_plan: ExecutionPlan, local_snapshot: LocalSnapshot) -> bool:
+    """True when the Very Vanilla MQ that redfetch installed is held back for want of level 2."""
+    vvmq_id = utils.get_current_vvmq_id()
+    held_back = any(
+        action.resource_id == vvmq_id and action.action == "block" and action.reason == "needs_level_2"
+        for action in execution_plan.actions.values()
+    )
+    return held_back and _vvmq_installed(vvmq_id, local_snapshot)
+
+
 def _level_2_line(resource_ids: set[str], local_snapshot: LocalSnapshot) -> str:
     """One line for everything a full run skipped for want of level 2."""
     count = len(resource_ids)
     vvmq_id = utils.get_current_vvmq_id()
     if vvmq_id not in resource_ids:
         return "1 resource needs level 2." if count == 1 else f"{count} resources need level 2."
-    vvmq_row = local_snapshot.install_targets.get(make_root_target_key(vvmq_id))
-    if vvmq_row and vvmq_row.version_local:  # a reset leaves 0 even if it was never installed
+    if _vvmq_installed(vvmq_id, local_snapshot):
         others = {1: "", 2: " and 1 other"}.get(count, f" and {count - 1} others")
         return f"Very Vanilla MQ{others} won't update without level 2."
     if count == 1:
@@ -292,6 +307,7 @@ async def sync(
     return SyncOutcome(
         success=success,
         vvmq_updated=vvmq_updated,
+        vvmq_needs_level_2=vvmq_needs_level_2(execution_plan, local_snapshot),
         status="no_connection" if execution_result.lost_connection else None,
         execution_plan=execution_plan,
         execution_result=execution_result,

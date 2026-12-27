@@ -371,6 +371,7 @@ class SyncOutcome:
 
     success: bool
     vvmq_updated: bool = False
+    vvmq_needs_level_2: bool = False  # An installed Very Vanilla MQ was held back.
     status: Literal["ok", "failed", "busy", "cancelled", "no_connection", "server_error"] | None = None
     execution_plan: ExecutionPlan | None = None
     execution_result: ExecutionResult | None = None

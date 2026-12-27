@@ -733,7 +733,7 @@ async def test_a_wide_servers_tab_has_the_panel_beside_the_list(app):
     what's left to do."""
     async with app.run_test(size=(120, 30)) as pilot:
         await pilot.pause()
-        tab = await _servers(pilot, app, 46, patcher=True)
+        tab = await _servers(pilot, app, 45, patcher=True)
         browser, panel = tab.query_one("#server_browser").region, tab.query_one("ServerPanel").region
         assert panel.x >= browser.right and panel.y == browser.y
         servers, to_add = tab.query_one("#server_list", OptionList), _to_add("lazarus", "takp")
@@ -776,7 +776,7 @@ async def test_the_panel_goes_beside_the_list_where_its_buttons_fit(app, width, 
     """At 114 columns the panel moves beside the list and both buttons fit without wrapping."""
     async with app.run_test(size=(width, 30)) as pilot:
         await pilot.pause()
-        tab = await _servers(pilot, app, 46 if beside else width - 4)
+        tab = await _servers(pilot, app, 45 if beside else width - 4)
         assert tab.has_class("-stacked") is not beside
         if beside:
             servers = tab.query_one("#server_list", OptionList)
@@ -819,7 +819,7 @@ async def test_a_finished_4gb_change_reaches_the_list(app):
     """The panel said "Ready to play." while the list still had the server at "1 to do"."""
     async with app.run_test(size=(120, 30)) as pilot:
         await pilot.pause()
-        tab = await _servers(pilot, app, 46)
+        tab = await _servers(pilot, app, 45)
         servers = tab.query_one("#server_list", OptionList)
         servers.highlighted = servers.get_option_index("takp")
         await pilot.pause()

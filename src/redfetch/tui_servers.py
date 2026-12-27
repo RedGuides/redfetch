@@ -386,8 +386,8 @@ class ServersTab(VerticalScroll):
         self.set_class(event.size.width < SNUG, "-snug")
         for row in self.query(Setting):
             row.shorten(self.has_class("-snug"))
-        # Reserve space for the panel when stacked.
-        fewest, rest = (3, 10) if stacked else (5, 3)
+        # Reserve space for the panel when stacked, and for the list's border beside it.
+        fewest, rest = (3, 10) if stacked else (5, 5)
         self.query_one(ServerList).styles.max_height = max(fewest, min(20, event.size.height - rest))
         if layout_changed:
             # Keep the highlighted server's group visible when stacking.
