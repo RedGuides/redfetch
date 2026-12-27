@@ -244,10 +244,10 @@ async def pick_clean_source(app: App, start: str) -> str | None:
 class ServerSelect(Select[str]):
     """The server dropdown: the bare setup plus the client's configured servers."""
 
-    HELP = """
-    Each server has its own EverQuest folder and maps choice.
+    HELP = f"""
+    Choose *{config.BARE_SERVER_LABEL}* to use one EverQuest folder without picking a specific server.
 
-    To add one to this list, use the *Servers* tab.
+    For separate folders and maps, add each server on the *Servers* tab.
     """
 
     def __init__(self, options: list[tuple[str | Text, str]], value: str) -> None:
@@ -258,7 +258,7 @@ class ServerSelect(Select[str]):
             prompt="Select server",
             allow_blank=False,
             compact=True,
-            tooltip="The emu server you intend to play on.",
+            tooltip="The RoF2 server you play on.",
         )
         self.server_rows = options
 
@@ -335,7 +335,7 @@ class ClientHeader(Header):
                 )
                 yield Button(
                     config.ENVS["EMU"], name="EMU", compact=True,
-                    tooltip="The game client you play. 'RoF2' is the popular Rain of Fear client from May, 2013.",
+                    tooltip="RoF2 is the May 2013 Rain of Fear client. Not all emulator servers use it.",
                 )
             server_rows, server_value = server_select_state(self.app)
             yield ServerSelect(server_rows, server_value)

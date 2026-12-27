@@ -33,7 +33,7 @@ async def test_the_panel_is_about_the_highlighted_server(app):
             await pilot.pause()
             return _text(app, "#server_title"), _text(app, "#server_chip")
 
-        assert await highlight(tui.BARE_SETUP_ID) == ("ANY EMU SERVER", " ● Playing here ")
+        assert await highlight(tui.BARE_SETUP_ID) == ("ANY ROF2 SERVER", " ● Playing here ")
         assert _shown(app, *parts) == ["server_eq_path_row", "select_server_eq_path", "eqhost_row"]
         assert _text(app, "#server_about") == "1 thing left to do."
 
@@ -766,7 +766,7 @@ async def test_a_wide_servers_tab_has_the_panel_beside_the_list(app):
         app.switch_to_bare_setup("EMU")
         await pilot.pause()
         assert servers.highlighted_option.id == tui.BARE_SETUP_ID
-        assert _text(app, "#server_title") == "ANY EMU SERVER"
+        assert _text(app, "#server_title") == "ANY ROF2 SERVER"
         shown = [row.id for row in tab.query("#server_rows Setting") if row.region]
         assert shown == ["server_eq_path_row", "laa_row", "eqhost_row"]
 

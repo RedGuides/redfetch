@@ -1,4 +1,4 @@
-"""Tests for switching client environments and emu servers."""
+"""Tests for switching client environments and RoF2 servers."""
 from types import SimpleNamespace
 
 import pytest
@@ -132,7 +132,7 @@ def test_env_token_rejects_non_clients(typed):
 
 # The bare-setup token
 
-def test_server_none_switches_to_bare_setup(cli_env):
+def test_server_none_switches_to_bare_setup(cli_env, capsys):
     fake, calls = cli_env
     fake.ENV = "EMU"
     fake.active_server = "lazarus"
@@ -141,6 +141,7 @@ def test_server_none_switches_to_bare_setup(cli_env):
 
     assert calls == [("bare", "EMU")]
     assert fake.active_server is None
+    assert "Server: Any RoF2 server" in capsys.readouterr().out
 
 
 def test_server_none_noop_when_already_bare(cli_env):
@@ -152,12 +153,12 @@ def test_server_none_noop_when_already_bare(cli_env):
 
 def test_server_none_rejected_on_single_server_client(cli_env):
     _, calls = cli_env
-    with pytest.raises(typer.BadParameter, match="emu client"):
+    with pytest.raises(typer.BadParameter, match="redfetch client rof2"):
         main.server_command(server="none")
     assert calls == []
 
 
-# Emulator server slugs
+# RoF2 server slugs
 
 def test_slug_dispatches_to_switch_server(cli_env, monkeypatch):
     fake, calls = cli_env
@@ -408,7 +409,7 @@ def test_unknown_slug_lists_servers_and_points_at_client(cli_env, monkeypatch):
         main.server_command(server="nope")
     message = str(exc_info.value)
     assert "none" in message and "lazarus" in message
-    assert "redfetch client" in message
+    assert "redfetch client" in message and "RoF2" in message
     assert calls == []
 
 

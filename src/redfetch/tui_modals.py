@@ -141,7 +141,7 @@ class SourceTypeScreen(QuestionScreen[str | None]):
 
     def compose_question(self) -> ComposeResult:
         yield Label("Is your clean RoF2 copy a file or a folder?", id="question_title")
-        yield Label("A file is a zip or an iso. A folder can be a DVD drive.", id="question_about")
+        yield Label("A file is a zip or an iso.", id="question_about")
         with Answers(classes="-pair"):
             yield Button("File", variant="primary", id="source_file", action="screen.dismiss('file')")
             yield Button("Folder", variant="primary", id="source_folder",

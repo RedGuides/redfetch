@@ -351,7 +351,7 @@ class SettingsTab(VerticalScroll):
         self.query_one("#clean_source", FolderValue).path = provision.clean_source()
         self.query_one("#select_vvmq_path", Button).disabled = not app.download_folder
 
-        # Only emu servers need a clean copy or a patcher.
+        # Only RoF2 servers need a clean copy or a patcher.
         multi_server = servers.is_multi_server(env)
         self.query_one("#clean_source_row").display = multi_server
         self.query_one("#launch_patcher", Checkbox).display = multi_server

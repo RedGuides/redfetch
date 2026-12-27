@@ -44,7 +44,7 @@ def env_token(value: str) -> str | None:
 MULTI_SERVER_ENVS = ("EMU",)
 
 # Display row for a multi-server client's bare setup (no named server active).
-BARE_SERVER_LABEL = "Any emu server"
+BARE_SERVER_LABEL = "Any RoF2 server"
 
 # Resource to MQ version
 VANILLA_MAP = {
@@ -70,7 +70,7 @@ MAPS_CHOICES = [("Brewall's maps", "brewall"), ("Good's maps", "good"), ("All ma
 RESOURCE_NAMES = {
     "1974": "Very Vanilla MQ Live",
     "2218": "Very Vanilla MQ Test",
-    "60": "Very Vanilla MQ Emu",
+    "60": "Very Vanilla MQ RoF2",
     "4": "KissAssist",
     "2539": "Lua Event Manager",
     "151": "MySEQ Live",

@@ -139,7 +139,7 @@ class RedfetchCommands(Provider):
                 if slug != select.value and (score := matcher.match(title)):
                     # Server names like PEQ [TAKP] are text, not markup.
                     yield Hit(score, Content(title), partial(app.handle_server_selected, slug),
-                              help="Change the active emu server")
+                              help="Change the active RoF2 server")
 
         requested_verb = query.partition(" ")[0].lower()
         for entry in (*shortcuts.RUNNABLES, *shortcuts.OPENABLES):

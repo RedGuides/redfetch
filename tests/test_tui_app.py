@@ -736,7 +736,7 @@ async def test_palette_switches_directly_to_a_client_or_configured_server(app):
         await pilot.pause()
         await _choose_command(app, pilot, "takp", "Switch to PEQ [TAKP]")
         assert app.active_server == "takp"
-        await _choose_command(app, pilot, "any emu", "Switch to Any emu server")
+        await _choose_command(app, pilot, "any rof2", "Switch to Any RoF2 server")
         assert app.active_server is None
         await _choose_command(app, pilot, "test", "Switch to Test")
         assert app.current_env == "TEST"

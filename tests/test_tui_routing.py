@@ -210,7 +210,7 @@ def _shortcuts_recompute(monkeypatch, runnables):
 
 def _patcher_runnable(folder, exe, tooltip=""):
     return tui.shortcuts.Runnable(
-        "patcher", "Emu Patcher 🩹", "", lambda: str(folder), tooltip=tooltip,
+        "patcher", "RoF2 patcher 🩹", "", lambda: str(folder), tooltip=tooltip,
         resolve_executable=lambda: exe,
         visible=lambda: bool(exe),
     )
@@ -241,12 +241,12 @@ def test_shortcuts_tab_enables_the_installed_patcher_and_keeps_its_tooltip_liter
     (tmp_path / "PEQ [TAKP] Patcher.exe").write_bytes(b"MZ")
     buttons = _shortcuts_recompute(
         monkeypatch,
-        [_patcher_runnable(tmp_path, "PEQ [TAKP] Patcher.exe", "Run the emu server's own patcher.")],
+        [_patcher_runnable(tmp_path, "PEQ [TAKP] Patcher.exe", "Run the active RoF2 server's patcher.")],
     )
     button = buttons["#run_patcher"]
     assert button.display is True and button.disabled is False
-    assert button.tooltip.plain == "PEQ [TAKP] Patcher.exe - Run the emu server's own patcher."
-    assert button.hint.plain == "Run the emu server's own patcher."  # the row already names it
+    assert button.tooltip.plain == "PEQ [TAKP] Patcher.exe - Run the active RoF2 server's patcher."
+    assert button.hint.plain == "Run the active RoF2 server's patcher."  # the row already names it
 
 
 def test_shortcuts_tab_keeps_static_entries_visible_when_missing(monkeypatch, tmp_path):
@@ -277,7 +277,7 @@ def test_run_patcher_button_names_the_exe_in_its_tooltip(monkeypatch, tmp_path):
     button = _run_patcher_button(monkeypatch, context=context)
 
     assert button.disabled is False
-    assert button.tooltip == "PEQ [TAKP] Patcher.exe - Run the emu server's own patcher."
+    assert button.tooltip == "PEQ [TAKP] Patcher.exe - Run the active RoF2 server's patcher."
 
 
 @pytest.mark.parametrize(
@@ -572,16 +572,16 @@ def test_a_server_counts_what_is_left_to_do(tmp_path):
     # game in it is, though, and so is one that has gone.
     plain = tmp_path / "not-eq"
     plain.mkdir()
-    bare = tui.servers.ServerContext(label="Any emu server", eqpath=str(plain))
+    bare = tui.servers.ServerContext(label=config.BARE_SERVER_LABEL, eqpath=str(plain))
     assert server_checks(bare) == (False, None, None)
-    gone = tui.servers.ServerContext(label="Any emu server", eqpath=str(tmp_path / "gone"))
+    gone = tui.servers.ServerContext(label=config.BARE_SERVER_LABEL, eqpath=str(tmp_path / "gone"))
     assert server_checks(gone) == (False, None, None)
 
     # A setup with no folder isn't in use, so it has nothing to do until it's the one you're on.
-    unused = tui.servers.ServerContext("Any emu server", "")
+    unused = tui.servers.ServerContext(config.BARE_SERVER_LABEL, "")
     assert server_checks(unused) == (None, None, None)
     assert server_checks(unused, playing=True) == (False, None, None)
-    row = tui_servers.ServerRow(tui.BARE_SETUP_ID, "Any emu server", "ready")
+    row = tui_servers.ServerRow(tui.BARE_SETUP_ID, config.BARE_SERVER_LABEL, "ready")
     about = tui_servers.panel_about(row, server_checks(unused), False)
     assert about == "It needs an EverQuest folder."
 

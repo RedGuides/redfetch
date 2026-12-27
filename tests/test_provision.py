@@ -865,7 +865,7 @@ def cli(monkeypatch, tmp_path):
 
 
 def test_cli_refuses_a_server_it_doesnt_know(cli):
-    with pytest.raises(typer.BadParameter, match="isn't a known emu server"):
+    with pytest.raises(typer.BadParameter, match="isn't a known RoF2 server"):
         main.provision_command(server="nosuchserver", source=None, destination=None)
     assert cli == []
 

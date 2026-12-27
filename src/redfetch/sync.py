@@ -332,7 +332,7 @@ def force_easyfind_emu_mode() -> None:
             return
         settings["IgnoreZoneConnectionData"] = True
         config.atomic_write_text(path, yaml.safe_dump(settings, sort_keys=False))
-        print("EasyFind: set IgnoreZoneConnectionData to true for emu servers.")
+        print("EasyFind: set IgnoreZoneConnectionData to true for RoF2 servers.")
     except Exception as exc:
         print(f"EasyFind config warning: {exc}")  # never fails the sync
 

@@ -293,7 +293,7 @@ class ServerFoot(HorizontalGroup):
 
 class ServersTab(VerticalScroll):
     HELP = """
-    Each server has its own EverQuest folder and maps choice.
+    Each RoF2 server can have its own EverQuest folder and maps choice.
 
     Highlight a server to see where it stands. Press Enter to switch to it, or to set it up.
     """
@@ -450,7 +450,7 @@ class ServersTab(VerticalScroll):
         add.label = "‹ Your servers" if self._adding else "＋ Add"
         add.tooltip = (
             "Back to the servers you've set up." if self._adding
-            else "Set up a known emu server, or add your own."
+            else "Set up a known RoF2 server, or add your own."
         )
         context = row_context(row, env)
         playing, offered = row.state == "active", row.state in NOT_SET_UP

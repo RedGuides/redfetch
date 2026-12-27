@@ -123,8 +123,8 @@ To run redfetch from the command line:
 >   - `--client <CLIENT>` - Client to apply the change in. (LIVE, TEST, or RoF2).
 > - `client <CLIENT>` - Switch the game client: LIVE, TEST, or RoF2.
 >   - `CLIENT` - LIVE, TEST, or RoF2
-> - `server <SERVER> [NAME]` - Switch the active emu server: a name like lazarus, none to use any emu server, or add to add a new server.
->   - `SERVER` - An emu server name (e.g. lazarus), none to use any emu server, or add to add a new server
+> - `server <SERVER> [NAME]` - Switch the active RoF2 server. Use none to play on any RoF2 server or add to set up a new one.
+>   - `SERVER` - A RoF2 server name (e.g. lazarus), none, or add
 >   - `NAME` - With add: the new server's name (e.g. myserver)
 >   - `--eqpath` - With add: the server's EverQuest folder.
 >   - `--label` - With add: display name for a custom server.
@@ -133,7 +133,7 @@ To run redfetch from the command line:
 >   - `--guide` - With add: URL of a custom server's getting-started guide.
 >   - `--shortname` - With add: a custom server's short name as EverQuest knows it.
 > - `provision <SERVER>` - Create a server's EverQuest folder from a clean RoF2 copy, then set it up.
->   - `SERVER` - An emu server name (e.g. lazarus)
+>   - `SERVER` - A RoF2 server name (e.g. lazarus)
 >   - `--source` - A clean RoF2 zip, iso, or folder.
 >   - `--destination` - Where to create the new EverQuest folder.
 > - `status` - Show the configuration for the current or specified client.
@@ -160,7 +160,7 @@ All settings are prefixed with the environment,
 - `[DEFAULT]` - encompasses all clients that are not explicitly defined.
 - `[LIVE]` - EverQuest Live
 - `[TEST]` - EverQuest Test
-- `[EMU]` - EQEmulator (see [Emu servers](#emu-servers))
+- `[EMU]` - EverQuest RoF2 (see [RoF2 servers](#rof2-servers))
 
 ### General settings reference
 
@@ -207,16 +207,18 @@ flatten = true               # discard the zip's own folder structure
 opt_in = true
 ```
 
-### Emu servers
+### RoF2 servers
 
-redfetch can track more than one emulator server, each with its own EverQuest folder and maps choice. 
+redfetch supports emulator servers that use **RoF2**, the May 2013 Rain of Fear client. Not all emulator servers use this client.
 
-You can also switch from the command line:
+Each RoF2 server can have its own EverQuest folder and maps. Choose **Any RoF2 server** to use one folder without selecting a specific server.
+
+On the command line, `rof2` and `emu` select the same client. In `settings.local.toml`, keep using `[EMU]`.
 
 ```powershell
-redfetch client emu
+redfetch client rof2
 redfetch server lazarus
-redfetch server none    # back to "Any emu server"
+redfetch server none    # back to "Any RoF2 server"
 ```
 
 To add a server redfetch doesn't know about, use the Servers tab, or hand-add an entry to `settings.local.toml`:
@@ -242,7 +244,7 @@ If you self-compile MacroQuest or use a discord friend's copy, you can still kee
 
 ```powershell
 redfetch.exe config SPECIAL_RESOURCES.1974.opt_in false --client LIVE
-redfetch.exe config SPECIAL_RESOURCES.60.opt_in false --client EMU
+redfetch.exe config SPECIAL_RESOURCES.60.opt_in false --client RoF2
 redfetch.exe config SPECIAL_RESOURCES.2218.opt_in false --client TEST
 ```
 

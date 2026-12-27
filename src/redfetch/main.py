@@ -670,11 +670,11 @@ def client_command(
 
 @app.command(
     "server",
-    help="Switch the active emu server: a name like [cyan]lazarus[/cyan], [cyan]none[/cyan] to use any emu server, or [cyan]add[/cyan] to add a new server.",
+    help="Switch the active RoF2 server. Use [cyan]none[/cyan] to play on any RoF2 server or [cyan]add[/cyan] to set up a new one.",
     rich_help_panel="🍔 Configuration"
 )
 def server_command(
-    server: Annotated[str, typer.Argument(metavar="SERVER", help="An emu server name (e.g. [cyan]lazarus[/cyan]), [cyan]none[/cyan] to use any emu server, or [cyan]add[/cyan] to add a new server")],
+    server: Annotated[str, typer.Argument(metavar="SERVER", help="A RoF2 server name (e.g. [cyan]lazarus[/cyan]), [cyan]none[/cyan], or [cyan]add[/cyan]")],
     slug: Annotated[str | None, typer.Argument(metavar="NAME", help="With [cyan]add[/cyan]: the new server's name (e.g. [cyan]myserver[/cyan])")] = None,
     eqpath: Annotated[Path | None, typer.Option("--eqpath", exists=True, file_okay=False, resolve_path=True, help="With [cyan]add[/cyan]: the server's EverQuest folder.")] = None,
     label: Annotated[str | None, typer.Option("--label", help="With [cyan]add[/cyan]: display name for a custom server.")] = None,
@@ -707,7 +707,7 @@ def server_command(
         if not servers.is_multi_server(current):
             raise typer.BadParameter(
                 f"{config.ENVS[current]} doesn't have switchable servers — "
-                "switch to an emu client first (e.g. 'redfetch client emu')."
+                "switch to the RoF2 client first with 'redfetch client rof2'."
             )
         if servers.get_active_server(current):
             try:
@@ -726,7 +726,7 @@ def server_command(
         valid = ", ".join([servers.BARE_SETUP_TOKEN, *sorted(known)])
         raise typer.BadParameter(
             f"Unknown server '{slug}'. Valid servers: {valid}. "
-            f"To switch clients ({', '.join(config.ENVS)}), use 'redfetch client'."
+            f"To switch clients ({', '.join(config.ENVS.values())}), use 'redfetch client'."
         )
 
     if not servers.is_server_configured(slug, server_env):
@@ -789,7 +789,7 @@ def _server_add(slug: str | None, *, eqpath: Path | None, label: str | None,
     rich_help_panel="🍔 Configuration",
 )
 def provision_command(
-    server: Annotated[str, typer.Argument(metavar="SERVER", help="An emu server name (e.g. [cyan]lazarus[/cyan])")],
+    server: Annotated[str, typer.Argument(metavar="SERVER", help="A RoF2 server name (e.g. [cyan]lazarus[/cyan])")],
     source: Annotated[str | None, typer.Option("--source", help="A clean RoF2 zip, iso, or folder.")] = None,
     destination: Annotated[str | None, typer.Option("--destination", help="Where to create the new EverQuest folder.")] = None,
 ):
@@ -912,7 +912,7 @@ def _resolve_known_emu_server(server: str) -> tuple[str, str]:
             if servers.is_known_server(slug_, env)
         )
         raise typer.BadParameter(
-            f"'{slug}' isn't a known emu server. Valid servers: {', '.join(known)}."
+            f"'{slug}' isn't a known RoF2 server. Valid servers: {', '.join(known)}."
         )
     return slug, server_env
 

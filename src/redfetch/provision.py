@@ -37,7 +37,7 @@ _TICK_SECONDS = 0.1  # report progress at most this often, not on every 1 MB chu
 # Free space that must remain after the copy.
 FREE_SPACE_CUSHION = 1024 ** 3
 
-# One clean source serves every emu server, so it's saved under EMU, not per server.
+# One clean source serves every RoF2 server, so it's saved under EMU, not per server.
 SOURCE_ENV = "EMU"
 SOURCE_KEY = "CLEAN_SOURCE"
 

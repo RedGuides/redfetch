@@ -161,8 +161,8 @@ RUNNABLES: tuple[Runnable, ...] = (
         tooltip="Run EverQuest *WITHOUT* updating. (aka PATCHME).",
     ),
     Runnable(
-        "patcher", "Emu patcher 🩹", "", _eq_dir,
-        tooltip="Run the emu server's own patcher.",
+        "patcher", "RoF2 patcher 🩹", "", _eq_dir,
+        tooltip="Run the active RoF2 server's patcher.",
         resolve_executable=_patcher_exe,
         visible=_patcher_visible,
         new_console=True,
@@ -307,7 +307,7 @@ def run(r: Runnable, extra: Sequence[str] | None = None) -> None:
 POST_UPDATE_LABELS = {
     "eqbcs": "EQBCS",
     "myseq": "MySEQ",
-    "patcher": "Emu patcher",
+    "patcher": "RoF2 patcher",
     "custom": "Custom",
 }
 
