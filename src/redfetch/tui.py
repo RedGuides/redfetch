@@ -4,7 +4,7 @@ import os
 import sys
 import threading
 import traceback
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from functools import partial
 from pathlib import Path
 
@@ -16,6 +16,8 @@ from dynaconf import ValidationError
 from textual import work
 from textual.app import App, ComposeResult, SystemCommand
 from textual.binding import Binding
+from textual.command import Hit, Hits, Provider
+from textual.content import Content
 from textual.widgets import Footer, Button, ContentSwitcher, Input, Label, Select, TabbedContent, TabPane
 from textual.reactive import reactive
 from textual.worker import WorkerState, WorkerFailed, get_current_worker
@@ -41,14 +43,14 @@ from redfetch import shortcuts
 from redfetch import laa
 from redfetch.sync_types import ExecutionPlan, SyncEvent, SyncOutcome
 from redfetch.runtime_errors import display_fatal_error
-from redfetch.tui_fetch import FetchTab, fetch_layout
+from redfetch.tui_fetch import FetchTab, can_update, fetch_layout
 from redfetch.tui_log import LogPanel, PrintCapturingLog
 from redfetch.tui_modals import EQFolderScreen, MapsScreen, UninstallScreen, _TuiPostUpdate
 from redfetch.tui_server_setup import ServerSetup
 from redfetch.tui_servers import ProvisionProgress, ServersTab
 from redfetch.tui_settings import ACCOUNT_LINKS, SettingsTab
 from redfetch.tui_shortcuts import ShortcutsTab
-from redfetch.tui_widgets import BARE_SETUP_ID, BUSY_MESSAGE, ClientHeader, ItemHelpPanel, Notice
+from redfetch.tui_widgets import BARE_SETUP_ID, BUSY_MESSAGE, ClientHeader, ItemHelpPanel, Notice, ServerSelect
 
 # dev mode, from root dir: "hatch shell dev", then "textual run --dev .\src\redfetch\main.py"
 
@@ -108,6 +110,61 @@ class RoomyFooter(Footer):
         return self.app.size.width >= FOOTER_MIN_WIDTHS.get(key.action, 0)
 
 
+class RedfetchCommands(Provider):
+    """Search the active client's shortcuts and servers, or paste a resource URL or ID."""
+
+    async def search(self, query: str) -> Hits:
+        app = self.app
+        assert isinstance(app, Redfetch)
+        if self.screen is not app.default_screen or app.updates_busy:
+            return
+
+        matcher = self.matcher(query)
+        if can_update(app) and (query.isdigit() or "//" in query):
+            try:
+                resource_id = utils.parse_resource_id(query)
+            except ValueError:
+                return  # No hit for a partial URL or a discussion thread.
+            # An ID is an exact match even when it also matches a title like "Upgrade to level 2".
+            yield Hit(
+                matcher.match(query), f"Update resource {resource_id}",
+                partial(app.handle_update_resource_id, resource_id),
+                help=f"Update just this resource for {config.ENVS[app.current_env]}",
+            )
+
+        if not app.settings_busy and servers.is_multi_server(app.current_env):
+            select = app.query_one(ServerSelect)
+            for label, slug in select.server_rows:
+                title = f"Switch to {label}"
+                if slug != select.value and (score := matcher.match(title)):
+                    # Server names like PEQ [TAKP] are text, not markup.
+                    yield Hit(score, Content(title), partial(app.handle_server_selected, slug),
+                              help="Change the active emu server")
+
+        requested_verb = query.partition(" ")[0].lower()
+        for entry in (*shortcuts.RUNNABLES, *shortcuts.OPENABLES):
+            verb = "Run" if isinstance(entry, shortcuts.Runnable) else "Open"
+            if requested_verb in ("run", "open") and requested_verb != verb.lower():
+                continue
+            title = f"{verb} {entry.label.rpartition(' ')[0]}"
+            if isinstance(entry, shortcuts.Openable) and entry.filename is None:
+                title += " folder"
+            names = (entry.key, *entry.aliases)
+            score = max(matcher.match(title), *(matcher.match(f"{verb} {key}") for key in names))
+            if not score:
+                continue
+            if isinstance(entry, shortcuts.Runnable):
+                if (sys.platform != "win32" or not shortcuts.runnable_visible(entry)
+                        or not shortcuts.runnable_available(entry)):
+                    continue
+                callback = partial(app.run_target, entry)
+            else:
+                if not shortcuts.openable_available(entry):
+                    continue
+                callback = partial(app.open_target, entry)
+            yield Hit(score, matcher.highlight(title), callback, help=entry.tooltip)
+
+
 class Redfetch(App):
     """The main Redfetch application."""
 
@@ -146,6 +203,8 @@ class Redfetch(App):
 
     TITLE = "redfetch"
     CSS_PATH = "tui.tcss"
+    COMMANDS = App.COMMANDS | {RedfetchCommands}
+    UPDATE_GROUP = "update_group"
     HORIZONTAL_BREAKPOINTS = [(0, "-narrow"), (MEDIUM, "-medium"), (WIDE, "-wide")]
     VERTICAL_BREAKPOINTS = [(0, "-tiny"), (18, "-short"), (40, "-tall")]
 
@@ -227,6 +286,13 @@ class Redfetch(App):
         # The patcher and the 4GB change can both replace eqgame.exe.
         return self.settings_busy or self.patcher_install_running or self.laa_enable_running
 
+    @property
+    def can_cancel_update(self) -> bool:
+        # Clearing the cache also sets is_updating, but isn't a cancellable download.
+        return self.is_updating and not self._offer_active and any(
+            w.group == self.UPDATE_GROUP and w.is_running and not w.is_cancelled for w in self.workers
+        )
+
     def _handle_exception(self, error: Exception) -> None:
         """Show pyapp users a MessageBox when Textual crashes fatally."""
         # Textual may raise WorkerFailed wrappers; show the underlying error when available.
@@ -239,37 +305,50 @@ class Redfetch(App):
 
         super()._handle_exception(error)
 
-    def get_system_commands(self, screen: Screen):
+    def get_system_commands(self, screen: Screen) -> Iterable[SystemCommand]:
         """Add Redfetch-specific commands to the command palette."""
         yield from super().get_system_commands(screen)
+        if screen is not self.default_screen:
+            return
 
-        yield SystemCommand(
-            "Update",
-            "Update all watched & special resources",
-            self.handle_update_watched,
-            discover=True,
-        )
+        if self.can_cancel_update:
+            yield SystemCommand("Cancel update", "Stop the current update", self.cancel_update)
+        if can_update(self):
+            yield SystemCommand("Update", "Update all watched & special resources", self.handle_update_watched)
+            if not self.counting:
+                yield SystemCommand(
+                    "Check for updates", "Refresh the update count without downloading",
+                    partial(self.load_startup_status, refresh=True),
+                )
+            if self.query_one("#fetch_single").display:
+                yield SystemCommand(
+                    "Update one resource", "Update the ID or URL entered on Fetch",
+                    self.handle_update_resource_id, discover=False,
+                )
+        if not self.settings_busy:
+            for env, label in config.ENVS.items():
+                if env != self.current_env:
+                    yield SystemCommand(
+                        f"Switch to {label}", "Change the game client",
+                        partial(self.switch_client, env), discover=False,
+                    )
+            if sys.platform == "win32":
+                yield SystemCommand(
+                    "Detect EverQuest folder", "Find EverQuest on this PC",
+                    self.action_detect_eq_folder, discover=False,
+                )
+        if self.interface_running:
+            yield SystemCommand(
+                "Stop RedGuides interface", "Stop downloading from redguides.com",
+                self.action_stop_interface,
+            )
+        elif not self.provision_running:
+            yield SystemCommand(
+                "Start RedGuides interface", "Download resources while you browse redguides.com",
+                self.action_start_interface,
+            )
         for _, _, name, url, about in ACCOUNT_LINKS:
             yield SystemCommand(name, about.rstrip("."), partial(self.action_link, url), discover=True)
-        yield SystemCommand(
-            "Start RedGuides interface",
-            "Download resources while you browse redguides.com",
-            self.action_start_interface,
-            discover=not self.interface_running,
-        )
-        yield SystemCommand(
-            "Stop RedGuides interface",
-            "Stop downloading from redguides.com",
-            self.action_stop_interface,
-            discover=self.interface_running,
-        )
-        if self.query_one("#fetch_single").display:
-            yield SystemCommand(
-                "Update one resource",
-                "Update a single resource by its ID or URL",
-                self.handle_update_resource_id,
-                discover=False,
-            )
         yield SystemCommand(
             "Copy log",
             "Copy the entire log to your clipboard",
@@ -288,12 +367,13 @@ class Redfetch(App):
             partial(self.action_link, net.BASE_URL),
             discover=False,
         )
-        yield SystemCommand(
-            "Upgrade to level 2",
-            "Upgrade your RedGuides account to level 2",
-            partial(self.action_link, utils.SIGNUP_URL),
-            discover=False,
-        )
+        if not self.is_level_2:
+            yield SystemCommand(
+                "Upgrade to level 2",
+                "Upgrade your RedGuides account to level 2",
+                partial(self.action_link, utils.SIGNUP_URL),
+                discover=False,
+            )
 
     #
     # Watchers
@@ -348,11 +428,14 @@ class Redfetch(App):
 
     def action_cycle_env(self) -> None:
         """Cycle to the next client; its active server resumes as-is."""
-        if self.settings_busy:
-            return
-
         order = tuple(config.ENVS)
-        self.current_env = order[(order.index(self.current_env) + 1) % len(order)]
+        self.switch_client(order[(order.index(self.current_env) + 1) % len(order)])
+
+    def switch_client(self, env: str) -> None:
+        if self.settings_busy:
+            self.notify(BUSY_MESSAGE, severity="warning")
+            return
+        self.current_env = env
 
     def action_focus_search(self) -> None:
         """Focus the search box on Fetch or the Log tab."""
@@ -850,7 +933,7 @@ class Redfetch(App):
         self.mq_down = mq_down
 
     def handle_update_watched(self) -> None:
-        if self.updates_busy:
+        if not can_update(self):
             return
         if self.mq_down:
             # Only the palette gets here on patch day; the button is disabled.
@@ -859,7 +942,7 @@ class Redfetch(App):
         self.is_updating = True
         self._update_watched_worker()
 
-    @work(group="update_group")
+    @work(group=UPDATE_GROUP)
     async def _update_watched_worker(self) -> None:
         print("Starting update of all watched & special resources, please wait...")
         try:
@@ -887,8 +970,11 @@ class Redfetch(App):
             self._offer_maps()
 
     def cancel_update(self) -> None:
-        if self.workers.cancel_group(self, "update_group"):
-            self.notify("Update canceled.", severity="warning")
+        if not self.can_cancel_update:
+            self.notify("No update can be canceled right now.", severity="warning")
+            return
+        self.workers.cancel_group(self, self.UPDATE_GROUP)
+        self.notify("Update canceled.", severity="warning")
 
     def _show_sync_progress(self, event: SyncEvent) -> None:
         match event:
@@ -946,29 +1032,30 @@ class Redfetch(App):
         self.notify("Failed to update some resources.", severity="error")
         return "error"
 
-    def handle_update_resource_id(self) -> None:
-        # The palette can run this while the input is disabled.
-        if self.updates_busy:
+    def handle_update_resource_id(self, resource_id: str | None = None) -> None:
+        if not can_update(self):
             return
 
-        input_value = self.query_one("#resource_id_input", Input).value.strip()
-        if not input_value:
-            self.notify("Enter a resource URL or ID first.", severity="error")
-            return
-
-        try:
-            resource_id = utils.parse_resource_id(input_value)
-        except ValueError as e:
-            self.notify(str(e), severity="error", markup=False)
-            return
+        box = None
+        if resource_id is None:
+            box = self.query_one("#resource_id_input", Input)
+            input_value = box.value.strip()
+            if not input_value:
+                self.notify("Enter a resource URL or ID first.", severity="error")
+                return
+            try:
+                resource_id = utils.parse_resource_id(input_value)
+            except ValueError as e:
+                self.notify(str(e), severity="error", markup=False)
+                return
 
         print("Downloading resource please wait...")
         self.notify(f"Updating resource {resource_id}…")
         self.is_updating = True
-        self._update_single_resource_worker(resource_id)
+        self._update_single_resource_worker(resource_id, box)
 
-    @work(group="update_group")
-    async def _update_single_resource_worker(self, resource_id: str) -> None:
+    @work(group=UPDATE_GROUP)
+    async def _update_single_resource_worker(self, resource_id: str, box: Input | None) -> None:
         try:
             outcome = await self.run_synchronization([resource_id])
         finally:
@@ -976,8 +1063,8 @@ class Redfetch(App):
             self.is_updating = False
         if not self.is_running:  # The input may already be unmounted.
             return
-        if self._report_outcome(outcome) != "error":
-            self.query_one("#resource_id_input", Input).value = ""
+        if self._report_outcome(outcome) != "error" and box is not None:
+            box.value = ""
         if outcome:
             self.forget_update_count()  # This resource may have been counted at startup.
 
@@ -1007,11 +1094,7 @@ class Redfetch(App):
             self.notify("RedGuides interface stopped.")
 
     def action_start_interface(self) -> None:
-        if self.provision_running:
-            # The command palette bypasses the disabled key binding.
-            self.notify("Wait for the server setup to finish.", severity="warning")
-            return
-        if self.interface_running:
+        if self.interface_running or self.provision_running:
             return
         self.interface_running = True
         self.notify("Starting RedGuides interface…")
@@ -1033,13 +1116,31 @@ class Redfetch(App):
             self.interface_running = False
 
     @work
-    async def load_startup_status(self):
+    async def load_startup_status(self, *, refresh: bool = False) -> None:
         """Check the account and count pending downloads."""
+        if refresh:
+            if self.counting:
+                self.notify("Already checking for updates.")
+                return
+            self.forget_update_count()
+            self.watched_flash = None
+            self.notify("Checking for updates…")
+            self.check_mq_status_worker()
+        client = self.current_env, self.active_server
         self.counting = True
         try:
             await self._load_startup_status()
         finally:
             self.counting = False
+        if refresh and client == (self.current_env, self.active_server):
+            count = self.update_count
+            if count is None:
+                self.notify("Couldn't check for updates right now.", severity="error")
+            elif count:
+                s = "" if count == 1 else "s"
+                self.notify(f"{count} update{s} ready for {config.ENVS[self.current_env]}.")
+            else:
+                self.notify(sync.NOTHING_TO_UPDATE if self.nothing_installed else "Everything is up to date.")
 
     async def _load_startup_status(self) -> None:
         try:

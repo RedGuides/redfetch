@@ -186,7 +186,6 @@ def test_the_move_report_takes_cancel_off_the_table(monkeypatch, label, cancella
 
 @pytest.mark.parametrize("handler, worker", [
     ("handle_update_watched", "_update_watched_worker"),
-    # Reachable from the command palette, which walks past every disabled widget.
     ("handle_update_resource_id", "_update_single_resource_worker"),
     ("action_reset_downloads", "_reset_downloads_worker"),
     # interface_running greys the whole Servers tab, Cancel included.

@@ -112,6 +112,12 @@ def fetch_layout(room: Size) -> str:
     return "card"
 
 
+def can_update(app) -> bool:
+    """Whether an update can start now: nothing else is running and a download folder is set."""
+    # Patch day only stops the big button.
+    return not app.settings_busy and bool(app.download_folder)
+
+
 def also_starts_line(env: str) -> str:
     """List programs configured to start with MacroQuest."""
     names = [
@@ -159,7 +165,7 @@ class FetchTab(ScrollableContainer):
     HELP = f"""
     Updates *Very Vanilla MQ*, anything you [watch on RedGuides]({utils.WATCHED_URL}), your licensed resources, and staff picks.
 
-    For a single resource, enter its URL or ID.
+    *Ctrl+P*: paste a resource URL or ID.
     """
 
     _press = "update"
@@ -372,9 +378,7 @@ class FetchTab(ScrollableContainer):
             checkbox.label = label
 
         self.query_one("#fetch_single").display = self.size.height >= SINGLE_HEIGHT
-        self.query_one("#resource_id_input", Input).disabled = (
-            app.settings_busy or not app.download_folder
-        )
+        self.query_one("#resource_id_input", Input).disabled = not can_update(app)
         app.hints_changed_signal.publish(None)
 
     #

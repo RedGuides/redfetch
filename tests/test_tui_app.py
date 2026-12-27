@@ -18,6 +18,7 @@ from unittest.mock import AsyncMock
 import pytest
 from rich.cells import cell_len
 from textual.content import Content
+from textual.events import Paste
 from textual.screen import ModalScreen
 from textual.widgets import (
     Button, Checkbox, Footer, HelpPanel, Input, KeyPanel, Label, Link, Log, Markdown, OptionList,
@@ -97,9 +98,8 @@ async def test_stopping_the_interface_says_it_stopped(app, monkeypatch):
 
 
 async def test_starting_the_interface_twice_keeps_the_first(app, monkeypatch):
-    """The command palette still finds Start while it runs. A second start used to cancel
-    the running server, whose cleanup then marked the interface as stopped while the new
-    one served."""
+    """A second start used to cancel the running server, whose cleanup then marked the
+    interface as stopped while the new one served."""
     started = []
 
     async def serve(*args):
@@ -284,6 +284,11 @@ async def test_the_interface_takes_over_the_update_buttons(app):
         assert big.disabled and box.disabled
         assert "redguides.com" in big.tooltip
         assert _card(app)[0] == "The RedGuides interface is running"
+        commands = {c.title for c in app.get_system_commands(app.screen)}
+        assert "Stop RedGuides interface" in commands
+        assert commands.isdisjoint({"Update", "Update one resource", "Check for updates",
+                                    "Start RedGuides interface", "Switch to Live", "Detect EverQuest folder"})
+        assert not [hit async for hit in tui.RedfetchCommands(app.screen).search("1974")]
 
         app.is_updating = True
         assert "Stop" in big.label.plain and not big.disabled
@@ -622,6 +627,128 @@ async def test_an_update_of_nothing_says_what_to_do(app, monkeypatch):
         assert tui.sync.NOTHING_TO_UPDATE in app.toasts
 
 
+# --- command palette ----------------------------------------------------------
+
+
+async def _choose_command(app, pilot, query, title):
+    await pilot.press("ctrl+p")
+    results = app.screen.query_one(OptionList)
+    app.screen.query_one(Input).post_message(Paste(query))
+    await _until(pilot, lambda: results.highlighted_option
+                 and str(results.highlighted_option.prompt).splitlines()[0] == title)
+    await pilot.press("enter")
+
+
+@pytest.mark.parametrize("query, resource_id", [
+    ("1974", "1974"),
+    (" https://www.redguides.com/community/resources/redfetch.3177/ ", "3177"),
+])
+async def test_the_palette_updates_one_resource_without_the_fetch_box(app, monkeypatch, query, resource_id):
+    sync = AsyncMock(return_value=UPDATED)
+    monkeypatch.setattr(app, "run_synchronization", sync)
+    async with app.run_test(size=(64, 18)) as pilot:
+        await pilot.pause()
+        assert not app.query_one("#fetch_single").display
+        box = app.query_one("#resource_id_input", Input)
+        box.value = "unfinished"
+        app.update_count = 5
+        app.action_show_tab("settings")
+        await _choose_command(app, pilot, query, f"Update resource {resource_id}")
+        await _until(pilot, lambda: not app.is_updating and app.update_count is None)
+        sync.assert_awaited_once_with([resource_id])
+        assert box.value == "unfinished"
+
+
+async def test_palette_shortcuts_match_the_cli_and_only_offer_whats_installed(app, monkeypatch):
+    monkeypatch.setattr(tui, "sys", SimpleNamespace(platform="win32"))
+    folder = tui.utils.get_vvmq_path()
+    assert folder
+    mq = Path(folder)
+    (mq / "config").mkdir(parents=True)
+    (mq / "MacroQuest.exe").touch()
+    (mq / "config" / "MacroQuest.ini").touch()
+    (Path(app.eq_path) / "LaunchPad.exe").touch()  # Not for RoF2.
+    actions = []
+    monkeypatch.setattr(app, "run_target", lambda target: actions.append(("run", target.key)))
+    monkeypatch.setattr(app, "open_target", lambda target: actions.append(("open", target.key)))
+    async with app.run_test(size=SIZE) as pilot:
+        await pilot.pause()
+        commands = tui.RedfetchCommands(app.screen)
+        assert {hit.text async for hit in commands.search("mq")} == {
+            "Run Very Vanilla MQ", "Open Very Vanilla MQ folder", "Open MacroQuest.ini",
+        }
+        assert {hit.text async for hit in commands.search("run")} == {"Run Very Vanilla MQ", "Run EQGame"}
+        assert not actions
+        await _choose_command(app, pilot, "run macroquest", "Run Very Vanilla MQ")
+        await _choose_command(app, pilot, "open config", "Open settings.local.toml")
+        assert actions == [("run", "vvmq"), ("open", "config")]
+
+
+async def test_palette_switches_directly_to_a_client_or_configured_server(app):
+    async with app.run_test(size=SIZE) as pilot:
+        await pilot.pause()
+        await _choose_command(app, pilot, "takp", "Switch to PEQ [TAKP]")
+        assert app.active_server == "takp"
+        await _choose_command(app, pilot, "any emu", "Switch to Any emu server")
+        assert app.active_server is None
+        await _choose_command(app, pilot, "test", "Switch to Test")
+        assert app.current_env == "TEST"
+        assert not [hit async for hit in tui.RedfetchCommands(app.screen).search("takp")]
+
+
+async def test_palette_number_finds_the_resource_then_a_server(app, monkeypatch):
+    """A number used to offer only the resource, so "9" never found E9 Profusion."""
+    monkeypatch.setattr(tui_widgets, "configured_servers", lambda env: [("e9", "E9 Profusion")])
+    async with app.run_test(size=SIZE) as pilot:
+        await pilot.pause()
+        scores = {hit.text: hit.score async for hit in tui.RedfetchCommands(app.screen).search("9")}
+        assert set(scores) == {"Update resource 9", "Switch to E9 Profusion"}
+        assert scores["Update resource 9"] > scores["Switch to E9 Profusion"]
+
+
+async def test_palette_recounts_without_downloading(app, monkeypatch):
+    sync = AsyncMock()
+    monkeypatch.setattr(app, "run_synchronization", sync)
+    async with app.run_test(size=SIZE) as pilot:
+        await pilot.pause()
+        gate = asyncio.Event()
+        checks = _startup_finds(monkeypatch, level_2=True, gate=gate)
+        tui.utils.set_eq_maps("all")
+        app.update_count = 0
+        await _choose_command(app, pilot, "check", "Check for updates")
+        await _until(pilot, lambda: checks)
+        assert app.update_count is None
+        assert "Check for updates" not in {c.title for c in app.get_system_commands(app.screen)}
+        gate.set()
+        await _until(pilot, lambda: not app.counting)
+        assert app.update_count == 2
+
+        _preview(monkeypatch, level_2=None)  # Offline: don't leave the old count on the card.
+        await _choose_command(app, pilot, "check", "Check for updates")
+        await _until(pilot, lambda: "Couldn't check for updates right now." in app.toasts)
+        assert app.update_count is None
+        sync.assert_not_awaited()
+
+
+async def test_palette_can_cancel_an_update_but_not_start_a_second_one(app, monkeypatch):
+    _sync_returns(monkeypatch, UPDATED)
+    async with app.run_test(size=SIZE) as pilot:
+        await pilot.pause()
+        commands = tui.RedfetchCommands(app.screen)
+        assert not [hit async for hit in commands.search("https://www.redguides.com/threads/test.123/")]
+        assert [hit.text async for hit in commands.search("123")] == ["Update resource 123"]
+        app.handle_update_watched()
+        await _until(pilot, lambda: app.progress_total)
+        assert not [hit async for hit in commands.search("123")]
+        assert not [hit async for hit in commands.search("open")]
+        await _choose_command(app, pilot, "cancel", "Cancel update")
+        await _until(pilot, lambda: not app.is_updating)
+        assert "Update canceled." in app.toasts
+        assert "Cancel update" not in {c.title for c in app.get_system_commands(app.screen)}
+        app.cancel_update()  # A result still listed when the update ended.
+        assert "No update can be canceled right now." in app.toasts
+
+
 # --- themes, toasts and labels ------------------------------------------------
 
 
@@ -834,10 +961,11 @@ async def test_detect_replaces_a_wrong_folder(app, tmp_path, registry):
         await _until(pilot, lambda: app.eq_path == str(right))
 
 
-async def test_detect_says_what_to_do_when_it_finds_nothing(app):
+async def test_detect_says_what_to_do_when_it_finds_nothing(app, monkeypatch):
+    monkeypatch.setattr(tui, "sys", SimpleNamespace(platform="win32"))
     async with app.run_test(size=SIZE) as pilot:
         await pilot.pause()
-        app.action_detect_eq_folder()
+        await _choose_command(app, pilot, "detect", "Detect EverQuest folder")
         await _until(pilot, lambda: app.toasts)
         assert app.toasts == ["No other EverQuest folder found. Start EverQuest, then press Detect again."]
 
@@ -922,6 +1050,8 @@ async def test_the_header_names_the_client_and_server(app):
         app.is_updating = True
         await pilot.pause()
         assert all(part.disabled for part in (*buttons, server))
+        await pilot.press("ctrl+s")
+        assert in_use() == ["EMU"] and tui.BUSY_MESSAGE in app.toasts
         app.is_updating = False
         await pilot.press("ctrl+s")
         await pilot.pause()
