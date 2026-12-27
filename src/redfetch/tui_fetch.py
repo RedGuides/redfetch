@@ -62,6 +62,7 @@ PATCH = ("Very Vanilla MQ is down for the patch 💔", "VV MQ is down for the pa
 PATCH_DETAIL = Content.from_markup(
     f"Check [@click=app.link('{net.BASE_URL}')]redguides.com[/] for news."
 )
+UNREACHABLE_DETAIL = Content("Check your connection.")
 SETUP_DETAIL = (
     Content.from_markup(
         "Wait for the server setup on [@click=app.show_tab('servers')]Servers[/] to finish."),
@@ -96,7 +97,7 @@ class CardState(NamedTuple):
     variant: str = "default"
     disabled: bool = True
     tone: str = ""          # CSS class for the status line
-    press: str = "update"   # "update", "stop" or "start"
+    press: str = "update"   # "update", "stop", "start" or "retry"
     percent: str = ""
     count: str = ""         # Rendered as Digits when space permits
     progress: float | None = None  # 0 to 1, or None to hide the fill
@@ -212,7 +213,7 @@ class FetchTab(ScrollableContainer):
         yield LogPanel(id="log_band")
 
     def on_mount(self) -> None:
-        for attr in ("mq_down", "is_updating", "progress_total", "progress_done",
+        for attr in ("mq_down", "unreachable", "is_updating", "progress_total", "progress_done",
                      "progress_title", "interface_running", "download_folder",
                      "current_env", "active_server", "_offer_active", "update_count",
                      "nothing_installed", "counting", "watched_flash",
@@ -286,6 +287,12 @@ class FetchTab(ScrollableContainer):
             return self._progress_state()
         if app.mq_down is None:
             return CardState("Checking MQ status… 📞", Content(""), "Update", "Checking MQ status.")
+        if app.unreachable and app.update_count is None:  # a count means RedGuides answered
+            return CardState(
+                "Can't reach RedGuides", UNREACHABLE_DETAIL, "Try again 🔄",
+                "Check MQ status and look for updates.", variant="primary", disabled=False,
+                tone="-warning", press="retry",
+            )
         if app.mq_down:
             return CardState(
                 first_fit(PATCH, room), PATCH_DETAIL, "Update",
@@ -391,6 +398,8 @@ class FetchTab(ScrollableContainer):
             self.app.cancel_update()
         elif self._press == "start":
             self.app.run_target(VVMQ)
+        elif self._press == "retry":
+            self.app.load_startup_status(refresh=True)
         else:
             self.app.handle_update_watched()
 

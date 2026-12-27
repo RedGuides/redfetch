@@ -15,6 +15,7 @@ from textwrap import dedent
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
+import httpx
 import pytest
 from rich.cells import cell_len
 from textual.content import Content
@@ -44,6 +45,8 @@ from conftest import (
 )
 
 REAL_STARTUP_STATUS = tui.Redfetch.load_startup_status
+REAL_MQ_STATUS = net.is_mq_down
+REAL_API_HEADERS = tui.auth.get_api_headers
 
 
 # --- workers ------------------------------------------------------------------
@@ -728,6 +731,43 @@ async def test_palette_recounts_without_downloading(app, monkeypatch):
         await _until(pilot, lambda: "Couldn't check for updates right now." in app.toasts)
         assert app.update_count is None
         sync.assert_not_awaited()
+
+
+async def test_offline_startup_allows_retry(app, monkeypatch, no_connection, login_to_renew):
+    _preview(monkeypatch)
+    monkeypatch.setattr(net, "is_mq_down", REAL_MQ_STATUS)
+    monkeypatch.setattr(tui.auth, "get_api_headers", REAL_API_HEADERS)
+    async with app.run_test(size=SIZE) as pilot:
+        await _until(pilot, lambda: app.unreachable and app.username and not app.counting)
+        await pilot.pause()
+        assert _card(app) == ("Can't reach RedGuides", "Check your connection.", "", "Try again 🔄")
+        assert _text(app, "#account_label").endswith("couldn't verify your level")
+
+        _preview(monkeypatch)  # the connection is back
+        await _press(pilot, app, "#update_watched")
+        await _until(pilot, lambda: app.update_count)
+        assert not app.unreachable
+        assert _card(app)[0] == f"{len(preview.WAITING)} updates ready for RoF2"
+
+
+async def test_startup_survives_token_refresh_503(app, monkeypatch, login_to_renew, redguides_failing):
+    _preview(monkeypatch)
+    monkeypatch.setattr(tui.auth, "get_api_headers", REAL_API_HEADERS)
+    async with app.run_test(size=SIZE) as pilot:
+        await _until(pilot, lambda: app.username and not app.counting)
+        await pilot.pause()
+        assert app.is_running
+        assert _text(app, "#account_label").endswith("couldn't verify your level")
+
+
+async def test_mq_status_failure_does_not_hide_available_updates(app, monkeypatch):
+    _preview(monkeypatch)
+    monkeypatch.setattr(net, "is_mq_down", AsyncMock(side_effect=httpx.ConnectError("timed out")))
+    async with app.run_test(size=SIZE) as pilot:
+        await _until(pilot, lambda: app.unreachable and app.update_count)
+        await pilot.pause()
+        sentence, _, _, label = _card(app)
+        assert (sentence, label) == (f"{len(preview.WAITING)} updates ready for RoF2", tui_fetch.UPDATE_LABEL)
 
 
 async def test_palette_can_cancel_an_update_but_not_start_a_second_one(app, monkeypatch):

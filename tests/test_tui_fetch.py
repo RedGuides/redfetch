@@ -416,6 +416,7 @@ async def test_a_narrow_card_says_it_in_fewer_words(app, size, patch, interface,
             return sentence, detail
 
         assert (await card(mq_down=True))[0] == patch
+        assert (await card(unreachable=True))[1] == "Check your connection."
         assert (await card(interface_running=True))[1] == interface
         app.update_count = 0
         assert (await card(nothing_installed=True))[1] == nothing

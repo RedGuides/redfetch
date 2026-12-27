@@ -276,6 +276,7 @@ def store_tokens_in_keyring(data):
 
 
 def refresh_token(client_id: str, client_secret: str | None, *, redirect_uri: str) -> bool:
+    """Renew the saved login. False means RedGuides turned it down; httpx.HTTPError means it couldn't be asked."""
     refresh_token_value = keyring.get_password(KEYRING_SERVICE_NAME, "refresh_token")
     if not refresh_token_value:
         return False
@@ -293,6 +294,8 @@ def refresh_token(client_id: str, client_secret: str | None, *, redirect_uri: st
 
     headers = {"Content-Type": "application/x-www-form-urlencoded", "Accept": "application/json"}
     response = httpx.post(TOKEN_ENDPOINT, headers=headers, data=payload, timeout=10.0)
+    if response.is_server_error:
+        response.raise_for_status()  # RedGuides is failing, which says nothing about the login
     if not response.is_success:
         print("Failed to refresh access token.")
         print(response.text)
@@ -350,6 +353,9 @@ async def fetch_me(client: httpx.AsyncClient) -> dict | None:
             'username': data['me']['username']
         }
     except Exception as e:
+        server_error = isinstance(e, httpx.HTTPStatusError) and e.response.is_server_error
+        if server_error or isinstance(e, httpx.TransportError):
+            raise  # RedGuides couldn't be asked, which isn't a bad key or login
         print(f"Failed to retrieve user info: {e}")
         return None
 

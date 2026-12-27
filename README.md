@@ -57,7 +57,7 @@ pipx install --python 3.14 redfetch
 
 
 ### 1) Double-click [`redfetch.exe`](https://www.redguides.com/community/resources/redfetch.3177/download) to run the script. 
-Take a moment to consider your configuration and the settings tab.
+Check your folders in Settings.
 
 ### 2) Click the big "Update" button.
 ![a screenshot showing the update button](https://www.redguides.com/images/redfetchupdate.gif)  

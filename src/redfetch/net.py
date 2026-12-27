@@ -65,28 +65,24 @@ async def fetch_manifest_cached(client: httpx.AsyncClient) -> dict:
 
 
 async def _is_mq_down_async(client: httpx.AsyncClient) -> bool:
-    """Return True if MQ is down for current env."""
     url = "https://www.redguides.com/update/ready.json"
     try:
         data = await get_json(client, url)
-
-        # Get the current environment from config settings and convert to lowercase
         current_env = config.settings.ENV.lower()
 
-        # Check if the current environment exists in the Status dictionary (case-insensitive)
         for env, status in data["Status"].items():
             if env.lower() == current_env:
                 return status.lower() != "yes"
 
         print(f"Warning: {current_env} not found in status JSON.")
-        return True  # Assume down if environment not found
-    except (httpx.HTTPStatusError, httpx.RequestError, KeyError, ValueError) as e:
-        print(f"Error fetching or parsing status: {e}")
-        return True  # Assume down if there's an error
+        return True
+    except (KeyError, ValueError) as e:
+        print(f"Error parsing status: {e}")
+        return True
 
 
 async def is_mq_down() -> bool:
-    """Return True if MQ is down for current env."""
+    """Treat MQ as down unless the current client says "yes". HTTP errors propagate."""
     async with httpx.AsyncClient(timeout=10.0) as client:
         return await _is_mq_down_async(client)
 

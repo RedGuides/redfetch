@@ -134,6 +134,11 @@ def up_to_date(app):
     app.update_count = 0
 
 
+def no_connection(app):
+    app.update_count = app.is_level_2 = None
+    app.unreachable = True
+
+
 def setting_up(app):
     """Most of the way through making Ascendant's folder."""
     app.provision_label, app.provision_slug = "Ascendant", "ascendant"
@@ -185,6 +190,7 @@ SHOTS = [
     # States with a look of their own.
     Shot("fetch-updating", USUAL, (updating,)),
     Shot("fetch-up-to-date", SMALL, (up_to_date,)),
+    Shot("fetch-no-connection", SMALL, (no_connection,)),
     Shot("fetch-level-1", SMALL, level_2=False),
     Shot("servers-to-add", SMALL, (tab("servers"), press("#server_add"))),
     Shot("servers-new-folder", USUAL, (tab("servers"), highlight("ascendant"), press("#server_make_folder"))),

@@ -4,14 +4,15 @@ import sys
 import os
 import signal
 import threading
-from contextlib import contextmanager
+from contextlib import contextmanager, suppress
 from dataclasses import dataclass
 from enum import Enum
 from pathlib import Path
-from typing import Annotated
+from typing import Annotated, NoReturn
 import asyncio
 
 # third-party imports
+import httpx
 from dynaconf import ValidationError
 from rich.prompt import Prompt
 from rich.console import Console
@@ -134,7 +135,7 @@ def _apply_client_override(client: Env | None = None) -> None:
 
 
 def _initialize_auth():
-    """Initialize configuration, update check, and auth (no DB, no network)."""
+    """Load settings, check for redfetch updates, and sign in."""
     config.initialize_config()
     if os.environ.get('CI') != 'true':
         _ = meta.check_for_update()
@@ -143,7 +144,7 @@ def _initialize_auth():
 
 
 def initialize_db_only(client: Env | None = None):
-    """Initialize configuration, auth, and local cache database (no network)."""
+    """Sign in and initialize the selected client's cache database."""
     _initialize_auth()
     _apply_client_override(client)
     db_name = store.db_name(config.settings.ENV)
@@ -194,10 +195,11 @@ class _CliPostUpdate:
 
 async def handle_download_watched_async(db_path: str, headers: dict) -> bool:
     """Run the main 'update watched' flow using async network calls."""
-    if await net.is_mq_down():
-        console.print(
-            "[bold yellow]Warning:[/bold yellow] [blink bold red]MQ appears to be down[/blink bold red] for a patch, so it's not likely to work."
-        )
+    with suppress(httpx.HTTPError):  # A failed status check shouldn't block downloads.
+        if await net.is_mq_down():
+            console.print(
+                "[bold yellow]Warning:[/bold yellow] [blink bold red]MQ appears to be down[/blink bold red] for a patch, so it's not likely to work."
+            )
 
     outcome = await sync.run_sync(db_path, headers)
     # offer regardless of overall success:
@@ -455,7 +457,8 @@ async def _check_command_async(db_path: str) -> tuple[str, list[dict] | None]:
 )
 def run_tui():
     """Initialize configuration and launch the Terminal User Interface."""
-    _initialize_auth()
+    with suppress(httpx.HTTPError):  # The TUI can retry sign-in.
+        _initialize_auth()
     sweep_stale_update_debris()
     from redfetch.tui import run_textual_ui
     run_textual_ui()
@@ -1159,6 +1162,13 @@ def _reconfigure_console_streams() -> None:
             pass
 
 
+def _exit_plainly(problem: str, advice: str, detail: str) -> NoReturn:
+    """Report a network error without a traceback."""
+    console.print(f"[red]{problem}[/red] {advice}")
+    console.print(detail, style="dim", markup=False, highlight=False)
+    raise SystemExit(1)
+
+
 def main():
     try:
         _reconfigure_console_streams()
@@ -1173,6 +1183,14 @@ def main():
         app()
     except typer.Exit:
         raise
+    except httpx.TransportError as exc:
+        _exit_plainly("Can't reach RedGuides.", "Check your connection and try again.", str(exc) or type(exc).__name__)
+    except httpx.HTTPStatusError as exc:
+        if not exc.response.is_server_error:
+            exit_with_fatal_error(exc)
+        _exit_plainly(
+            "RedGuides is having trouble.", "Try again in a few minutes.",
+            f"{exc.response.status_code} {exc.response.reason_phrase}")
     except Exception as exc:
         exit_with_fatal_error(exc)
 

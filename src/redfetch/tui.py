@@ -175,6 +175,7 @@ class Redfetch(App):
     progress_done: reactive[int] = reactive(0)
     progress_title: reactive[str] = reactive("")
     mq_down: reactive[bool | None] = reactive(None)
+    unreachable: reactive[bool] = reactive(False)  # MQ status check failed
     download_folder: reactive[str] = reactive("")
     eq_path: reactive[str] = reactive("")
     current_env: reactive[str] = reactive("")
@@ -929,8 +930,15 @@ class Redfetch(App):
 
     @work(exclusive=True, group="mq_status_group")
     async def check_mq_status_worker(self):
-        mq_down = await net.is_mq_down()
-        self.mq_down = mq_down
+        if self.unreachable:
+            self.mq_down = None
+        try:
+            mq_down = await net.is_mq_down()
+        except httpx.HTTPError as exc:
+            print(f"Can't reach RedGuides: {str(exc) or type(exc).__name__}")
+            self.unreachable, self.mq_down = True, False
+            return
+        self.unreachable, self.mq_down = False, mq_down
 
     def handle_update_watched(self) -> None:
         if not can_update(self):
@@ -1145,7 +1153,7 @@ class Redfetch(App):
     async def _load_startup_status(self) -> None:
         try:
             username = await auth.get_username()
-        except RuntimeError:
+        except (RuntimeError, httpx.HTTPError):
             message = "Couldn't verify your RedGuides account right now."
             print(message)
             self.query_one("#account_label", Label).update(message)
@@ -1153,8 +1161,8 @@ class Redfetch(App):
 
         try:
             headers = await auth.get_api_headers()
-        except RuntimeError:
-            # The login expired, so the level is unknown, not 1.
+        except (RuntimeError, httpx.HTTPError):
+            # Don't assume level 1 if the lookup failed.
             self.username = username
             return
 

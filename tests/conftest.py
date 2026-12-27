@@ -1,17 +1,24 @@
 """Helpers shared across the test suite."""
 import asyncio
 import os
+import socket
 import struct
+import sys
 
+import httpx
 import pytest
 from dynaconf import Dynaconf
 from rich.text import Text
+from tenacity import wait_none
 from textual.widgets import Button, Digits, Tab
 
 import preview
+from redfetch import auth
 from redfetch import config
 from redfetch import detecteq
 from redfetch import laa
+from redfetch import main
+from redfetch import net
 from redfetch import runtime_errors
 from redfetch import tui
 from redfetch import tui_modals
@@ -192,6 +199,46 @@ class FakeRegistry:
 @pytest.fixture
 def registry(monkeypatch):
     return FakeRegistry(monkeypatch)
+
+
+@pytest.fixture
+def no_connection(monkeypatch):
+    """Simulate a Windows DNS failure without waiting between retries."""
+    def lookup(*args, **kwargs):
+        raise socket.gaierror(11002, "getaddrinfo failed")
+
+    monkeypatch.setattr(socket, "getaddrinfo", lookup)
+    monkeypatch.setattr(net.get_json.retry, "wait", wait_none())
+
+
+@pytest.fixture
+def login_to_renew(monkeypatch):
+    """Supply an expired access token and fail on browser login."""
+    monkeypatch.delenv("REDGUIDES_API_KEY", raising=False)
+    monkeypatch.setattr(
+        auth, "_get_setting", lambda name, default=None: "id" if name == "OAUTH_CLIENT_ID" else default)
+    monkeypatch.setattr(auth, "get_cached_tokens", lambda: {"access_token": "old", "refresh_token": "kept"})
+    monkeypatch.setattr(auth, "token_is_valid", lambda: False)
+    monkeypatch.setattr(auth.keyring, "get_password", lambda service, name: "kept")
+    monkeypatch.setattr(auth, "first_authorization", lambda *a, **k: pytest.fail("opened the browser"))
+
+
+@pytest.fixture
+def redguides_failing(monkeypatch):
+    """Return HTTP 503 on token refresh."""
+    request = httpx.Request("POST", auth.TOKEN_ENDPOINT)
+    monkeypatch.setattr(httpx, "post", lambda *a, **k: httpx.Response(503, request=request))
+
+
+def _redfetch(monkeypatch, *args):
+    """Run the CLI and return its exit code."""
+    monkeypatch.setattr(sys, "argv", ["redfetch", *args])
+    monkeypatch.setattr(sys, "excepthook", sys.excepthook)  # Undo Typer's override after the test.
+    monkeypatch.setattr(main, "_reconfigure_console_streams", lambda: None)
+    monkeypatch.setattr(main.utils, "ensure_cooked_console", lambda: None)
+    with pytest.raises(SystemExit) as stopped:
+        main.main()
+    return stopped.value.code
 
 
 def _install_macroquest(tmp_path, env="LIVE"):
