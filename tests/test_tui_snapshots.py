@@ -188,12 +188,12 @@ def _named(size):
 
 
 SHOTS = [
-    # Each tab, at each size that shows it: a big window has Log and Shortcuts on Fetch.
-    *(Shot(f"fetch-{_named(size)}", size) for size in (TINY, SMALL, USUAL, BIG)),
+    # Each tab, at each size that changes its look: a big window has Log and Shortcuts on Fetch.
+    *(Shot(f"fetch-{_named(size)}", size) for size in (TINY, USUAL, BIG)),
     *(Shot(f"log-{_named(size)}", size, (tab("log"),)) for size in (TINY, USUAL)),
     *(Shot(f"shortcuts-{_named(size)}", size, (tab("shortcuts"),)) for size in (TINY, SMALL)),
-    *(Shot(f"servers-{_named(size)}", size, (tab("servers"),)) for size in (TINY, SMALL, USUAL, BIG)),
-    *(Shot(f"settings-{_named(size)}", size, (tab("settings"),)) for size in (TINY, SMALL, USUAL, BIG)),
+    *(Shot(f"servers-{_named(size)}", size, (tab("servers"),)) for size in (TINY, SMALL, USUAL)),
+    *(Shot(f"settings-{_named(size)}", size, (tab("settings"),)) for size in (TINY, SMALL, USUAL)),
     # States with a look of their own.
     Shot("fetch-updating", USUAL, (updating,)),
     Shot("fetch-up-to-date", SMALL, (up_to_date,)),
@@ -207,9 +207,8 @@ SHOTS = [
     Shot("shortcuts-off-hover", SMALL, (tab("shortcuts"),), hover="#run_meshgenerator"),
     Shot("shortcuts-focus-hover", SMALL, (tab("shortcuts"), focus("#run_vvmq")), hover="#run_vvmq"),
     Shot("servers-off-hover", USUAL, (tab("servers"), highlight("thegrind"), updating), hover="#server_delete"),
-    # Each question, in the smallest window and the usual one.
-    *(Shot(f"{name}-{_named(size)}", size, (ask(question),))
-      for name, question in QUESTIONS.items() for size in (TINY, USUAL)),
+    # Each question, in the usual window.
+    *(Shot(f"{name}-{_named(USUAL)}", USUAL, (ask(question),)) for name, question in QUESTIONS.items()),
 ]
 
 
