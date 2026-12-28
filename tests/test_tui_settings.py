@@ -220,8 +220,8 @@ async def test_a_narrow_settings_tab_shortens_and_stacks(app):
     """40 wide as drawn: shorter names in a narrower column, and no Detect, so a path keeps some
     room. What starts with MacroQuest goes under its name, and in two columns where a line
     can't hold it: RoF2's three need 41 cells, and the other clients' three need 34. "Custom" was cut
-    to "Cust" at 40x10, where the scrollbar leaves them 32. At 64 wide the three fit beside
-    the name."""
+    to "Cust" at 40x10, where the scrollbar leaves them 32. At 64 wide the other clients'
+    three fit beside the name."""
     async with app.run_test(size=(40, 40)) as pilot:
         await pilot.pause()
         tab = await _settings(pilot, app, 38)

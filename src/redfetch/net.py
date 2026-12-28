@@ -17,7 +17,8 @@ from tenacity import (
 from redfetch import cache
 from redfetch import config
 
-BASE_URL = os.environ.get("REDFETCH_BASE_URL", "https://www.redguides.com/community")
+DEFAULT_BASE_URL = "https://www.redguides.com/community"
+BASE_URL = os.environ.get("REDFETCH_BASE_URL", DEFAULT_BASE_URL)
 # Manifest endpoint provided by the "Redbot - API Extensions" addon
 MANIFEST_URL = f"{BASE_URL}/resources-manifest"
 

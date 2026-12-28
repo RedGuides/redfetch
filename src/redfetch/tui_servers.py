@@ -448,6 +448,7 @@ class ServersTab(VerticalScroll):
         self.query_one(".servers_heading", Label).update("ADD A SERVER" if self._adding else "YOUR SERVERS")
         add = self.query_one("#server_add", Button)
         add.label = "‹ Your servers" if self._adding else "＋ Add"
+        add.refresh(layout=True)  # Resize the button to fit the new label.
         add.tooltip = (
             "Back to the servers you've set up." if self._adding
             else "Set up a known RoF2 server, or add your own."

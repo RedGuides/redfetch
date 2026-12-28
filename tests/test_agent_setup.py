@@ -20,7 +20,8 @@ def test_agent_docs_load_from_package_data():
 
 def test_agent_docs_manifest_url_matches_net():
     """The doc's manifest URL and net.MANIFEST_URL can't drift apart."""
-    assert net.MANIFEST_URL in main.load_agent_docs()
+    real_site = net.MANIFEST_URL.replace(net.BASE_URL, net.DEFAULT_BASE_URL)  # whatever REDFETCH_BASE_URL says
+    assert real_site in main.load_agent_docs()
 
 
 def test_agent_command_prints_doc():
