@@ -131,16 +131,12 @@ def first_authorization(client_id: str, client_secret: str | None, *, scope: str
     auth_url = f"{AUTHORIZATION_ENDPOINT}?{urlencode(params)}"
 
     # Step 2: Open the authorize URL in the user's browser
-    try:
-        success = webbrowser.open(auth_url)
-        if success:
-            print("Sign in to RedGuides in your browser and authorize redfetch.")
-        else:
-            raise RuntimeError("Browser could not be opened.")
-    except Exception:
-        print("Couldn't open your browser.")
-        print("Open this link to authorize redfetch:")
-        print(auth_url)
+    # open() can return True when no browser appears, so the link is always printed.
+    with suppress(OSError, ValueError, webbrowser.Error):
+        webbrowser.open(auth_url)
+    print("Sign in to RedGuides in your browser and authorize redfetch.")
+    print("If it didn't open, use this link:")
+    print(auth_url, flush=True)
 
     # Step 3: Wait for the authorization code via the loopback redirect
     authorization_code = run_server(expected_state=state, redirect_uri=redirect_uri)

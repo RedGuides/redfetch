@@ -1,4 +1,6 @@
-"""Distinguish rejected credentials from network and server errors."""
+"""Browser sign-in and login renewal."""
+
+from unittest.mock import patch
 
 import httpx
 import pytest
@@ -7,6 +9,24 @@ from rich.text import Text
 from redfetch import auth, main, tui
 
 from conftest import _redfetch
+
+
+@pytest.mark.parametrize("browser_result", [
+    True,
+    False,
+    OSError("Exec format error"),
+    ValueError("No closing quotation"),
+])
+def test_manual_sign_in_link(capsys, browser_result):
+    with (
+        patch.object(auth.webbrowser, "open", side_effect=[browser_result]) as launch,
+        patch.object(auth, "run_server", side_effect=TimeoutError),
+        pytest.raises(TimeoutError),
+    ):
+        auth.first_authorization("id", None, scope="user:read", redirect_uri=auth.DEFAULT_REDIRECT_URI)
+
+    link = launch.call_args.args[0]
+    assert capsys.readouterr().out.splitlines().count(link) == 1
 
 
 def _renew():
