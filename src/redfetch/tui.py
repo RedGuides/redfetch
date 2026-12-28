@@ -223,6 +223,8 @@ class Redfetch(App):
         super().__init__()
         # Hints and tooltips can change without a focus event.
         self.hints_changed_signal = Signal[None](self, "hints-changed")
+        # Titles of the downloads under way, by resource ID.
+        self._downloading: dict[str, str] = {}
         # Set before compose: the tabs read these, and widgets with a CSS transition miss a later theme.
         self.set_reactive(Redfetch.current_env, config.settings.ENV)
         self.load_env_state()
@@ -983,6 +985,7 @@ class Redfetch(App):
     def _show_sync_progress(self, event: SyncEvent) -> None:
         match event:
             case ("total", int(total), _):
+                self._downloading.clear()
                 self.progress_done, self.progress_title = 0, ""
                 self.progress_total = total
             case ("add_total", int(extra), _):
@@ -990,9 +993,14 @@ class Redfetch(App):
                 self.progress_title = "Nav meshes"
                 self.progress_total += extra
             case ("start", str(resource_id), title):
-                self.progress_title = title or resource_id
-            case ("done", _, _):
+                self._downloading[resource_id] = title or resource_id
+            case ("done", str(resource_id), outcome):
                 self.progress_done += 1
+                # name the one that just finished.
+                if title := self._downloading.pop(resource_id, None):
+                    self.progress_title = f"{'✓' if outcome == 'downloaded' else '✗'} {title}"
+        if self._downloading and self.progress_total - self.progress_done == 1:
+            self.progress_title = f"Waiting on {next(iter(self._downloading.values()))}"
 
     async def run_synchronization(self, resource_ids=None) -> SyncOutcome:
         try:

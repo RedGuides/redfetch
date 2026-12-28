@@ -157,7 +157,7 @@ async def test_resizing_moves_things_without_rebuilding_them(app, monkeypatch):
         app.handle_update_watched()
         await _until(pilot, lambda: app.progress_total)
 
-        async def resize(width, height, layout, done, under_way):
+        async def resize(width, height, layout, done, named):
             await pilot.resize_terminal(width, height)
             await _until(pilot, lambda: app.size == (width, height) and app.fetch_layout == layout)
             await pilot.pause()
@@ -168,19 +168,19 @@ async def test_resizing_moves_things_without_rebuilding_them(app, monkeypatch):
 
             assert any(worker.group == "update_group" and worker.is_running for worker in app.workers)
             assert _card(app) == (
-                f"Updating {done + 1} of 3", under_way, f"{100 * done // 3}%", "Stop 🛑")
+                f"Updating {done + 1} of 3", named, f"{100 * done // 3}%", "Stop 🛑")
             assert filled(button) == round(button.size.width * done / 3)
             assert all("needle" in log.lines for log in logs)
             assert bool(app.query_one("#log_band").region) is (layout == "full")
             assert app.query_one("#settings_locked").display
             assert _text(app, "#settings_locked") == "Locked while an update runs."
 
-        second = (1, NAMES[1])
+        second = (1, f"✓ {NAMES[0]}")
         await resize(120, 30, "columns", *second)
         await resize(40, 10, "card", *second)
         for event in (("done", "2", "downloaded"), ("start", "3", NAMES[2])):
             app._show_sync_progress(event)
-        third = (2, NAMES[2])
+        third = (2, f"Waiting on {NAMES[2]}")
         await resize(64, 40, "stack", *third)
         await resize(160, 45, "full", *third)
         await resize(64, 18, "card", *third)
@@ -374,6 +374,35 @@ async def test_the_button_fills_as_the_update_goes(app, monkeypatch):
         await _until(pilot, lambda: not app.is_updating)
         await pilot.pause()
         assert button.progress is None
+
+
+async def test_the_card_names_each_download_as_it_finishes(app):
+    """Six download at once, and a seventh starts when the first of them finishes. The line
+    under the count ticks off the one that just finished, or crosses off one that failed.
+    With one left, it says which one the update is waiting on. Nav meshes have no names."""
+    def after(*events):
+        for event in events:
+            app._show_sync_progress(event)
+        return _card(app)[:2]
+
+    def start(number):
+        return ("start", number, f"Resource {number}")
+
+    def done(number):
+        return ("done", number, "downloaded")
+
+    async with app.run_test(size=SIZE) as pilot:
+        await pilot.pause()
+        app.is_updating = True
+        assert after(("total", 7, None), *map(start, "123456")) == ("Updating 1 of 7", "")
+        assert after(done("3"), start("7")) == ("Updating 2 of 7", "✓ Resource 3")
+        assert after(done("2")) == ("Updating 3 of 7", "✓ Resource 2")
+        assert after(("done", "5", "error")) == ("Updating 4 of 7", "✗ Resource 5")
+        assert after(done("7")) == ("Updating 5 of 7", "✓ Resource 7")
+        assert after(done("4")) == ("Updating 6 of 7", "✓ Resource 4")
+        assert after(done("6")) == ("Updating 7 of 7", "Waiting on Resource 1")
+        assert after(done("1")) == ("Updating 7 of 7", "✓ Resource 1")
+        assert after(("add_total", 2, None), done("qeynos.navmesh")) == ("Updating 9 of 9", "Nav meshes")
 
 
 @pytest.mark.parametrize("label, named", [("", "PEQ [TAKP]"), ("Somewhere [New]", "Somewhere [New]")])
