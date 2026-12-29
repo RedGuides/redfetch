@@ -95,6 +95,10 @@ check-docs = "python tests/cli_reference.py --check"
 preview = "python tests/preview.py {args}"
 preview-level1 = "python tests/preview.py --level1 {args}"
 
+[tool.hatch.envs.lint]
+detached = true
+dependencies = ["ruff>=0.17,<0.18"]
+
 [tool.hatch.envs.hatch-test]
 extra-dependencies = [
   "pytest-asyncio~=1.5",
@@ -105,3 +109,7 @@ extra-dependencies = [
 [tool.pytest.ini_options]
 asyncio_mode = "auto"
 asyncio_default_fixture_loop_scope = "function"
+
+[tool.ruff.lint]
+# ruff's defaults before 0.16, which turned on many more
+select = ["E4", "E7", "E9", "F"]

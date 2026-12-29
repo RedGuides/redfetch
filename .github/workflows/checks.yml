@@ -1,0 +1,65 @@
+name: Checks
+
+on:
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: checks-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            python: '3.12'
+          - os: ubuntu-latest
+            python: '3.14'
+          - os: windows-latest
+            python: '3.13'
+    steps:
+      - name: Checkout Code
+        uses: actions/checkout@v6
+        with:
+          fetch-depth: 0 # Ensure full Git history is available for versioning
+
+      - name: Set Up Python
+        uses: actions/setup-python@v6
+        with:
+          python-version: ${{ matrix.python }}
+
+      - name: Install Hatch
+        uses: pypa/hatch@install
+
+      # Not -p: parallel runs flake the TUI tests
+      - name: Run Tests
+        run: hatch test --python ${{ matrix.python }}
+
+      - name: Check README CLI Reference
+        if: matrix.os == 'ubuntu-latest' && matrix.python == '3.14'
+        run: hatch run dev:check-docs
+
+  lint:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Checkout Code
+        uses: actions/checkout@v6
+
+      - name: Set Up Python
+        uses: actions/setup-python@v6
+        with:
+          python-version: '3.14'
+
+      - name: Install Hatch
+        uses: pypa/hatch@install
+
+      - name: Run Ruff
+        run: hatch run lint:ruff check src
