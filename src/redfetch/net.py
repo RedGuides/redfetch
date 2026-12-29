@@ -10,14 +10,15 @@ from tenacity import (
     retry,
     stop_after_attempt,
     wait_exponential,
-    retry_if_exception_type,
+    retry_if_exception,
 )
 
 # local
 from redfetch import cache
 from redfetch import config
 
-BASE_URL = os.environ.get("REDFETCH_BASE_URL", "https://www.redguides.com/community")
+DEFAULT_BASE_URL = "https://www.redguides.com/community"
+BASE_URL = os.environ.get("REDFETCH_BASE_URL", DEFAULT_BASE_URL)
 # Manifest endpoint provided by the "Redbot - API Extensions" addon
 MANIFEST_URL = f"{BASE_URL}/resources-manifest"
 
@@ -30,10 +31,31 @@ def new_unauth_client() -> httpx.AsyncClient:
     return httpx.AsyncClient(follow_redirects=True)
 
 
+# A bad URL or a local protocol error should only fail that download.
+_NO_CONNECTION = (httpx.TimeoutException, httpx.NetworkError, httpx.RemoteProtocolError)
+
+
+def is_transient(exc: BaseException) -> bool:
+    """Return whether to retry the request."""
+    if isinstance(exc, httpx.HTTPStatusError):
+        code = exc.response.status_code
+        return code >= 500 or code in (408, 429)
+    return isinstance(exc, _NO_CONNECTION)
+
+
+def trouble(exc: BaseException) -> str | None:
+    """Classify connection failures and HTTP 5xx responses. Return None for other errors."""
+    if isinstance(exc, _NO_CONNECTION):
+        return "no_connection"
+    if isinstance(exc, httpx.HTTPStatusError) and exc.response.is_server_error:
+        return "server_error"
+    return None
+
+
 @retry(
     stop=stop_after_attempt(3),
     wait=wait_exponential(multiplier=0.5, min=0.5, max=4),
-    retry=retry_if_exception_type(httpx.RequestError),
+    retry=retry_if_exception(is_transient),
     reraise=True,
 )
 async def get_json(client: httpx.AsyncClient, url: str, params: dict[str, Any] | None = None) -> dict:
@@ -65,28 +87,24 @@ async def fetch_manifest_cached(client: httpx.AsyncClient) -> dict:
 
 
 async def _is_mq_down_async(client: httpx.AsyncClient) -> bool:
-    """Return True if MQ is down for current env."""
     url = "https://www.redguides.com/update/ready.json"
     try:
         data = await get_json(client, url)
-
-        # Get the current environment from config settings and convert to lowercase
         current_env = config.settings.ENV.lower()
 
-        # Check if the current environment exists in the Status dictionary (case-insensitive)
         for env, status in data["Status"].items():
             if env.lower() == current_env:
                 return status.lower() != "yes"
 
         print(f"Warning: {current_env} not found in status JSON.")
-        return True  # Assume down if environment not found
-    except (httpx.HTTPStatusError, httpx.RequestError, KeyError, ValueError) as e:
-        print(f"Error fetching or parsing status: {e}")
-        return True  # Assume down if there's an error
+        return True
+    except (KeyError, ValueError) as e:
+        print(f"Error parsing status: {e}")
+        return True
 
 
 async def is_mq_down() -> bool:
-    """Return True if MQ is down for current env."""
+    """Treat MQ as down unless the current client says "yes". HTTP errors propagate."""
     async with httpx.AsyncClient(timeout=10.0) as client:
         return await _is_mq_down_async(client)
 

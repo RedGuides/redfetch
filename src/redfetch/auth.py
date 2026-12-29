@@ -1,6 +1,5 @@
-"""Can be used as a standalone script to authorize with RedGuides.
+"""redfetch supports two auth modes:
 
-redfetch supports two auth modes:
 - API key (via REDGUIDES_API_KEY env var)
 - XenForo 2.3 native OAuth2
 """
@@ -19,7 +18,7 @@ from urllib.parse import parse_qsl, urlencode, urlparse
 
 # third-party
 import httpx
-import keyring  # for storing tokens (secrets only)
+import keyring
 from keyring.errors import NoKeyringError, PasswordDeleteError
 
 # Local
@@ -35,49 +34,43 @@ BASE_URL = net.BASE_URL
 AUTHORIZATION_ENDPOINT = f"{BASE_URL}/oauth2/authorize"
 TOKEN_ENDPOINT = f"{BASE_URL}/api/oauth2/token"
 
-# Loopback redirect default (must match the OAuth client redirect URI exactly)
+# Must match the redirect URI registered with RedGuides.
 DEFAULT_REDIRECT_URI = "http://127.0.0.1:62897/"
 DEFAULT_LOOPBACK_PORT = 62897
 _REFRESH_CODE_VERIFIER = "refresh"  # XF 2.3 requires a non-empty code_verifier even for refresh (public clients)
 
 
 def _get_setting(key: str, default=None):
-    """REDFETCH_* env vars have top precedence thanks to dynaconf."""
-    if config.settings is None:  # standalone-script mode, before config init
+    """Read REDFETCH_* directly when running without Dynaconf."""
+    if config.settings is None:
         return os.environ.get(f"REDFETCH_{key}") or default
     val = config.settings.get(key, default)
     return default if val in ("", None) else val
 
 
-# ---------------------------------------------------------------------------
-# Non-secret cached identity data
-# ---------------------------------------------------------------------------
+# Only the username and expiry go in the disk cache. Tokens stay in the keyring.
 
 def set_username(username: str) -> None:
-    """Store username in disk cache (non-sensitive public display name)."""
     cache.shared().set('username', username)
 
 
 def get_username_from_cache() -> str | None:
-    """Retrieve username from disk cache."""
     return cache.shared().get('username')
 
 
 def set_token_expiry(expires_at: str) -> None:
-    """Store OAuth token expiry timestamp in disk cache."""
     cache.shared().set('expires_at', expires_at)
 
 
 def get_token_expiry() -> str | None:
-    """Retrieve OAuth token expiry timestamp from disk cache."""
     return cache.shared().get('expires_at')
 
 
 class OAuthCallbackHandler(BaseHTTPRequestHandler):
-    """Capture XF OAuth2 redirect responses for loopback redirects."""
+    """Handle the browser redirect from RedGuides."""
 
     def log_message(self, format, *args):  # noqa: A002 (shadowing built-in 'format')
-        # Silence noisy default logging.
+        # The callback URL contains the authorization code.
         return
 
     def do_GET(self):
@@ -88,7 +81,7 @@ class OAuthCallbackHandler(BaseHTTPRequestHandler):
         code = query.get("code")
         state = query.get("state")
 
-        # Some browsers will request /favicon.ico or similar first; ignore those.
+        # Ignore unrelated browser requests such as /favicon.ico.
         if not error and (not code or not state):
             self.send_response(404)
             self.send_header("Content-type", "text/plain; charset=utf-8")
@@ -101,7 +94,7 @@ class OAuthCallbackHandler(BaseHTTPRequestHandler):
             self.send_response(200)
             self.send_header("Content-type", "text/plain; charset=utf-8")
             self.end_headers()
-            self.wfile.write(b"Authorization failed. You can close this tab.")
+            self.wfile.write(b"Sign-in failed. Return to redfetch for details.")
             return
 
         self.server.code = code
@@ -109,7 +102,7 @@ class OAuthCallbackHandler(BaseHTTPRequestHandler):
         self.send_response(200)
         self.send_header("Content-type", "text/plain; charset=utf-8")
         self.end_headers()
-        self.wfile.write(b"Authorization successful. You can close this tab.")
+        self.wfile.write(b"You can close this tab and return to redfetch.")
 
 
 def first_authorization(client_id: str, client_secret: str | None, *, scope: str, redirect_uri: str) -> None:
@@ -138,16 +131,12 @@ def first_authorization(client_id: str, client_secret: str | None, *, scope: str
     auth_url = f"{AUTHORIZATION_ENDPOINT}?{urlencode(params)}"
 
     # Step 2: Open the authorize URL in the user's browser
-    try:
-        success = webbrowser.open(auth_url)
-        if success:
-            print("Please login and authorize the app in your web browser.")
-        else:
-            raise RuntimeError("Browser could not be opened.")
-    except Exception:
-        print("Unable to open the web browser automatically.")
-        print("Please open the following URL manually in your browser to authorize the app:")
-        print(auth_url)
+    # open() can return True when no browser appears, so the link is always printed.
+    with suppress(OSError, ValueError, webbrowser.Error):
+        webbrowser.open(auth_url)
+    print("Sign in to RedGuides in your browser and authorize redfetch.")
+    print("If it didn't open, use this link:")
+    print(auth_url, flush=True)
 
     # Step 3: Wait for the authorization code via the loopback redirect
     authorization_code = run_server(expected_state=state, redirect_uri=redirect_uri)
@@ -179,15 +168,15 @@ def first_authorization(client_id: str, client_secret: str | None, *, scope: str
 
     # Step 5: Cache tokens and basic user info
     store_tokens_in_keyring(token_data)
-    print("Authorization successful and tokens cached.")
+    print("Sign in successful and tokens cached.")
 
-    # Cache basic user info (best-effort; not required for API auth).
+    # A username lookup failure shouldn't invalidate a successful login.
     with suppress(Exception):
         _cache_user_info(token_data.get("access_token"))
 
 
 def _cache_user_info(access_token: str | None) -> None:
-    """Fetch /api/me and cache username (best-effort)."""
+    """Cache the username from /api/me."""
     if not access_token:
         return
     headers = {"Authorization": f"Bearer {access_token}"}
@@ -200,7 +189,6 @@ def _cache_user_info(access_token: str | None) -> None:
 
 
 def authorize():
-    # If using env var (mainly for CI), skip OAuth entirely
     if os.environ.get('REDGUIDES_API_KEY'):
         return
 
@@ -214,19 +202,16 @@ def authorize():
 
     data = get_cached_tokens()
 
-    # Fast path: valid access token already cached
     if data.get("access_token") and token_is_valid():
         return
 
-    # Try refresh if we have a refresh token
     if data.get("refresh_token"):
         print("Attempting to refresh access token...")
         if refresh_token(client_id, client_secret, redirect_uri=redirect_uri):
             print("Token refreshed successfully.")
             return
 
-    # Fall back to interactive authorization
-    print("Performing full authorization...")
+    print("Opening RedGuides in your browser...")
     first_authorization(client_id, client_secret, scope=scope, redirect_uri=redirect_uri)
 
 
@@ -253,15 +238,15 @@ def run_server(*, expected_state: str, redirect_uri: str, timeout_seconds: int =
     start = time.time()
     while True:
         if httpd.error:
-            raise RuntimeError(f"OAuth authorization error: {httpd.error}")
+            raise RuntimeError(f"RedGuides sign-in failed: {httpd.error}")
         if httpd.code:
             break
         if time.time() - start > timeout_seconds:
-            raise TimeoutError("Timed out waiting for OAuth authorization response.")
+            raise TimeoutError("Timed out waiting for RedGuides OAuth response. Restart redfetch to try again.")
         httpd.handle_request()
 
     if httpd.state != expected_state:
-        raise RuntimeError("Received OAuth response with invalid state.")
+        raise RuntimeError("The OAuth state didn't match this sign-in request.")
 
     return httpd.code
 
@@ -276,6 +261,7 @@ def store_tokens_in_keyring(data):
 
 
 def refresh_token(client_id: str, client_secret: str | None, *, redirect_uri: str) -> bool:
+    """Renew the saved login. False means RedGuides turned it down; httpx.HTTPError means it couldn't be asked."""
     refresh_token_value = keyring.get_password(KEYRING_SERVICE_NAME, "refresh_token")
     if not refresh_token_value:
         return False
@@ -293,6 +279,8 @@ def refresh_token(client_id: str, client_secret: str | None, *, redirect_uri: st
 
     headers = {"Content-Type": "application/x-www-form-urlencoded", "Accept": "application/json"}
     response = httpx.post(TOKEN_ENDPOINT, headers=headers, data=payload, timeout=10.0)
+    if response.is_server_error:
+        response.raise_for_status()  # RedGuides is failing, which says nothing about the login
     if not response.is_success:
         print("Failed to refresh access token.")
         print(response.text)
@@ -350,7 +338,9 @@ async def fetch_me(client: httpx.AsyncClient) -> dict | None:
             'username': data['me']['username']
         }
     except Exception as e:
-        print(f"Failed to retrieve user info: {e}")
+        if net.trouble(e):
+            raise  # An outage doesn't mean the credentials are invalid.
+        print(f"Couldn't get your RedGuides account details: {e}")
         return None
 
 
@@ -375,7 +365,7 @@ async def fetch_username(api_key, cache=True):
 
 
 def has_stored_credentials() -> bool:
-    """Peek at env / keyring for credentials without touching the network."""
+    """Check for a saved login or API key without contacting RedGuides."""
     if os.environ.get('REDGUIDES_API_KEY'):
         return True
     return bool(
@@ -385,12 +375,7 @@ def has_stored_credentials() -> bool:
 
 
 async def get_api_headers():
-    """Return auth headers for XenForo API requests.
-
-    Priority order:
-    1) API key via env: `REDGUIDES_API_KEY`
-    2) Native OAuth2: cached `access_token` from keyring
-    """
+    """Use REDGUIDES_API_KEY if set, otherwise use the saved OAuth login."""
     api_key = os.environ.get('REDGUIDES_API_KEY')
     if api_key:
         headers = {'XF-Api-Key': api_key}
@@ -398,7 +383,7 @@ async def get_api_headers():
         if not user_id:
             user_id = await fetch_user_id_from_api(api_key)
             if not user_id:
-                raise RuntimeError("Unable to retrieve user ID using the provided API key.")
+                raise RuntimeError("Couldn't get your RedGuides user ID with this API key.")
         headers['XF-Api-User'] = str(user_id)
         return headers
 
@@ -428,13 +413,12 @@ async def get_api_headers():
                 if access_token:
                     return {"Authorization": f"Bearer {access_token}"}
 
-            raise RuntimeError("OAuth token refresh failed. Restart redfetch to authorize again.")
+            raise RuntimeError("OAuth token refresh failed. Restart redfetch to sign in again.")
 
-        raise RuntimeError("OAuth access token is expired and no refresh token is available. Please authorize again.")
+        raise RuntimeError("OAuth access token is expired and no refresh token is available. Please sign in again.")
 
     raise RuntimeError(
-        "Not authenticated. Set REDGUIDES_API_KEY (and optionally REDGUIDES_USER_ID), "
-        "or authorize via OAuth."
+        "Sign in to RedGuides or set REDGUIDES_API_KEY (and optionally REDGUIDES_USER_ID)."
     )
 
 
@@ -453,7 +437,7 @@ async def get_username():
         username = await fetch_username(api_key)
         if username != "Unknown":
             return username
-        raise RuntimeError("Unable to retrieve username using the provided API key.")
+        raise RuntimeError("Couldn't get your RedGuides username with this API key.")
 
     access_token = keyring.get_password(KEYRING_SERVICE_NAME, "access_token")
     refresh_tok = keyring.get_password(KEYRING_SERVICE_NAME, "refresh_token")
@@ -464,38 +448,32 @@ async def get_username():
         if me and me.get("username"):
             set_username(me["username"])
             return me["username"]
-        raise RuntimeError("Unable to retrieve username using the stored OAuth token.")
+        raise RuntimeError("Couldn't get your RedGuides username with your current OAuth token.")
 
-    raise RuntimeError("Username not found. Set REDGUIDES_API_KEY or authorize via OAuth.")
+    raise RuntimeError("Username not found. Sign in to RedGuides or set REDGUIDES_API_KEY.")
 
 
 def initialize_keyring():
-    # Skip keyring init if using env var (mainly for CI on Linux)
     if os.environ.get('REDGUIDES_API_KEY'):
         return
     
     try:
-        # Attempt to use the keyring to trigger any potential errors
+        # Check the keyring before asking the user to sign in.
         keyring.get_password('test_service', 'test_user')
     except (NoKeyringError, ModuleNotFoundError):
         raise RuntimeError(
-            "No suitable keyring backend found, probably because you're not on Windows.\n\n"
-            "Please install `keyrings.alt` by running:\n"
+            "redfetch couldn't find a keyring to save your login.\n\n"
+            "Run this command to install keyrings.alt:\n"
             f"    {meta.keyrings_alt_install_command()}\n\n"
-            "Then restart the application."
+            "Then restart redfetch."
         )
     except Exception as e:
-        # Catch any other exceptions that may occur and handle them gracefully
-        raise RuntimeError(
-            f"An error occurred while initializing keyring: {e}\n\n"
-            "Please ensure that a suitable keyring backend is available."
-        ) from e
+        raise RuntimeError(f"Couldn't open the system keyring: {e}") from e
 
 
 if __name__ == "__main__":
     initialize_keyring()
     if not os.environ.get("REDGUIDES_API_KEY"):
-        # Initialize config lazily if invoked directly, so this can be used as a standalone script.
         if config.settings is None:
             config.initialize_config()
     authorize()

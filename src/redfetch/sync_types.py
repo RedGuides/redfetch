@@ -347,6 +347,7 @@ class ExecutionResult(SyncModel):
     """Collected results handed to the recorder after execution."""
 
     items: dict[str, ExecutionResultItem] = Field(default_factory=dict)
+    lost_connection: bool = False  # Let active downloads finish, but don't start new ones.
 
     def has_errors(self) -> bool:
         return any(item.outcome == "error" for item in self.items.values())
@@ -370,7 +371,8 @@ class SyncOutcome:
 
     success: bool
     vvmq_updated: bool = False
-    status: Literal["ok", "failed", "busy", "cancelled"] | None = None
+    vvmq_needs_level_2: bool = False  # An installed Very Vanilla MQ was held back.
+    status: Literal["ok", "failed", "busy", "cancelled", "no_connection", "server_error"] | None = None
     execution_plan: ExecutionPlan | None = None
     execution_result: ExecutionResult | None = None
 

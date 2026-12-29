@@ -235,7 +235,7 @@ staff_pick = true
 # ========================================
 # EMULATOR ROF2 SETTINGS
 # ========================================
-# Server options write to [EMU.SERVERS.<slug>] (or [EMU.GENERIC] for the bare "any server" setup).
+# Server options write to [EMU.SERVERS.<slug>] (or [EMU.GENERIC] for "Any RoF2 server").
 [EMU]
 THEME = "dracula"
 
@@ -326,7 +326,7 @@ staff_pick = true
 opt_in = true
 staff_pick = true
 
-# Known emu servers
+# Known RoF2 servers
 
 [EMU.SERVERS.lazarus]
 label = "Project Lazarus"

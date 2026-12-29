@@ -1,46 +1,48 @@
-"""The Settings tab: paths, launch options, and the staff-pick bundle."""
+"""The Settings tab."""
 # standard
 import sys
+from pathlib import Path
 
 # third-party
-from rich.console import detect_legacy_windows
+from rich.cells import cell_len
 
 # textual framework
-from textual import on
+from textual import events, on, work
 from textual.app import ComposeResult
-from textual.containers import Horizontal, HorizontalGroup, ItemGrid, ScrollableContainer
+from textual.containers import HorizontalGroup, VerticalGroup, VerticalScroll
 from textual.content import Content
-from textual.widgets import Button, Checkbox, Input, Label, RadioSet, Select, Switch
+from textual.widgets import Button, Checkbox, Label, Link, Select, Switch
 
 # local
 from redfetch import config
 from redfetch import desktop_shortcut
 from redfetch import navmesh
+from redfetch import net
 from redfetch import provision
 from redfetch import servers
 from redfetch import shortcuts
 from redfetch import utils
+from redfetch.tui_modals import FolderPicker
 from redfetch.tui_widgets import (
-    RESOURCE_LINK, ServerSelect, TRISTATE_VALUES, make_client_select, make_tristate,
-    server_select_state, set_tristate, sync_client_select, sync_server_select, with_help,
+    CHECKBOX_CELLS, SNUG, FolderValue, HintLine, Setting, folder_setting, level_words, pick_clean_source,
 )
 
 
-# Switches that only save a setting: id -> (setting, name in the toast).
+# Switch ID -> (config key, label)
 SWITCH_SETTINGS = {
-    "navmesh": ("NAVMESH_DOWNLOADS", "navmesh downloads"),
-    "ui_downloads": ("UI_DOWNLOADS", "UI downloads"),
+    "navmesh": ("NAVMESH_DOWNLOADS", "Nav meshes"),
+    "ui_downloads": ("UI_DOWNLOADS", "EverQuest UIs"),
     "auto_update": ("AUTO_UPDATE", "Background updates"),
 }
 
-# Help for the items a tooltip can't cover, worded like the README.
+RESOURCE_LINK = f"[The redfetch resource]({net.BASE_URL}/resources/redfetch.3177/)"
 VVMQ_HELP = """
 Assign your MQ folder here, regardless of where you obtain it.
 """
 CLEAN_SOURCE_HELP = """
 redfetch can create a server's EverQuest folder from this, then set it up.
 
-On the *Servers* tab, click *Add*.
+On the *Servers* tab, pick a server under *Add a server*.
 """
 OVERWRITE_HELP = f"""
 If there are specific files you don't want overwritten, you can protect them.
@@ -52,11 +54,6 @@ Off stops all updates to these, even if you watch them.
 
 If you opt out of just one, this shows as off, but the rest still update.
 """
-AUTO_RUN_HELP = """
-*Always* and *Never* on the popup change this too.
-
-If MQ is already running when Very Vanilla updates, redfetch always asks before restarting it.
-"""
 LAUNCH_HELP = f"""
 These start whenever redfetch starts MacroQuest.
 
@@ -66,20 +63,27 @@ RESET_HELP = """
 Your next update will re-download everything for this client.
 """
 
-
-def make_launch_toggles(selected: set[str]) -> Horizontal:
-    """Build a horizontal row of post-update launch checkboxes."""
-    return Horizontal(
-        *(
-            Checkbox(label, value=(value in selected), id=f"launch_{value}", compact=True)
-            for value, label in shortcuts.POST_UPDATE_LABELS.items()
-        ),
-        id="post_update_launch",
-    ).with_tooltip("Launch extra programs after an update completes.")
+DESCRIBED = 100  # Minimum tab width for inline descriptions.
+SECTION_SIDES, GAP = 3, 2
+LAUNCH_NAME = "Also start"
+# Lock messages in priority order.
+LOCKED = (
+    ("provision_running", "Locked while a server is set up."),
+    ("is_updating", "Locked while an update runs."),
+    ("interface_running", "Locked while the RedGuides interface runs."),
+)
+# id, link text, name in the command palette, URL, tooltip
+ACCOUNT_LINKS = (
+    ("btn_watched", "Watched 👀", "Watched resources", utils.WATCHED_URL,
+     "Manage the resources you're watching."),
+    ("btn_licensed", "Licenses 🎫", "Licensed resources",
+     f"{net.BASE_URL}/resources/market-place-user/licenses", "Manage your purchased resources."),
+    ("btn_account", "Membership 🧾", "Membership", f"{net.BASE_URL}/amember-sso/?to=member",
+     "Manage your RedGuides level 2 subscription."),
+)
 
 
 def get_staff_pick_ids_for_env(env: str) -> list[str]:
-    """Return resource IDs marked as staff_pick in SPECIAL_RESOURCES for the given env."""
     specials = config.settings.from_env(env).SPECIAL_RESOURCES
     return [
         rid
@@ -89,59 +93,62 @@ def get_staff_pick_ids_for_env(env: str) -> list[str]:
 
 
 def staff_picks_enabled(env: str) -> bool:
-    """True when every staff pick for the env is opted in; drives the bundle switch."""
+    """True when every staff pick for this client is on."""
     staff_ids = get_staff_pick_ids_for_env(env)
     specials = config.settings.from_env(env).SPECIAL_RESOURCES
     return bool(staff_ids) and all(specials.get(rid, {}).get("opt_in", False) for rid in staff_ids)
 
 
-class SettingsTab(ScrollableContainer):
+def myseq_enabled(env: str) -> bool:
+    specials = config.settings.from_env(env).SPECIAL_RESOURCES
+    return specials.get(utils.get_current_myseq_id(), {}).get("opt_in", False)
+
+
+class LaunchSetting(Setting):
+    """Checkboxes for programs launched with MacroQuest."""
+
+
+class SettingsTab(VerticalScroll):
     """Content for the Settings tab."""
 
     HELP = f"""
-    Saved per client. After typing a path, press Enter.
+    Saved per client.
 
-    For more, open `settings.local.toml` from *Shortcuts*. {RESOURCE_LINK} explains it.
+    For more, open `settings.local.toml` with its shortcut, under *Open a file*. {RESOURCE_LINK} explains it.
     """
 
-    server_scoped = False  # whether the layout on screen has a box for the active server
+    has_server_section = False
     _rebuilding = False
 
-    def _eq_folder_cells(self, input_verb: str) -> ComposeResult:
-        yield Button(
-            "EverQuest Folder",
-            id="select_eq_path",
-            variant="default",
-            action="app.select_directory('eq_path_input')",
-            tooltip=(
-                "The EverQuest directory, the one with eqgame.exe."
-            ),
-        )
-        with HorizontalGroup(id="eq_path_row"):
-            yield Input(
-                placeholder=f"{input_verb} your EverQuest directory",
-                id="eq_path_input",
-                tooltip=(
-                    "The EverQuest directory, the one with eqgame.exe."
-                ),
+    def _eq_folder(self) -> Setting:
+        buttons = []
+        if sys.platform == "win32":
+            detect = Button(
+                "Detect",
+                id="detect_eq_path",
+                compact=True,
+                action="app.detect_eq_folder",
+                tooltip="Look for EverQuest on this PC. If yours isn't listed, start EQ and try again.",
             )
-            if sys.platform == "win32":
-                yield Button(
-                    "Detect",
-                    id="detect_eq_path",
-                    variant="default",
-                    action="app.detect_eq_folder",
-                    tooltip="Look for EverQuest on this PC. If yours isn't listed, start EQ and try again.",
-                )
+            detect.hint = "Look for EverQuest on this PC."
+            buttons.append(detect)
+        return folder_setting(
+            "EverQuest", "eq_path", *buttons,
+            tooltip="The EverQuest folder, the one with eqgame.exe.",
+        )
 
-    def _maps_cells(self) -> ComposeResult:
-        yield Label("Maps:", classes="left_middle")
-        yield Select(
-            config.MAPS_CHOICES,
-            id="eq_maps",
-            prompt="Select maps",
-            allow_blank=True,
-            value=self.app.get_current_eq_maps_value(),
+    def _maps(self) -> Setting:
+        return Setting(
+            "Maps",
+            Select(
+                config.MAPS_CHOICES,
+                id="eq_maps",
+                prompt="Select maps",
+                allow_blank=True,
+                compact=True,
+            ),
+            id="maps_row",
+            about="Added to your EverQuest map",
             tooltip=(
                 "Requires an EverQuest folder. Adds maps to your "
                 "normal EverQuest map, using Brewall and Good's folders."
@@ -149,348 +156,341 @@ class SettingsTab(ScrollableContainer):
         )
 
     def compose(self) -> ComposeResult:
-        input_verb = "Enter" if detect_legacy_windows() else "Paste"
-        current_env = self.app.current_env
-        # EQPATH and maps are per server (servers.SERVER_SLOT_PATHS), so they get the server's own box.
-        server_scoped = self.server_scoped = self.app.active_server is not None
+        env = self.app.current_env
+        env_settings = config.settings.from_env(env)
+        # The EverQuest folder and maps are saved per server.
+        server_scoped = self.has_server_section = self.app.active_server is not None
 
-        with HorizontalGroup(id="dropdowns_grid"):
-            yield make_client_select(current_env, "client_select")
-            server_rows, server_value = server_select_state(self.app)
-            yield ServerSelect(server_rows, server_value, "server_select")
+        yield Label("", id="settings_locked", variant="warning")
         if server_scoped:
-            with ItemGrid(id="server_settings_grid", classes="bordertitles") as server_grid:
-                server_grid.border_title = Content(
-                    servers.server_label(self.app.active_server, current_env)
-                )
-                server_grid.border_subtitle = "enter to save"
-                yield from self._eq_folder_cells(input_verb)
-                yield from self._maps_cells()
-        with ItemGrid(id="inputs_grid", classes="bordertitles") as locations:
-            locations.border_title = "Locations"
-            locations.border_subtitle = "enter to save"
+            with VerticalGroup(id="server_settings", classes="settings_section"):
+                yield self._eq_folder()
+                yield self._maps()
+        with VerticalGroup(id="folder_settings", classes="settings_section") as section:
+            section.border_title = "Folders"
             if not server_scoped:
-                yield from self._eq_folder_cells(input_verb)
-            yield Button(
-                "Download Folder",
-                id="select_dl_path",
-                variant="default",
-                action="app.select_directory('dl_path_input')",
-                tooltip=(
-                    "The base download folder, which by default will contain "
-                    "versions of VV MQ, MySEQ, and other software."
+                yield self._eq_folder()
+            yield folder_setting(
+                "Very Vanilla MQ", "vvmq_path",
+                Button(
+                    "Default", id="default_vvmq_path", compact=True,
+                    tooltip="Go back to the default. Nothing is moved or deleted.",
                 ),
-            )
-            yield Input(
-                placeholder=f"{input_verb} a basic download directory",
-                id="dl_path_input",
-                tooltip=(
-                    "The base download folder, which by default will contain "
-                    "versions of VV MQ, MySEQ, and other software."
-                ),
-            )
-            yield with_help(VVMQ_HELP, Button(
-                "Very Vanilla MQ Folder",
-                id="select_vvmq_path",
-                variant="default",
-                action="app.select_directory('vvmq_path_input')",
-                tooltip="Your MacroQuest folder.",
-            ))
-            yield with_help(VVMQ_HELP, Input(
-                placeholder=f"{input_verb} your Very Vanilla MQ directory",
-                id="vvmq_path_input",
+                short="VV MQ",
+                about="Your MacroQuest folder",
                 tooltip=(
                     "The default should be fine, but if you already have a MQ "
                     "install you can select that here."
                 ),
-            ))
-            clean_source_tooltip = (
-                "Your untouched copy of EverQuest RoF2. Can be a zip, an ISO, a folder, or DVD drive. "
+                help=VVMQ_HELP,
             )
-            yield with_help(CLEAN_SOURCE_HELP, Button(
-                "RoF2 Source",
-                id="select_clean_source",
-                variant="default",
-                action="app.select_clean_source('clean_source_input')",
-                tooltip=clean_source_tooltip,
-            ))
-            yield with_help(CLEAN_SOURCE_HELP, Input(
-                placeholder=f"{input_verb} a clean RoF2 archive or folder",
-                id="clean_source_input",
-                tooltip=clean_source_tooltip,
-            ))
-        with ItemGrid(id="special_resources_grid", classes="bordertitles") as specials:
-            specials.border_title = "Special Resources"
+            yield folder_setting(
+                "Downloads", "dl_path",
+                about="Holds Very Vanilla MQ, MySEQ and other software",
+                tooltip=(
+                    "The base download folder, which by default will contain "
+                    "versions of VV MQ, MySEQ, and other software."
+                ),
+            )
+            yield folder_setting(
+                "RoF2 copy", "clean_source",
+                about="Your clean copy of EverQuest RoF2",
+                tooltip="Your clean copy of EverQuest RoF2: a zip, an iso, a DVD drive or a folder that no server has patched.",
+                help=CLEAN_SOURCE_HELP,
+            )
+        with VerticalGroup(classes="settings_section") as section:
+            section.border_title = "Downloads"
             if not server_scoped:
-                yield from self._maps_cells()
-            yield Label("MySEQ:", classes="left_middle")
-            myseq_id = utils.get_current_myseq_id()
-            yield Switch(
-                id="myseq",
-                value=config.settings.from_env(current_env)
-                .SPECIAL_RESOURCES.get(myseq_id, {})
-                .get("opt_in", False),
+                yield self._maps()
+            yield Setting(
+                SWITCH_SETTINGS["navmesh"][1],
+                Switch(id="navmesh", value=navmesh.is_navmesh_enabled()),
+                id="navmesh_row",
+                about="Ready-made meshes for the Nav plugin",
+                tooltip="Download pre-made navigation meshes for the Nav plugin (h/t mqmesh.com).",
+                help=OVERWRITE_HELP,
+            )
+            yield Setting(
+                SWITCH_SETTINGS["ui_downloads"][1],
+                Switch(id="ui_downloads", value=env_settings.get("UI_DOWNLOADS")),
+                about="Installs the UI skins you watch",
+                tooltip="Install the UI skins you watch into your EverQuest folder's uifiles.",
+                help=OVERWRITE_HELP,
+            )
+            yield Setting(
+                "MySEQ",
+                Switch(id="myseq", value=myseq_enabled(env)),
+                id="myseq_row",
+                about="A real-time map viewer",
                 tooltip=(
                     "Adds MySEQ to your 'special resources', with maps and offsets "
                     "for your selected client."
                 ),
             )
-            yield Label("Nav Meshes:", classes="left_middle")
-            yield with_help(OVERWRITE_HELP, Switch(
-                id="navmesh",
-                value=navmesh.is_navmesh_enabled(),
-                tooltip=(
-                    "Download pre-made navigation meshes for the Nav plugin (h/t mqmesh.com). "
-                ),
-            ))
-            yield Label("EQ UIs:", classes="left_middle")
-            yield with_help(OVERWRITE_HELP, Switch(
-                id="ui_downloads",
-                value=config.settings.from_env(current_env).get("UI_DOWNLOADS"),
-                tooltip="Install the UI skins you watch into your EverQuest folder's uifiles.",
-            ))
-            yield Label("Staff Picks:", classes="left_middle")
-            yield with_help(STAFF_PICKS_HELP, Switch(
-                id="staff_picks",
-                value=staff_picks_enabled(current_env),
-                tooltip="A collection of scripts for this client that RedGuides staff recommends.",
-            ))
-        with ItemGrid(id="settings_grid", classes="bordertitles") as settings_grid:
-            settings_grid.border_title = "Settings"
-            yield Label("Background updates:", classes="left_middle")
-            yield Switch(
-                id="auto_update",
-                value=utils.is_auto_update_enabled(),
-                tooltip=(
-                    "Run an update silently when MacroQuest is launched."
-                ),
+            yield Setting(
+                "Staff picks",
+                Switch(id="staff_picks", value=staff_picks_enabled(env)),
+                about="Scripts RedGuides staff recommend",
+                help=STAFF_PICKS_HELP,
             )
-            yield Label("Start MQ post-update:", classes="left_middle")
-            yield with_help(AUTO_RUN_HELP, make_tristate(
-                "auto_run_vvmq",
-                config.settings.from_env(current_env).get("AUTO_RUN_VVMQ"),
-            ).with_tooltip("Start MacroQuest after updates."))
-            yield Label("Also start post-update:", classes="left_middle")
-            yield with_help(
-                LAUNCH_HELP, make_launch_toggles(set(shortcuts.get_post_update_targets(current_env)))
+        with VerticalGroup(classes="settings_section") as section:
+            section.border_title = "Very Vanilla MQ"
+            yield LaunchSetting(
+                LAUNCH_NAME,
+                *(
+                    Checkbox(label, id=f"launch_{value}", compact=True)
+                    for value, label in shortcuts.POST_UPDATE_LABELS.items()
+                ),
+                tooltip="Programs to start along with Very Vanilla MQ.",
+                help=LAUNCH_HELP,
             )
+            yield Setting(
+                SWITCH_SETTINGS["auto_update"][1],
+                Switch(id="auto_update", value=utils.is_auto_update_enabled()),
+                about="Update quietly each time Very Vanilla MQ starts",
+            )
+        with VerticalGroup(classes="settings_section") as section:
+            section.border_title = "redfetch"
             if sys.platform == "win32":
-                yield Label("Desktop shortcut:", classes="left_middle")
-                yield Switch(
-                    id="desktop_shortcut",
-                    value=desktop_shortcut.get_shortcut_path().exists(),
-                    tooltip="Create or remove a Desktop shortcut to run redfetch.",
+                yield Setting(
+                    "Desktop shortcut",
+                    Switch(id="desktop_shortcut", value=desktop_shortcut.get_shortcut_path().exists()),
+                    about="A shortcut to redfetch on your Desktop",
                 )
-        with HorizontalGroup(id="maintenance_row", classes="bordertitles") as maintenance:
-            maintenance.border_title = "Maintenance"
-            yield with_help(RESET_HELP, Button(
-                "Clear Download Cache",
-                id="reset_downloads",
-                variant="default",
-                action="app.reset_downloads",
+            yield Setting(
+                "Download cache",
+                Button("Clear", id="reset_downloads", compact=True, action="app.reset_downloads"),
+                about="Clearing it re-downloads everything next update",
                 tooltip=(
                     "This clears a record of what has been downloaded. "
                     "(it doesn't delete any actual downloads.)"
                 ),
-            ))
-            yield Button(
-                "Uninstall",
-                id="uninstall",
-                variant="error",
-                action="app.uninstall",
-                tooltip="Uninstall redfetch and guide through manual cleanup.",
+                help=RESET_HELP,
             )
+            yield Setting(
+                "Uninstall",
+                Button("Uninstall", id="uninstall", variant="error", compact=True, action="app.uninstall"),
+                about="Removes redfetch and walks you through cleanup",
+            )
+        with VerticalGroup(id="account_settings", classes="settings_section") as section:
+            section.border_title = "Account"
+            with VerticalGroup(id="account_rows"):
+                with HorizontalGroup(id="account_who"):
+                    yield Label("", id="settings_username", classes="setting_name")
+                    yield Label("", id="settings_level")
+                with HorizontalGroup(id="account_links"):
+                    for link_id, text, _, url, tooltip in ACCOUNT_LINKS:
+                        yield Link(text, url=url, tooltip=tooltip, id=link_id)
+        yield HintLine()
 
     def on_mount(self) -> None:
         for attr in ("current_env", "active_server", "download_folder", "eq_path",
-                     "is_updating", "interface_running", "provision_running"):
+                     "is_updating", "interface_running", "provision_running",
+                     "username", "is_level_2"):
             self.watch(self.app, attr, self._recompute, init=False)
         self._recompute()
 
     def on_show(self) -> None:
-        # Only the shortcut switch needs an fs re-probe
-        self._refresh_desktop_shortcut()
+        # The RoF2 source and Desktop shortcut can change outside this tab.
+        self._recompute()
+
+    def on_resize(self, event: events.Resize) -> None:
+        self.set_class(event.size.width >= DESCRIBED, "-described")
+        self.set_class(event.size.width < SNUG, "-snug")
+        self._fit()
+
+    def watch_show_vertical_scrollbar(self, scrolling: bool) -> None:
+        self.set_class(scrolling, "-scrolling")
+
+    def _fit(self) -> None:
+        """Shorten names and stack the launch checkboxes when the tab is narrow."""
+        for row in self.query(Setting):
+            row.shorten(self.has_class("-snug"))
+        # Reserve scrollbar space even before the tab starts scrolling.
+        room = self.size.width - self.styles.scrollbar_size_vertical - SECTION_SIDES
+        boxes = [box for box in self.query("LaunchSetting Checkbox") if box.display]
+        # The last checkbox's trailing space can extend past the row.
+        wanted = sum(cell_len(box.label.plain) + CHECKBOX_CELLS for box in boxes) + GAP * (len(boxes) - 1) - 1
+        beside = self.has_class("-described") or cell_len(LAUNCH_NAME) + GAP + wanted <= room
+        for row in self.query(LaunchSetting):
+            row.set_class(not beside, "-stacked")
+            row.set_class(wanted > room, "-wrapped")
 
     def _recompute(self) -> None:
-        """Derive every Settings widget from app state + per-env config."""
         app = self.app
 
         if self._rebuilding:
             return
 
         server_scoped = app.active_server is not None
-        if server_scoped != self.server_scoped:
-            self._rebuilding = True  # until it runs, these are the old layout's widgets
+        if server_scoped != self.has_server_section:
+            self._rebuilding = True
             self.refresh(recompose=True)
             return
 
-        self.disabled = app.settings_busy
+        env = app.current_env
+        env_settings = config.settings.from_env(env)
 
-        self.query_one("#select_vvmq_path", Button).disabled = not app.download_folder
-
-        # Hide both cells together to keep the rest of the grid aligned.
-        multi_server = servers.is_multi_server(app.current_env)
-        self.query_one("#select_clean_source", Button).display = multi_server
-        clean_source_input = self.query_one("#clean_source_input", Input)
-        clean_source_input.display = multi_server
-        clean_source_input.value = provision.clean_source()
-
-        # Only emu servers have patchers.
-        self.query_one("#launch_patcher", Checkbox).display = multi_server
-
-        sync_client_select(self, "client_select")
-        sync_server_select(self, "server_select")
+        locked = next((line for busy, line in LOCKED if getattr(app, busy)), "")
+        banner = self.query_one("#settings_locked", Label)
+        banner.display = bool(locked)
+        banner.update(locked)
+        self.query(".settings_section").exclude("#account_settings").set(disabled=bool(locked))
 
         if server_scoped:
-            self.query_one("#server_settings_grid").border_title = Content(
-                servers.server_label(app.active_server, app.current_env)
-            )
+            self.query_one("#server_settings").border_title = Content(
+                servers.server_label(app.active_server, env))
 
-        # EQ maps select - depends on eq_path
-        eq_maps_select = self.query_one("#eq_maps", Select)
-        eq_maps_select.disabled = not bool(app.eq_path)
+        self.query_one("#eq_path", FolderValue).path = env_settings.EQPATH or ""
+        self.query_one("#vvmq_path", FolderValue).path = utils.get_vvmq_path()
+        vvmq = env_settings.SPECIAL_RESOURCES[utils.get_current_vvmq_id()]
+        self.query_one("#vvmq_path_row").set_class(bool(vvmq.get("custom_path")), "-custom")
+        self.query_one("#dl_path", FolderValue).path = (
+            utils.get_current_download_folder() if app.download_folder else ""
+        )
+        self.query_one("#clean_source", FolderValue).path = provision.clean_source()
+        self.query_one("#select_vvmq_path", Button).disabled = not app.download_folder
 
-        # NavMesh switch - requires VVMQ path to be configured
-        self.query_one("#navmesh", Switch).disabled = not bool(utils.get_vvmq_path())
+        # Only RoF2 servers need a clean copy or a patcher.
+        multi_server = servers.is_multi_server(env)
+        self.query_one("#clean_source_row").display = multi_server
+        self.query_one("#launch_patcher", Checkbox).display = multi_server
 
-        # Environment-specific settings for the current env
-        settings_for_env = config.settings.from_env(app.current_env)
+        myseq_id = utils.get_current_myseq_id()
+        self.query_one("#maps_row", Setting).needs("" if app.eq_path else "Needs an EverQuest folder")
+        self.query_one("#myseq_row", Setting).needs("" if myseq_id else "Not for this client")
+        self.query_one("#launch_myseq", Checkbox).display = bool(myseq_id)
 
-        auto_run_vvmq_radio = self.query_one("#auto_run_vvmq", RadioSet)
-        with self.prevent(RadioSet.Changed):
-            set_tristate(auto_run_vvmq_radio, settings_for_env.get("AUTO_RUN_VVMQ"))
-
-        # Keep the per-env launch toggles from writing back during app sync.
-        enabled_targets = set(shortcuts.get_post_update_targets(app.current_env))
+        launching = set(shortcuts.get_post_update_targets(env))
+        # prevent() keeps these refreshes from saving the settings.
         with self.prevent(Checkbox.Changed):
             for value in shortcuts.POST_UPDATE_LABELS:
-                checkbox = self.query_one(f"#launch_{value}", Checkbox)
-                checkbox.value = value in enabled_targets
+                self.query_one(f"#launch_{value}", Checkbox).value = value in launching
 
-        # Setting a switch's value here saves it. prevent() keeps this a display-only refresh.
         with self.prevent(Switch.Changed):
-            navmesh_switch = self.query_one("#navmesh", Switch)
-            navmesh_switch.value = navmesh.is_navmesh_enabled()
-
-            ui_downloads_switch = self.query_one("#ui_downloads", Switch)
-            ui_downloads_switch.value = settings_for_env.get("UI_DOWNLOADS")
-
-            auto_update_switch = self.query_one("#auto_update", Switch)
-            auto_update_switch.value = utils.is_auto_update_enabled()
-
-            staff_switch = self.query_one("#staff_picks", Switch)
-            staff_switch.value = staff_picks_enabled(self.app.current_env)
-
-            self._update_myseq_display()
-
-        # Update inputs that depend on the current environment
-        dl_input = self.query_one("#dl_path_input", Input)
-        dl_input.value = utils.get_current_download_folder()
-
-        eq_input = self.query_one("#eq_path_input", Input)
-        eq_input.value = settings_for_env.EQPATH or ""
-
-        self._update_vvmq_path_display()
+            self.query_one("#navmesh", Switch).value = navmesh.is_navmesh_enabled()
+            self.query_one("#ui_downloads", Switch).value = env_settings.get("UI_DOWNLOADS")
+            self.query_one("#auto_update", Switch).value = utils.is_auto_update_enabled()
+            self.query_one("#staff_picks", Switch).value = staff_picks_enabled(env)
+            self.query_one("#myseq", Switch).value = myseq_enabled(env)
+            if sys.platform == "win32":
+                self.query_one("#desktop_shortcut", Switch).value = desktop_shortcut.get_shortcut_path().exists()
 
         with self.prevent(Select.Changed):
-            eq_maps_select.value = app.get_current_eq_maps_value()
+            self.query_one("#eq_maps", Select).value = app.get_current_eq_maps_value()
+
+        level = level_words(app)
+        self.query_one("#settings_username", Label).update(Content(app.username))
+        self.query_one("#settings_level", Label).update(level)
+        self.query_one("#account_who").display = bool(level)
+
+        self._fit()
 
     async def recompose(self) -> None:
+        await super().recompose()
+        self._rebuilding = False
         # Watchers can fire mid-teardown, after the children are gone.
-        try:
-            await super().recompose()
-        finally:
-            self._rebuilding = False
         if self.children:
             self._recompute()
-
-    def _refresh_desktop_shortcut(self) -> None:
-        """Sync the Desktop-shortcut switch to the filesystem (win32; no reactive source)."""
-        if sys.platform != "win32":
-            return
-        try:
-            shortcut_switch = self.query_one("#desktop_shortcut", Switch)
-        except Exception:
-            return
-        exists = desktop_shortcut.get_shortcut_path().exists()
-        if shortcut_switch.value != exists:
-            with self.prevent(Switch.Changed):
-                shortcut_switch.value = exists
-
-    def _update_vvmq_path_display(self) -> None:
-        """Update the VVMQ path input based on the current environment."""
-        vvmq_path = utils.get_vvmq_path()
-        vvmq_input_widget = self.query_one("#vvmq_path_input", Input)
-        if vvmq_path:
-            vvmq_input_widget.value = vvmq_path
-            vvmq_input_widget.disabled = False
-        else:
-            vvmq_input_widget.value = "VVMQ not found for this client."
-            vvmq_input_widget.disabled = True
-
-    def _update_myseq_display(self) -> None:
-        """Update the MySEQ switch based on current environment and availability."""
-        myseq_switch = self.query_one("#myseq", Switch)
-        myseq_id = utils.get_current_myseq_id()
-        if myseq_id:
-            myseq_opt_in = (
-                config.settings.from_env(self.app.current_env)
-                .SPECIAL_RESOURCES[myseq_id]["opt_in"]
-            )
-            myseq_switch.value = myseq_opt_in
-            myseq_switch.disabled = False
-        else:
-            myseq_switch.disabled = True
-            myseq_switch.value = False
 
     #
     # Event handlers for widgets on this tab
     #
 
-    @on(Input.Submitted, "#dl_path_input, #eq_path_input, #vvmq_path_input, #clean_source_input")
-    def handle_path_submitted(self, event: Input.Submitted) -> None:
-        self.app.handle_input_update(event.input.id, event.input.value.strip())
+    @on(Button.Pressed, "#select_eq_path, #select_dl_path, #select_vvmq_path")
+    def handle_change_folder_pressed(self, event: Button.Pressed) -> None:
+        key = event.button.id.removeprefix("select_")
+        start = utils.nearest_dir(self.query_one(f"#{key}", FolderValue).path)
+
+        def picked(path: Path | None) -> None:
+            self.app.update_selected_directory(path, getattr(self.app, f"set_{key}"))
+            self._recompute()  # The VVMQ path isn't reactive.
+
+        self.app.push_screen(FolderPicker(location=start), callback=picked)
+
+    @on(Button.Pressed, "#default_vvmq_path")
+    def handle_default_pressed(self, event: Button.Pressed) -> None:
+        self.app.set_vvmq_path("")
+        self._recompute()
+        self.query_one("#select_vvmq_path").focus()  # Resetting hides the Default button.
+
+    @on(Button.Pressed, "#select_clean_source")
+    @work
+    async def handle_change_source_pressed(self) -> None:
+        path = await pick_clean_source(self.app, provision.clean_source())
+        if path:
+            self.app.set_clean_source(path)
+            self._recompute()
 
     @on(Switch.Changed, "#myseq")
     def handle_myseq_changed(self, event: Switch.Changed) -> None:
-        self.app.handle_toggle_myseq(event.value)
+        env = self.app.current_env
+        myseq_id = utils.get_current_myseq_id()
+        config.update_setting(['SPECIAL_RESOURCES', myseq_id, 'opt_in'], event.value, env=env)
+        self.app.forget_update_count()
+        state = "enabled" if event.value else "disabled"
+        self.app.notify(f"MySEQ for {config.ENVS[env]} is now {state}")
 
     @on(Switch.Changed, "#staff_picks")
     def handle_staff_picks_changed(self, event: Switch.Changed) -> None:
-        self.app.handle_toggle_staff_picks(event.value)
+        """Opt every staff pick for this client in or out."""
+        env = self.app.current_env
+        current_specials = config.settings.from_env(env).SPECIAL_RESOURCES
+        for rid in get_staff_pick_ids_for_env(env):
+            if current_specials[rid].get("opt_in", False) != event.value:
+                config.update_setting(['SPECIAL_RESOURCES', rid, 'opt_in'], event.value, env=env)
+
+        self.app.forget_update_count()
+        state = "enabled" if event.value else "disabled"
+        self.app.notify(f"Staff picks for {config.ENVS[env]} are now {state}")
 
     @on(Switch.Changed, "#navmesh, #ui_downloads, #auto_update")
     def handle_setting_switch_changed(self, event: Switch.Changed) -> None:
         setting, name = SWITCH_SETTINGS[event.switch.id]
         env = self.app.current_env
         config.update_setting([setting], event.value, env=env)
+        if setting != "AUTO_UPDATE":  # Scheduling doesn't affect the download count.
+            self.app.forget_update_count()
         state = "enabled" if event.value else "disabled"
         self.app.notify(f"{name} for {config.ENVS[env]} are now {state}")
 
     @on(Switch.Changed, "#desktop_shortcut")
     def handle_desktop_shortcut_changed(self, event: Switch.Changed) -> None:
-        self.app.handle_toggle_desktop_shortcut(event.value)
-
-    @on(RadioSet.Changed, "#auto_run_vvmq")
-    def handle_auto_run_vvmq_changed(self, event: RadioSet.Changed) -> None:
-        self.app.handle_toggle_auto_run_vvmq(TRISTATE_VALUES[event.index])
+        """Create or remove the Desktop shortcut."""
+        if event.value:
+            shortcut_path = desktop_shortcut.create_shortcut()
+            self.app.notify(f"Desktop shortcut created: {shortcut_path}", markup=False)
+        else:
+            desktop_shortcut.remove_shortcut()
+            self.app.notify("Desktop shortcut removed.")
 
     @on(Select.Changed, "#eq_maps")
     def handle_eq_maps_changed(self, event: Select.Changed) -> None:
-        if event.value != self.app.get_current_eq_maps_value():
-            self.app.update_eq_maps_settings(event.value)
+        self.app.update_eq_maps_settings(event.value)
 
-    @on(Select.Changed, "#client_select")
-    def handle_client_select_changed(self, event: Select.Changed) -> None:
-        if event.select.has_focus_within:  # not a rebuilt dropdown announcing its value
-            self.app.handle_client_selected(event.value)
-
-    @on(Select.Changed, "#server_select")
-    def handle_server_select_changed(self, event: Select.Changed) -> None:
-        if event.select.has_focus_within:
-            self.app.handle_server_selected(event.value)
-
-    @on(Checkbox.Changed, "#post_update_launch Checkbox")
+    @on(Checkbox.Changed, "LaunchSetting Checkbox")
     def handle_launch_toggle_changed(self, event: Checkbox.Changed) -> None:
-        self.app.handle_toggle_post_update_launch(
-            event.checkbox.id.removeprefix("launch_"), event.value)
+        app, env = self.app, self.app.current_env
+        target, enabled = event.checkbox.id.removeprefix("launch_"), event.value
+        targets = shortcuts.get_post_update_targets(env)
+        if enabled and target not in targets:
+            targets.append(target)
+        elif not enabled and target in targets:
+            targets.remove(target)
+        else:
+            return  # already in desired state
+
+        config.update_setting(["POST_UPDATE_LAUNCH", "targets"], targets, env=env)
+        # Older configs had a single "target".
+        if config.settings.from_env(env).get("POST_UPDATE_LAUNCH", {}).get("target"):
+            config.update_setting(["POST_UPDATE_LAUNCH", "target"], None, env=env)
+
+        custom = target == "custom"
+        name = "Your custom command" if custom else shortcuts.POST_UPDATE_LABELS[target]
+        will = "will" if enabled else "won't"
+        where = " Set it in settings.local.toml." if enabled and custom else ""
+        app.notify(f"{name} {will} start with Very Vanilla MQ.{where}")
+
+        if enabled and target == "myseq":
+            if app.auto_run_vvmq() != "always":
+                app.notify("RedGuides strongly recommends using MySEQ only with MQ.", severity="warning")

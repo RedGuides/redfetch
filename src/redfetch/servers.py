@@ -18,7 +18,7 @@ SERVER_SLUG_RE = re.compile(r"[a-z0-9_-]+")
 # Where the bare setup parks its values while a named server holds the slots.
 GENERIC_SNAPSHOT_KEY = "GENERIC"
 
-# reserved so a user server can never shadow the generic "any emu server"
+# Reserved so a user server can never shadow "Any RoF2 server".
 BARE_SETUP_TOKEN = "none"
 
 # CLI words ("none", "add") no server may be named after.

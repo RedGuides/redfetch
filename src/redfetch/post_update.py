@@ -32,7 +32,6 @@ class PostUpdateSurface(Protocol):
     def notify(self, message: str, *, error: bool = False) -> None: ...
     async def confirm_restart(self) -> bool: ...
     async def ask_cold_start(self) -> ColdStartChoice: ...
-    def auto_run_persisted(self, value: str) -> None: ...  # Refresh UI state; the write already happened.
     async def wait_for_eq_close(self) -> bool: ...
 
 
@@ -126,7 +125,6 @@ async def _cold_start_consent(surface: PostUpdateSurface) -> bool:
     if choice in ("always", "never"):
         config.update_setting(["AUTO_RUN_VVMQ"], choice)
         surface.notify(f"Updated settings to {choice} start MacroQuest after an update run.")
-        surface.auto_run_persisted(choice)
     elif choice == "no":
         surface.notify("Not starting MacroQuest.")
     return choice in ("yes", "always")

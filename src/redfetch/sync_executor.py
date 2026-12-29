@@ -72,7 +72,7 @@ async def _do_download(
             ui_lua_path=action.ui_lua_path,
             require_zip=action.artifact.offsite,
         )
-    except asyncio.CancelledError:
+    except (asyncio.CancelledError, httpx.TransportError):
         raise
     except Exception as exc:
         return False, str(exc)
@@ -104,7 +104,6 @@ async def execute_plan(
         result.items[action.target_key] = _make_item(action, outcome, version=version)
         if action.action == "skip":
             satisfied.add(action.target_key)
-        emit(("done", action.resource_id, outcome))
 
     download_actions = {
         k: a for k, a in execution_plan.actions.items() if a.action == "download"
@@ -141,8 +140,17 @@ async def execute_plan(
                 return
 
             async with sem:
-                emit(("start", action.resource_id, action.title))
-                ok, error_detail = await _do_download(client, action)
+                # Another download may have exhausted its retries while this one waited.
+                if result.lost_connection:
+                    ok, error_detail = False, None
+                else:
+                    emit(("start", action.resource_id, action.title))
+                    try:
+                        ok, error_detail = await _do_download(client, action)
+                    except httpx.TransportError as exc:
+                        ok, error_detail = False, str(exc)
+                        if not action.artifact.offsite:  # An offsite outage shouldn't stop other downloads.
+                            result.lost_connection = True
 
             if ok:
                 result.items[key] = _make_item(
@@ -170,7 +178,7 @@ async def execute_plan(
         """Downloads external links one at a time with a gap for their puny servers"""
         async with net.new_unauth_client() as offsite_client:
             for n, key in enumerate(link_keys):
-                if n:
+                if n and not result.lost_connection:
                     await asyncio.sleep(OFFSITE_GAP)
                 await run_one(key, offsite_client)
 

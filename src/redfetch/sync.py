@@ -61,14 +61,29 @@ def vvmq_was_updated(execution_result: ExecutionResult, vvmq_id: str | None) -> 
     )
 
 
+def _vvmq_installed(vvmq_id: str, local_snapshot: LocalSnapshot) -> bool:
+    """True when redfetch installed Very Vanilla MQ here. A build from elsewhere doesn't count."""
+    vvmq_row = local_snapshot.install_targets.get(make_root_target_key(vvmq_id))
+    return bool(vvmq_row and vvmq_row.version_local)  # a reset leaves 0 even if it was never installed
+
+
+def vvmq_needs_level_2(execution_plan: ExecutionPlan, local_snapshot: LocalSnapshot) -> bool:
+    """True when the Very Vanilla MQ that redfetch installed is held back for want of level 2."""
+    vvmq_id = utils.get_current_vvmq_id()
+    held_back = any(
+        action.resource_id == vvmq_id and action.action == "block" and action.reason == "needs_level_2"
+        for action in execution_plan.actions.values()
+    )
+    return held_back and _vvmq_installed(vvmq_id, local_snapshot)
+
+
 def _level_2_line(resource_ids: set[str], local_snapshot: LocalSnapshot) -> str:
     """One line for everything a full run skipped for want of level 2."""
     count = len(resource_ids)
     vvmq_id = utils.get_current_vvmq_id()
     if vvmq_id not in resource_ids:
         return "1 resource needs level 2." if count == 1 else f"{count} resources need level 2."
-    vvmq_row = local_snapshot.install_targets.get(make_root_target_key(vvmq_id))
-    if vvmq_row and vvmq_row.version_local:  # a reset leaves 0 even if it was never installed
+    if _vvmq_installed(vvmq_id, local_snapshot):
         others = {1: "", 2: " and 1 other"}.get(count, f" and {count - 1} others")
         return f"Very Vanilla MQ{others} won't update without level 2."
     if count == 1:
@@ -226,7 +241,7 @@ async def sync(
     _print_plan_summary(execution_plan, local_snapshot, resource_ids=resource_ids)
 
     if on_event:
-        on_event(("total", len(execution_plan.actions), None))
+        on_event(("total", execution_plan.action_counts()["download"], None))
 
     execution_result = await sync_executor.execute_plan(
         headers=headers,
@@ -265,7 +280,11 @@ async def sync(
         execution_result, utils.get_current_vvmq_id(config.settings.ENV)
     )
 
-    if execution_result.has_errors():
+    if execution_result.lost_connection:
+        done = sum(item.outcome == "downloaded" for item in execution_result.items.values())
+        total = execution_plan.action_counts()["download"]
+        print(f"Lost connection to RedGuides. {done} of {total} updated. Try again when you're back online.")
+    elif execution_result.has_errors():
         errored_items = [
             item
             for item in execution_result.items.values()
@@ -288,6 +307,8 @@ async def sync(
     return SyncOutcome(
         success=success,
         vvmq_updated=vvmq_updated,
+        vvmq_needs_level_2=vvmq_needs_level_2(execution_plan, local_snapshot),
+        status="no_connection" if execution_result.lost_connection else None,
         execution_plan=execution_plan,
         execution_result=execution_result,
     )
@@ -311,7 +332,7 @@ def force_easyfind_emu_mode() -> None:
             return
         settings["IgnoreZoneConnectionData"] = True
         config.atomic_write_text(path, yaml.safe_dump(settings, sort_keys=False))
-        print("EasyFind: set IgnoreZoneConnectionData to true for emu servers.")
+        print("EasyFind: set IgnoreZoneConnectionData to true for RoF2 servers.")
     except Exception as exc:
         print(f"EasyFind config warning: {exc}")  # never fails the sync
 
@@ -346,18 +367,19 @@ async def run_sync(
                 if resource_ids is None:
                     from redfetch import navmesh
 
-                    try:
-                        await navmesh.sync_navmeshes(
-                            db_path,
-                            on_event=on_event,
-                        )
-                    except Exception as exc:
-                        # A navmesh failure must never fail the full sync
-                        print(f"navmesh sync warning: {exc}")
+                    if result.status != "no_connection":
+                        try:
+                            await navmesh.sync_navmeshes(
+                                db_path,
+                                on_event=on_event,
+                            )
+                        except Exception as exc:
+                            # A navmesh failure must never fail the full sync
+                            print(f"navmesh sync warning: {exc}")
 
                     force_easyfind_emu_mode()
 
                 return result
     except (KeyboardInterrupt, asyncio.CancelledError):
-        print("Download cancelled by user.")
+        print("Download canceled by user.")
         return SyncOutcome(success=False, status="cancelled")

@@ -1,6 +1,5 @@
 """Planner-level tests for execution eligibility and blocking."""
 
-import asyncio
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
@@ -156,7 +155,7 @@ def test_plan_blocks_special_resource_when_user_lacks_access():
     assert action.reason == "access_denied"
 
 
-def test_sync_aborts_before_execution_when_discovery_fails(tmp_path):
+async def test_sync_aborts_before_execution_when_discovery_fails(tmp_path):
     db_path = str(tmp_path / "queue_rules.db")
     with patch(
         "redfetch.sync.store.load_local_snapshot",
@@ -175,7 +174,7 @@ def test_sync_aborts_before_execution_when_discovery_fails(tmp_path):
         new=AsyncMock(),
     ) as execute_mock:
         with pytest.raises(RuntimeError, match="metadata exploded"):
-            asyncio.run(sync.sync(db_path, headers={}, resource_ids=None))
+            await sync.sync(db_path, headers={}, resource_ids=None)
 
     assert execute_mock.await_count == 0
 
@@ -228,7 +227,7 @@ def test_plan_blocks_dependency_when_parent_is_blocked():
     assert child_action.reason == "parent_blocked"
 
 
-def test_targeted_sync_returns_false_when_dependency_in_requested_closure_is_blocked(tmp_path):
+async def test_targeted_sync_returns_false_when_dependency_in_requested_closure_is_blocked(tmp_path):
     db_path = str(tmp_path / "queue_rules.db")
     root = root_target("151", title="Requested Root")
     root.sources.add("explicit")
@@ -286,12 +285,12 @@ def test_targeted_sync_returns_false_when_dependency_in_requested_closure_is_blo
         "redfetch.sync.store.record_installed_state",
         new=AsyncMock(),
     ):
-        ok = asyncio.run(sync.sync(db_path, headers={}, resource_ids=["151"]))
+        ok = await sync.sync(db_path, headers={}, resource_ids=["151"])
 
     assert ok.success is False
 
 
-def test_targeted_sync_returns_true_when_requested_closure_only_untracks_stale_dependency(tmp_path):
+async def test_targeted_sync_returns_true_when_requested_closure_only_untracks_stale_dependency(tmp_path):
     db_path = str(tmp_path / "queue_rules.db")
     root = root_target("151", title="Requested Root")
     root.sources.add("explicit")
@@ -353,7 +352,7 @@ def test_targeted_sync_returns_true_when_requested_closure_only_untracks_stale_d
         "redfetch.sync.store.record_installed_state",
         new=AsyncMock(),
     ):
-        ok = asyncio.run(sync.sync(db_path, headers={}, resource_ids=["151"]))
+        ok = await sync.sync(db_path, headers={}, resource_ids=["151"])
 
     assert ok.success is True
 
@@ -507,6 +506,17 @@ def test_the_level_2_line_reads_right_at_any_count(ids, lapsed, expected):
     assert sync._level_2_line(ids, _installed(VVMQ) if lapsed else LocalSnapshot()) == expected
 
 
+@pytest.mark.parametrize("level, local, held_back", [
+    (1, _installed(VVMQ), True),
+    (1, _installed(VVMQ, version=0), False),  # never installed, so nothing of theirs is out of date
+    (1, LocalSnapshot(), False),
+    (2, _installed(VVMQ), False),
+])
+def test_only_a_lapsed_level_2_has_very_vanilla_held_back(level, local, held_back):
+    """The TUI says so after an update, where it used to say everything had updated."""
+    assert sync.vvmq_needs_level_2(_plan(level=level, local=local), local) is held_back
+
+
 # --- nothing installed -----------------------------------------------------------
 
 BLOCKED, SKIPPED = ("block", "needs_level_2"), ("skip", "already_current")
@@ -520,24 +530,67 @@ def test_a_plan_without_a_download_or_a_skip_has_nothing_installed(decisions, no
     assert _plan_with(*decisions).nothing_installed() is nothing
 
 
-@pytest.mark.parametrize("decisions, last_line", [
-    ((BLOCKED,), sync.NOTHING_TO_UPDATE),
-    ((BLOCKED, SKIPPED), "All resources are up-to-date; no downloads were necessary."),
-])
-def test_a_run_with_nothing_installed_says_what_to_do(capsys, decisions, last_line):
-    """A level 1 member with no maps and nothing watched was told everything is up to date,
-    when nothing of theirs was ever installed."""
+async def _sync(*decisions, executed=None, **kwargs):
+    """Run a sync of a plan with these decisions, with nothing fetched and nothing recorded."""
     prepared = PreparedSync(
         DesiredSet(mode="full"), RemoteSnapshot(), LocalSnapshot(), _plan_with(*decisions), SyncInfo(),
     )
     with patch(
         "redfetch.sync.prepare_sync", new=AsyncMock(return_value=prepared),
     ), patch(
-        "redfetch.sync.sync_executor.execute_plan", new=AsyncMock(return_value=ExecutionResult()),
+        "redfetch.sync.sync_executor.execute_plan", new=AsyncMock(return_value=executed or ExecutionResult()),
     ), patch(
         "redfetch.sync.store.record_installed_state", new=AsyncMock(),
     ):
-        outcome = asyncio.run(sync.sync("db", headers={}))
+        return await sync.sync("db", headers={}, **kwargs)
 
-    assert outcome.success
+
+@pytest.mark.parametrize("decisions, last_line", [
+    ((BLOCKED,), sync.NOTHING_TO_UPDATE),
+    ((BLOCKED, SKIPPED), "All resources are up-to-date; no downloads were necessary."),
+])
+async def test_a_run_with_nothing_installed_says_what_to_do(capsys, decisions, last_line):
+    """A level 1 member with no maps and nothing watched was told everything is up to date,
+    when nothing of theirs was ever installed."""
+    assert (await _sync(*decisions)).success
     assert capsys.readouterr().out.splitlines()[-1] == last_line
+
+
+# --- progress events ---------------------------------------------------------------
+
+DOWNLOAD = ("download", "outdated")
+
+
+async def test_lost_connection_reports_how_far_it_got(capsys):
+    outcomes = {"/1/": "downloaded", "/2/": "error", "/3/": "error"}
+    executed = ExecutionResult(lost_connection=True, items={
+        key: ExecutionResultItem(target_key=key, resource_id=key.strip("/"), outcome=outcome, reason="outdated")
+        for key, outcome in outcomes.items()
+    })
+
+    outcome = await _sync(DOWNLOAD, DOWNLOAD, DOWNLOAD, executed=executed)
+
+    assert outcome.status == "no_connection"
+    assert capsys.readouterr().out.splitlines()[-1] == (
+        "Lost connection to RedGuides. 1 of 3 updated. Try again when you're back online.")
+
+
+async def test_the_total_counts_what_will_download():
+    """Skips and blocks are over at once. Counted in, they had the progress most of the
+    way along before the first download began."""
+    events = []
+    await _sync(BLOCKED, SKIPPED, DOWNLOAD, on_event=events.append)
+
+    assert events == [("total", 1, None)]
+
+
+async def test_only_a_download_reports_when_its_done():
+    plan = _plan_with(BLOCKED, SKIPPED, DOWNLOAD)  # with no file to fetch, the download fails
+    events = []
+    result = await sync.sync_executor.execute_plan(
+        headers={}, desired_set=DesiredSet(mode="full"), remote_snapshot=RemoteSnapshot(),
+        execution_plan=plan, on_event=events.append,
+    )
+
+    assert events == [("done", "3", "error")]
+    assert [item.outcome for item in result.items.values()] == ["blocked", "skipped", "error"]

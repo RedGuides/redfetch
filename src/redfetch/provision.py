@@ -37,7 +37,7 @@ _TICK_SECONDS = 0.1  # report progress at most this often, not on every 1 MB chu
 # Free space that must remain after the copy.
 FREE_SPACE_CUSHION = 1024 ** 3
 
-# One clean source serves every emu server, so it's saved under EMU, not per server.
+# One clean source serves every RoF2 server, so it's saved under EMU, not per server.
 SOURCE_ENV = "EMU"
 SOURCE_KEY = "CLEAN_SOURCE"
 
@@ -356,8 +356,8 @@ def validate_destination(destination: Path, source: Path) -> None:
         raise ProvisionError(f"Couldn't read {destination}: {exc}") from exc
     if occupied:
         raise ProvisionError(
-            f"{destination} already has files in it. If that's an EverQuest install, add "
-            'it with "use an existing folder" instead.'
+            f"{destination} already has files in it. If this is an existing EverQuest "
+            "installation, add it without copying."
         )
 
 
@@ -440,7 +440,7 @@ def _copy_stream(reader, writer, label: str, tick, is_cancelled) -> int:
     copied = 0
     while True:
         if is_cancelled():
-            raise ProvisionCancelled("Setup was cancelled, so nothing was created.")
+            raise ProvisionCancelled("Setup was canceled, so nothing was created.")
         chunk = reader.read(_COPY_CHUNK)
         if not chunk:
             return copied

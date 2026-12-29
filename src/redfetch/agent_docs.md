@@ -2,7 +2,7 @@
 
 redfetch installs and updates EverQuest resources (Very Vanilla MacroQuest,
 scripts, plugins, maps, UIs) from RedGuides. If you're a clanker, you're probably 
-here to diagnose an update problem, add an emu server, or change a setting 
+here to diagnose an update problem, add a RoF2 server, or change a setting
 the UI doesn't surface. redfetch is an open source python script, so you can
 reference the source code from pypi or github.
 
@@ -43,8 +43,8 @@ One name can be several ids — Very Vanilla MQ is a different id per client
   - Linux: `~/.config/redfetch`
   - macOS: `~/Library/Application Support/redfetch`
 - The `REDFETCH_CONFIG_DIR` environment variable is NOT an override.
-- Sections are per-client: `[LIVE]`, `[TEST]`, `[EMU]`, plus `[DEFAULT]` for
-  all clients and `[EMU.SERVERS.<slug>]` per emu server. `[DEFAULT]` is
+- Sections are per-client: `[LIVE]`, `[TEST]`, `[EMU]` (RoF2), plus `[DEFAULT]` for
+  all clients and `[EMU.SERVERS.<slug>]` per RoF2 server. `[DEFAULT]` is
   hand-edit only — `redfetch config` writes per-client sections
   (`--client` rejects DEFAULT).
 - redfetch regenerates the file on every save, keeping only deltas from the
@@ -57,10 +57,11 @@ One name can be several ids — Very Vanilla MQ is a different id per client
     redfetch config <PATH>                       # print the current value
     redfetch config <PATH> <VALUE>...            # set it
     redfetch config <PATH> --add X --remove Y    # edit a list setting
-    redfetch config <PATH> <VALUE> --client EMU  # target a specific client
+    redfetch config <PATH> <VALUE> --client RoF2  # target a specific client
 
 `<PATH>` is dot-separated and never includes the client section — pick the
-client with `--client LIVE|TEST|EMU` (default: the user's active client).
+client with `--client LIVE|TEST|RoF2` (default: the user's active client).
+The CLI also accepts `EMU` for RoF2. Settings files always use `[EMU]`.
 Reading an unset path prints `<PATH> is not set for <client>` and exits 1 —
 that means "no value", not a broken command.
 
@@ -121,7 +122,7 @@ they want to protect (1); a whole resource, opting out (2). Confirm when unsure.
 resources with `opt_in = true` (staff picks ship that way). A
 `SPECIAL_RESOURCES.<id>` entry with `opt_in = false` blocks the resource even
 if watched or licensed. Very Vanilla MQ is a different id per client — 1974
-(LIVE), 2218 (TEST), 60 (EMU). MySEQ's `SPECIAL_RESOURCES` entries are its
+(LIVE), 2218 (TEST), 60 (RoF2). MySEQ's `SPECIAL_RESOURCES` entries are its
 client-specific offset resources — 151 (LIVE), 164 (TEST) — and each ships
 MySEQ itself (1865) as a dependency. Configure 151/164 (with `--client`),
 never 1865 directly.
@@ -129,7 +130,7 @@ never 1865 directly.
 ## Diagnosis toolkit
 
 - `redfetch status` — active client/server plus resolved paths; add
-  `--client EMU` for another client. Only opted-in special resources are
+  `--client RoF2` for another client. Only opted-in special resources are
   listed — an `opt_in = false` resource (e.g. MySEQ's 151) won't appear.
 - `redfetch list` — the local cache: downloaded resources with ids and titles.
 - `redfetch check` — non-interactive update check; prints nothing. Writes
@@ -148,7 +149,7 @@ never 1865 directly.
 - Auth is fixed in a browser, never by you: on `needs_login` or
   `not_configured`, have the user run `redfetch` interactively. Level 2 and
   licenses are bought at redguides.com — nothing to fix locally.
-- `redfetch client LIVE|TEST|EMU` — switch the active client persistently
+- `redfetch client LIVE|TEST|RoF2` — switch the active client persistently
   (`--client` on other commands is per-run).
 - Clear the cache (usual fix for stale/stuck updates): `redfetch update
   --force` clears and re-downloads everything (ask first); `redfetch reset`
@@ -163,9 +164,12 @@ There are no log files. Errors print to the terminal (stderr) — rerun the
 failing command and read its output. A crashing `redfetch.exe` also shows the
 traceback in a Windows dialog.
 
-## Adding an emu server
+## Adding a RoF2 server
 
-When the user pastes emu server info, translate it to:
+redfetch supports emulator servers that use the May 2013 Rain of Fear client
+(RoF2). Don't assume every emulator server uses RoF2.
+
+When the user pastes RoF2 server info, translate it to:
 
     redfetch server add <name> --eqpath <EverQuest folder>
         [--label "Display Name"] [--patcher-url <zip url>] [--patcher-exe <exe>]
@@ -178,16 +182,15 @@ For a server redfetch already knows, leave off `--label`, `--guide` and `--short
 
 Per-server settings are just the EverQuest folder plus the two map packs —
 Brewall's (153) and Good's (303), each `opt_in`/`custom_path`; everything
-else in the EMU client is shared across servers. Maps and UIs install under
+else in the RoF2 client is shared across servers. Maps and UIs install under
 that server's EQ folder (`<eqpath>/maps`, `<eqpath>/uifiles`); a server with
 no EQ folder gets no maps or UIs. Plugins don't
-install on TEST or EMU.
+install on TEST or RoF2. Use `redfetch server none` to return to "Any RoF2 server".
 
 ## Provisioning a server's EverQuest folder
 
-Emu servers run the 2013 "Rain of Fear 2" (RoF2) client, so each server a user plays
-on needs its own untouched copy. If the user doesn't have a folder for the server
-yet, redfetch can create one from their clean RoF2 copy (details below):
+Each RoF2 server needs its own EverQuest folder. If the user doesn't have one
+yet, redfetch can create it from their clean RoF2 copy (details below):
 
     redfetch provision <server> [--source <zip|iso|folder>] [--destination <folder>]
 
@@ -206,7 +209,7 @@ Before running it:
 
 `--source` is optional once redfetch has remembered one, so check first:
 
-    redfetch config CLEAN_SOURCE --client EMU
+    redfetch config CLEAN_SOURCE --client RoF2
 
 If that prints a path, use it. Otherwise ask the user, most know where they
 put their own archive. It can be a `.zip`, an `.iso`, optical drive or a folder that 
@@ -217,7 +220,7 @@ it must be the old RoF2 client.
 
 The first `--source` you pass is remembered as `CLEAN_SOURCE` for next time.
 A later `--source` is used for that run only. To replace the remembered one,
-`redfetch config CLEAN_SOURCE <path> --client EMU`.
+`redfetch config CLEAN_SOURCE <path> --client RoF2`.
 
 ## MacroQuest usage
 

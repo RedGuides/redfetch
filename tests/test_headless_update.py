@@ -17,6 +17,8 @@ from redfetch.sync_types import (
     SyncOutcome,
 )
 
+REAL_API_HEADERS = main.auth.get_api_headers
+
 
 def _action(resource_id, *, reason="outdated", action="download", title=None, remote_version=None,
             remote_version_string=None):
@@ -157,6 +159,14 @@ def test_no_credentials_writes_needs_login_no_browser(headless_env):
     assert on_disk["auto_update"] is True
     assert on_disk["updates"]["items"] == []
     assert headless_env.spawned == []  # no self-update without a clean run
+
+
+def test_token_refresh_503_skips_status_write(headless_env, login_to_renew, redguides_failing):
+    # A 503 shouldn't trigger a login prompt in MacroQuest.
+    headless_env.monkeypatch.setattr(main.auth, "get_api_headers", REAL_API_HEADERS)
+
+    assert _run_headless() == 1
+    assert not (headless_env.tmp_path / update_status.UPDATE_STATUS_FILENAME).exists()
 
 
 def test_midrun_refresh_failure_writes_needs_login(headless_env):

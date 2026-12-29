@@ -9,6 +9,7 @@ from urllib.parse import urlparse
 
 # Local
 from redfetch import config
+from redfetch import net
 
 #
 # path functions
@@ -127,7 +128,9 @@ def set_eq_maps(choice: str | None) -> None:
         config.update_setting(["SPECIAL_RESOURCES", resource_id, "opt_in"], choice in (name, "all"))
 
 
-UI_CATEGORY_URL = "https://www.redguides.com/community/resources/categories/user-interfaces.29/"
+WATCHED_URL = f"{net.BASE_URL}/watched/resources"
+SIGNUP_URL = f"{net.BASE_URL}/amember-sso/?to=signup"
+UI_CATEGORY_URL = f"{net.BASE_URL}/resources/categories/user-interfaces.29/"
 
 
 def maps_offer_wanted() -> bool:
@@ -201,6 +204,39 @@ def dx9_notice_wanted() -> bool:
 def dismiss_dx9_notice() -> None:
     """Silence the DX9 warning for good."""
     config.update_setting(["DX9_NOTICE_DISMISSED"], True)
+
+
+WINDOWS_TERMINAL_GUIDE_URL = f"{net.BASE_URL}/threads/redfetch.92998/post-634938"
+
+
+def in_old_console() -> bool:
+    """True when the window is the classic Windows console, not Windows Terminal or another terminal."""
+    if sys.platform != "win32":
+        return False
+    import win32console  # pywin32; Windows-only
+    import win32gui
+
+    window = win32console.GetConsoleWindow()
+    # Terminals use another window class, or keep this one hidden.
+    return (
+        bool(window)
+        and win32gui.GetClassName(window) == "ConsoleWindowClass"
+        and bool(win32gui.IsWindowVisible(window))
+    )
+
+
+def terminal_offer_wanted() -> bool:
+    """True when redfetch.exe is in the old console and the offer hasn't been dismissed."""
+    return (
+        not config.active_settings().get("TERMINAL_OFFERED")
+        and config.own_pyapp_exe() is not None
+        and in_old_console()
+    )
+
+
+def dismiss_terminal_offer() -> None:
+    """Never offer Windows Terminal again, on any client."""
+    config.update_setting(["TERMINAL_OFFERED"], True, env="DEFAULT")
 
 
 def ensure_cooked_console() -> None:

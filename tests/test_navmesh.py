@@ -1,13 +1,14 @@
 """Tests for navmesh manifest sourcing and sync selection."""
-import asyncio
 import hashlib
 import os
 import sqlite3
+from unittest.mock import AsyncMock
 
 import httpx
 
 from conftest import _install_macroquest, _install_settings
-from redfetch import navmesh, net
+from redfetch import navmesh, net, sync
+from redfetch.sync_types import SyncOutcome
 
 
 MQMESH_URL = "https://mqmesh.com/updater.json"
@@ -128,7 +129,7 @@ def _patch_network(monkeypatch, manifest, remote_bytes, downloaded):
     monkeypatch.setattr(navmesh, "download_file_async", fake_download)
 
 
-def test_manifest_drives_the_download_list(tmp_path, monkeypatch):
+async def test_manifest_drives_the_download_list(tmp_path, monkeypatch):
     """Only hash-mismatched meshes download; malformed zone entries are ignored."""
     navmesh_dir = _install_sync_env(tmp_path, monkeypatch)
     db_path = _make_db(tmp_path)
@@ -144,7 +145,7 @@ def test_manifest_drives_the_download_list(tmp_path, monkeypatch):
     _patch_network(monkeypatch, manifest, remote, downloaded)
     events: list[tuple] = []
 
-    ok = asyncio.run(navmesh.sync_navmeshes(db_path, on_event=events.append))
+    ok = await navmesh.sync_navmeshes(db_path, on_event=events.append)
 
     assert ok is True
     assert downloaded == ["crushbone.navmesh"]
@@ -158,7 +159,7 @@ def test_manifest_drives_the_download_list(tmp_path, monkeypatch):
     assert row == (_md5(remote["crushbone"]),)  # stored lowercased
 
 
-def test_protected_meshes_are_never_replaced(tmp_path, monkeypatch):
+async def test_protected_meshes_are_never_replaced(tmp_path, monkeypatch):
     local = """
 [EMU.PROTECTED_FILES_BY_RESOURCE]
 navmesh = ["gfaydark.navmesh"]
@@ -172,14 +173,14 @@ navmesh = ["gfaydark.navmesh"]
     downloaded: list[str] = []
     _patch_network(monkeypatch, _manifest_for(remote), remote, downloaded)
 
-    ok = asyncio.run(navmesh.sync_navmeshes(db_path))
+    ok = await navmesh.sync_navmeshes(db_path)
 
     assert ok is True
     assert downloaded == []
     assert (navmesh_dir / "gfaydark.navmesh").read_bytes() == b"my hand-tuned mesh"
 
 
-def test_zone_names_that_arent_file_names_are_skipped(tmp_path, monkeypatch):
+async def test_zone_names_that_arent_file_names_are_skipped(tmp_path, monkeypatch):
     """The manifest names the file, so a zone like ../x would write outside the folder."""
     _install_sync_env(tmp_path, monkeypatch)
     db_path = _make_db(tmp_path)
@@ -188,7 +189,7 @@ def test_zone_names_that_arent_file_names_are_skipped(tmp_path, monkeypatch):
     downloaded: list[str] = []
     _patch_network(monkeypatch, _manifest_for(remote), remote, downloaded)
 
-    assert asyncio.run(navmesh.sync_navmeshes(db_path)) is True
+    assert await navmesh.sync_navmeshes(db_path) is True
     assert downloaded == ["gfaydark.navmesh"]
 
 
@@ -211,28 +212,56 @@ def _serve_meshes(monkeypatch, remote, dead=()):
     return requests
 
 
-def test_meshes_download_on_the_unauth_client(tmp_path, monkeypatch):
+async def test_meshes_download_on_the_unauth_client(tmp_path, monkeypatch):
     """Meshes come from other sites, so they use the client that carries no credentials."""
     _install_sync_env(tmp_path, monkeypatch)
     requests = _serve_meshes(monkeypatch, {"gfaydark": b"gfay-mesh"})
 
-    assert asyncio.run(navmesh.sync_navmeshes(_make_db(tmp_path))) is True
+    assert await navmesh.sync_navmeshes(_make_db(tmp_path)) is True
     assert [str(r.url) for r in requests] == ["https://meshes.example/gfaydark.navmesh"]
 
 
-def test_a_dead_link_doesnt_stop_the_other_meshes(tmp_path, monkeypatch):
+async def test_a_dead_link_doesnt_stop_the_other_meshes(tmp_path, monkeypatch):
     navmesh_dir = _install_sync_env(tmp_path, monkeypatch)
     _serve_meshes(monkeypatch, {"deadlink": b"gone", "gfaydark": b"gfay-mesh"}, dead={"deadlink"})
     events: list[tuple] = []
 
-    ok = asyncio.run(navmesh.sync_navmeshes(_make_db(tmp_path), on_event=events.append))
+    ok = await navmesh.sync_navmeshes(_make_db(tmp_path), on_event=events.append)
 
     assert ok is False
     assert os.listdir(navmesh_dir) == ["gfaydark.navmesh"]
     assert ("done", "deadlink.navmesh", "error") in events
 
 
-def test_blank_manifest_url_skips_without_fetching(tmp_path, monkeypatch):
+async def test_lost_connection_stops_meshes_not_yet_started(tmp_path, monkeypatch):
+    _install_sync_env(tmp_path, monkeypatch)
+    requests = _serve_meshes(monkeypatch, {f"zone{n}": b"mesh" for n in range(8)})
+
+    def no_route(request):
+        requests.append(request)
+        raise httpx.ConnectError("connection lost")
+
+    monkeypatch.setattr(
+        net, "new_unauth_client", lambda: httpx.AsyncClient(transport=httpx.MockTransport(no_route)))
+
+    assert await navmesh.sync_navmeshes(_make_db(tmp_path)) is False
+    assert len(requests) == 5 * 5  # Five concurrent downloads, five attempts each.
+
+
+async def test_lost_connection_skips_navmeshes(tmp_path, monkeypatch):
+    monkeypatch.setenv("REDFETCH_DATA_DIR", str(tmp_path))
+    monkeypatch.setattr(sync, "_file_lock", None)
+    monkeypatch.setattr(sync, "sync", AsyncMock(return_value=SyncOutcome(success=False, status="no_connection")))
+    monkeypatch.setattr(sync, "force_easyfind_emu_mode", lambda: None)
+    checked = AsyncMock()
+    monkeypatch.setattr(navmesh, "sync_navmeshes", checked)
+
+    await sync.run_sync("db", {})
+
+    checked.assert_not_awaited()
+
+
+async def test_blank_manifest_url_skips_without_fetching(tmp_path, monkeypatch):
     _install_sync_env(tmp_path, monkeypatch, local_toml='[EMU]\nNAVMESH_MANIFEST = ""\n')
     db_path = _make_db(tmp_path)
 
@@ -241,16 +270,16 @@ def test_blank_manifest_url_skips_without_fetching(tmp_path, monkeypatch):
 
     monkeypatch.setattr(navmesh, "fetch_manifest", boom)
 
-    assert asyncio.run(navmesh.sync_navmeshes(db_path)) is True
+    assert await navmesh.sync_navmeshes(db_path) is True
 
 
-def test_meshes_wait_for_macroquest(tmp_path, monkeypatch, capsys):
+async def test_meshes_wait_for_macroquest(tmp_path, monkeypatch, capsys):
     """Without MacroQuest.exe there's nothing to use them, and nothing gets created."""
     _install_settings(tmp_path, monkeypatch, env="EMU")
     downloaded: list[str] = []
     _patch_network(monkeypatch, _manifest_for({"gfaydark": b"mesh"}), {"gfaydark": b"mesh"}, downloaded)
 
-    assert asyncio.run(navmesh.sync_navmeshes(_make_db(tmp_path))) is True
+    assert await navmesh.sync_navmeshes(_make_db(tmp_path)) is True
     assert downloaded == []
     assert not (tmp_path / "Downloads").exists()
     assert "navmesh sync skipped: MacroQuest isn't installed" in capsys.readouterr().out

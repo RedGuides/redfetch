@@ -44,7 +44,7 @@ def env_token(value: str) -> str | None:
 MULTI_SERVER_ENVS = ("EMU",)
 
 # Display row for a multi-server client's bare setup (no named server active).
-BARE_SERVER_LABEL = "Any emu server"
+BARE_SERVER_LABEL = "Any RoF2 server"
 
 # Resource to MQ version
 VANILLA_MAP = {
@@ -64,13 +64,13 @@ MAPS_MAP = {
 }
 
 # (label, value) of the Maps setting
-MAPS_CHOICES = [("Brewall's Maps", "brewall"), ("Good's Maps", "good"), ("Both", "all")]
+MAPS_CHOICES = [("Brewall's maps", "brewall"), ("Good's maps", "good"), ("All maps", "all")]
 
 # to make settings.local.toml easier to read, names are added in comments
 RESOURCE_NAMES = {
     "1974": "Very Vanilla MQ Live",
     "2218": "Very Vanilla MQ Test",
-    "60": "Very Vanilla MQ Emu",
+    "60": "Very Vanilla MQ RoF2",
     "4": "KissAssist",
     "2539": "Lua Event Manager",
     "151": "MySEQ Live",
@@ -107,6 +107,13 @@ def cache_dir() -> str:
     path = os.path.join(base, ".cache")
     os.makedirs(path, exist_ok=True)
     return path
+
+
+def data_dir_for(config_dir: str) -> str:
+    """The default download folder: the config folder, or ~/.local/share/redfetch on a default Linux setup."""
+    if platform.system() == "Linux" and config_dir == DEFAULT_CONFIG_DIR:
+        return user_data_dir("redfetch", "RedGuides")
+    return config_dir
 
 
 def normalize_and_create_path(path):
@@ -166,10 +173,8 @@ def initialize_config():
     # Perform first-run setup
     config_dir = first_run_setup()
     os.environ['REDFETCH_CONFIG_DIR'] = config_dir
-    
-    # Data dir: Linux default uses XDG data dir (~/.local/share), else same as config
-    is_linux_default = platform.system() == "Linux" and config_dir == DEFAULT_CONFIG_DIR
-    data_dir = user_data_dir("redfetch", "RedGuides") if is_linux_default else config_dir
+
+    data_dir = data_dir_for(config_dir)
     os.makedirs(data_dir, exist_ok=True)
     os.environ['REDFETCH_DATA_DIR'] = data_dir
 

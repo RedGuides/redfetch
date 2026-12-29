@@ -1,30 +1,189 @@
+$page: 112;
+$card: 56;  /* Keep in sync with CARD_WIDTH in tui_fetch.py. */
+
+/* Screen breakpoints are in tui.py. Tabs set their own size classes in on_resize. */
+/* Custom widgets by type, shared styles by class, Textual internals by ID or parent. */
+
+/* Header and tabs */
+
 Header {
     color: $error-lighten-1;
 }
 
-TabbedContent {
-    padding: 1 1;
+ClientHeader {
+    layout: horizontal;
+    align-horizontal: center;
 }
 
-TabPane {
-    padding: 1 1;
+/* Balance the header icon to keep the controls centered. */
+ClientHeader HeaderClockSpace {
+    width: 8;
+}
+
+ClientHeader HeaderTitle {
+    width: auto;
+    margin-right: 3;
+}
+
+HeaderControls {
+    width: auto;
+    height: 1;
+}
+
+ClientSwitch {
+    width: auto;
+    margin-right: 2;
+}
+
+ClientSwitch Button {
+    padding: 0 1;
+    color: $text-muted;
+    background: $surface-lighten-1;
+    &:enabled:hover {
+        color: $foreground;
+        background: $surface-lighten-2;
+    }
+    &.-on, &.-on:hover {
+        color: $text;
+        background: $primary;
+        text-style: bold;
+    }
+    &:focus {
+        text-style: $button-focus-text-style;
+    }
+}
+
+ServerSelect, SettingsTab Select {
+    width: 20;
+    SelectCurrent {
+        padding: 0 1;
+        background: $panel-lighten-1;
+    }
+    SelectOverlay > .option-list--option {
+        padding: 0 1;
+    }
+}
+
+ServerSelect.-unused {
+    display: none;
+}
+
+/* Server names need a wider menu. SelectOverlay is private to Textual. */
+ServerSelect > SelectOverlay {
+    width: 34;
+    constrain: inside inside;
+}
+
+TabbedContent {
+    height: 1fr;
+    padding: 0 4;
+}
+
+TabbedContent > ContentSwitcher {
     height: 1fr;
 }
 
-TabbedContent Tab {
-    color: $text-disabled;
+TabPane {
+    height: 1fr;
 }
 
-TabbedContent Tab.-active {
-    color: $text-error; 
-    background: $surface 10%;
+#fetch_top, ShortcutsTab, SettingsTab, ServersTab {
+    align-horizontal: center;
 }
 
-TabbedContent Tab:hover {
-    color: $text-primary;
+Screen.-narrow {
+    TabbedContent, & > Notice {
+        padding: 0 2;
+    }
+    ServerSelect, ClientHeader HeaderClockSpace {
+        display: none;
+    }
 }
 
-/* Pointer shapes when supported by the terminal; Textual sets the rest */
+Screen.-narrow, Screen.-medium {
+    ClientHeader HeaderTitle {
+        display: none;
+    }
+}
+
+Screen.-narrow, Screen.-medium {
+    PrintCapturingLog, ShortcutsTab, SettingsTab, ServersTab {
+        scrollbar-size-vertical: 1;
+    }
+}
+
+Notice {
+    color: $text-warning;
+    background: $warning-muted;
+}
+
+Notice Link {
+    color: $text-warning;
+    &:hover {
+        color: $foreground;
+    }
+}
+
+Notice Button {
+    dock: right;
+    color: $text-warning;
+    background: transparent;
+    &:blur:hover {
+        background: $block-hover-background;
+    }
+}
+
+/* Windows Terminal prompt */
+Screen > Notice {
+    padding: 0 4;
+}
+
+Screen > Notice Label {
+    width: 100%;
+}
+
+Screen.-wide {
+    & > Notice {
+        layout: horizontal;
+    }
+    & > Notice Label {
+        width: auto;
+        margin-right: 2;
+    }
+}
+
+/* Use margin, not padding, so the underline matches the label. */
+Tab {
+    padding: 0;
+    margin-right: 2;
+    &.-active {
+        text-style: bold;
+    }
+}
+
+Tabs:focus Tab.-active {
+    color: $foreground;
+    background: $foreground 15%;
+}
+
+Underline > .underline--bar {
+    color: $error-lighten-1;
+}
+
+/* #tabs-scroll and #tabs-list-bar are internal Textual IDs. */
+Screen.-wide {
+    Tabs #tabs-scroll {
+        align-horizontal: center;
+    }
+    Tabs #tabs-list-bar {
+        width: $page;
+        min-width: 0;
+        max-width: 100%;
+    }
+}
+
+/* Shared controls */
+
 Select {
     pointer: pointer;
 }
@@ -39,11 +198,47 @@ ProgressBar {
     pointer: progress;
 }
 
-Label {
-    color: $text-primary;
+Button.-textual-compact {
+    min-width: 0;
+    text-style: none;
 }
 
-/* Looks like the panel's own help box below it */
+Button.-textual-compact.-primary {
+    color: $text-primary;
+    background: $primary-muted;
+}
+
+Button.-textual-compact.-warning {
+    color: $text-warning;
+    background: $warning-muted;
+}
+
+Button.-textual-compact.-error {
+    color: $text-error;
+    background: $error-muted;
+}
+
+Button.-textual-compact.-primary:enabled:blur:hover {
+    color: $text;
+    background: $primary;
+}
+
+Button.-textual-compact.-warning:enabled:blur:hover {
+    color: $text;
+    background: $warning;
+}
+
+Button.-textual-compact.-error:enabled:blur:hover {
+    color: $text;
+    background: $error;
+}
+
+FetchCard Label, .setting_name, .setting_about, FolderValue, StatusValue, HintLine,
+.servers_heading, ServerList, #server_title, #provision_status, #question_hint {
+    text-wrap: nowrap;
+    text-overflow: ellipsis;
+}
+
 HelpPanel #item_tooltip {
     height: auto;
     margin-top: 1;
@@ -51,508 +246,1028 @@ HelpPanel #item_tooltip {
     background: $panel;
 }
 
-/* Short windows give up padding for content; tall ones get a bigger button */
-Screen.-short {
-    TabbedContent, TabPane {
-        padding: 0 1;
-    }
+Screen.-tiny, Screen.-short {
     HelpPanel #item_tooltip {
         padding: 0 2;
     }
 }
-Screen.-tall {
-    #update_watched {
-        padding: 2 3;
-    }
-    #fetch_grid > VerticalGroup {
-        min-width: 34;
-    }
+
+/* Fetch card */
+
+FetchCard {
+    max-width: $card;
+    margin-top: 1;
+    padding: 0 1;
+    border: round $primary-muted;
 }
 
-.left_middle {
-    content-align: left middle;
-}
-
-/* Fetch Grid */
-
-#fetch_layout {
-    /* Two-row grid: controls on top (auto), log takes the rest (1fr) */
-    grid-rows: auto 1fr;
-    /* Match row spacing inside the fetch grid */
-    grid-gutter: 1;
-    min-height: 20;
-    min-width: 62;
-    height: auto;
-}
-
-#fetch_grid {
-    grid-size: 3;
-    grid-columns: 1fr auto 1fr;
-    grid-rows: auto;
-    grid-gutter: 1 0;
-    height: auto;
-}
-
-/* Holds still when the button's label changes */
-#fetch_grid > VerticalGroup {
-    min-width: 30;
-    max-width: 40;
-}
-
-/* A long greeting wraps instead of widening the column */
-#welcome_label {
-    max-width: 100%;
+/* Not bold: Textual draws bold digits square and plain ones rounded. */
+FetchCard Digits {
     text-align: center;
 }
 
-#client_select, #server_select, #client_select_fetch, #server_select_fetch {
-    width: 25;
-    min-width: 15;
-    max-width: 100%;
-}
-
-#update_watched {
-    color: $text;
-    text-style: bold;
-    padding: 1 1;
-}
-
-#update_resource_id {
-    min-width: 18;
-    width: 100%;
-}
-
-#resource_id_input, #update_progress {
-    min-width: 20;
-    width: 100%;
-    column-span: 2;
-    margin-left: 2;
-}
-
-#fetch_log_container {
-    grid-rows: 1 1fr;
-    grid-gutter: 0;
-    min-height: 10;
-}
-
-#log_toolbar {
-    background: $secondary-background-darken-2;
-    grid-size: 5;
-    grid-columns: 6fr 3 3 4fr 4fr;
-    grid-rows: 1;
-}
-
-#copy_log, #clear_log, #log_search, #log_search_prev, #log_search_next {
-    width: 100%;
-    height: 1;
-    color: $text-muted;
-    background: $secondary-background-darken-1 39%;
-    border: none;
-}
-
-#copy_log, #clear_log, #log_search {
-    border-left: vkey $secondary-background-darken-1;
-    border-right: vkey $secondary-background-darken-1;
-}
-
-#log_search_prev, #log_search_next {
-    text-wrap: nowrap;
-    text-overflow: clip;
-}
-
-#copy_log, #clear_log {
-    text-wrap: nowrap;
-    text-overflow: ellipsis;
-}
-
-#fetch_log {
-    border: vkey $secondary-background-darken-1;
-    border-bottom: none;
-    border-top: none;
-    background: $secondary-background-darken-3 59%;
-    color: $text-muted;
-    height: 1fr;
-    min-height: 8;
-    overflow: auto;
-}
-
-/* Settings Grid */
-/* Server rows need more width than the dropdown itself.
-   SelectOverlay is a private Textual widget  */
-ServerSelect > SelectOverlay {
-    width: 34;
-}
-
-/* Settings boxes are label/control (or button/input) pairs */
-#server_settings_grid, #inputs_grid, #settings_grid, #special_resources_grid {
-    grid-size: 2;
-    grid-columns: auto 1fr;
-    grid-rows: auto;
-    grid-gutter: 1;
-    margin-bottom: 1;
-    min-width: 50;
-}
-#settings_grid, #special_resources_grid {
-    grid-gutter: 1 2;
-}
-#maintenance_row {
-    min-width: 50;
-}
-#maintenance_row Button {
-    margin-right: 2;
-}
-/* Client and server dropdowns sit side by side */
-#dropdowns_grid {
-    min-width: 30;
-    margin-bottom: 1;
-}
-#server_select {
-    margin-left: 2;
-}
-#auto_run_vvmq, #post_update_launch {
-    layout: horizontal;
-    width: auto;
-    height: auto;
-    background: transparent;
-}
-#auto_run_vvmq > RadioButton, #post_update_launch > Checkbox {
-    width: auto;
-    margin-right: 2;
-}
-#eq_path_row {
-    margin-right: 1;  /* ends level with the boxes below */
-}
-.bordertitles {
-    border: round $secondary-background;
-    border-title-color: $text-secondary;
-    border-title-style: bold;
-    border-subtitle-color: $text-muted;
-}
-
-/* Shortcuts Grid */
-
-#shortcuts_scroll {
-    align: center middle;
-}
-
-#executables_grid, #folders_grid, #files_grid {
-    grid-size: 3;
-    grid-rows: auto;
-    grid-gutter: 1 2;  /* row-gap col-gap: wider column gap so it looks equal to the row gap (cells are ~2x taller than wide) */
-    max-width: 120;
-    min-width: 60;
-    border-title-color: $text-accent;
-    border-title-style: bold;
-}
-#executables_grid {
-    border: round $error-darken-3;
-    margin-bottom: 1;
-}
-#folders_grid {
-    border: round $warning-darken-3;
-    margin-bottom: 1;
-}
-#files_grid {
-    border: round $primary-background-lighten-1;
-}
-#shortcuts_scroll Button {
-    width: 1fr;      /* fill the column so the inter-button gap is always just the gutter */
-    min-width: 20;
-    height: 3;
-}
-
-#shortcuts_scroll Button.executable {
-    background: $error-darken-2;
-    border-top: tall $error-lighten-1 35%;
-    border-bottom: tall $error-darken-1 35%;
-    color: $text;
-}
-#shortcuts_scroll Button.executable:hover {
-    background: $error-darken-3 70%;
-    border-top: tall $error 35%;
-}
-#shortcuts_scroll Button.folder {
-    background: $warning-darken-3;
-    border-top: tall $warning 55%;
-    border-bottom: tall $warning-darken-3 35%;
-    color: $text;
-}
-#shortcuts_scroll Button.folder:hover {
-    background: $warning-darken-3 55%;
-    border-top: tall $warning 35%;
-}
-#shortcuts_scroll Button.file {
-    background: $primary-background-lighten-1;
-    color: $text;
-}
-#shortcuts_scroll Button.file:hover {
-    background: $primary-background-darken-1;
-}
-
-/* Servers Tab */
-
-#dx9_notice {
-    margin-bottom: 1;
-}
-
-#dx9_notice_text {
+#fetch_sentence {
     width: 1fr;
-    content-align-vertical: middle;
-    height: 3;
-}
-
-/* The list and its toolbar share one box */
-#server_browser {
-    margin-bottom: 1;
-}
-
-#server_list {
-    height: auto;
-    max-height: 20;
-    text-wrap: nowrap;
-    text-overflow: ellipsis;
-    padding: 0 1;
-    margin-bottom: 1;
-    border: none;
-}
-
-#server_actions, #server_tools_row {
-    padding: 0 1;
-    background: $boost;
-}
-
-#server_actions Button, #server_tools_row Button, #server_eq_path_row Button {
-    margin-right: 2;
-}
-
-#server_actions #server_delete {
-    color: $text-error;
-}
-
-#server_provision_row, #server_eq_path_row {
     margin-top: 1;
-    padding: 0 1;
-}
-
-#server_provision_row #provision_status {
-    width: 1fr;
-    padding-right: 2;
-}
-
-#server_provision_row Button {
-    margin-left: 2;
-}
-
-#eq_path_row Input, #server_eq_path_row Input, #add_source_row Input, #add_folder_row Input {
-    width: 1fr;
-}
-
-/* Every dialog of ours; the folder and file pickers keep their own look */
-
-DialogScreen {
-    align: center top;
-    background: $background-darken-2 70%;
-}
-
-/* The wide dialogs: servers (add / rename / delete) and the EverQuest folder list */
-
-.dialog_box {
-    margin: 4 1;
-    padding: 1 2;
-    /* Wide enough for a real path in the source and destination boxes. */
-    width: 80;
-    max-width: 100%;
-    border: thick $primary-background-darken-3;
-    background: $surface;
-}
-
-/* The body scrolls: a custom server created from a clean copy is a tall form. */
-#server_dialog_body {
-    height: auto;
-    max-height: 24;
-}
-
-.dialog_box > *, #server_dialog_body > * {
-    margin-bottom: 1;
-}
-
-#add_provision_steps {
-    color: $text-muted;
-    width: 1fr;
-}
-
-/* Field labels sit against the box they name, not a blank line above it. */
-#add_source_label, #add_folder_label {
-    color: $text-accent;
-    width: 1fr;
-    margin-bottom: 0;
-}
-
-/* Kept narrow so the path box gets the space. */
-#eq_path_row Button, #add_source_row Button {
-    margin-left: 1;
-    min-width: 10;
-}
-
-.dialog_title {
-    width: 1fr;
-    content-align: center middle;
-}
-
-#eq_folder_list {
-    max-height: 40vh;  /* leaves room for the button in a short window */
-}
-
-#server_dialog_error {
-    color: $text-error;
-    width: 1fr;
-}
-
-#add_folder_row Button {
-    margin-left: 1;
-}
-
-#server_dialog_buttons {
-    align-horizontal: center;
-}
-
-#server_dialog_buttons Button {
-    margin: 0 1;
-    min-width: 14;
-}
-
-/* Account Grid */
-
-#account_label {
-    padding-bottom: 1;
-}
-
-#account_grid {
-    padding: 2;
-    min-width: 40;
-}
-
-#account_grid Button {
-    width: 35;
-    min-width: 25;
-    margin: 1 0;
-    padding: 0 1;
-    color: $text;
+    text-align: center;
     text-style: bold;
-    transition: background 0.3, color 0.3;
-    &:hover {
-        background: $background-darken-1;
-        color: $accent-lighten-1;
+    &.-warning {
+        color: $text-warning;
+    }
+    &.-error {
+        color: $text-error;
+    }
+    &.-success {
+        color: $text-success;
     }
 }
 
-#btn_ding {
-    height: 5;
-    border: tall $primary-background-lighten-2;
+FetchCard.-count {
+    Digits {
+        margin-top: 1;
+    }
+    #fetch_sentence {
+        margin-top: 0;
+    }
+    #fetch_detail_row {
+        display: none;
+    }
+    UpdateButton {
+        margin-top: 1;
+    }
 }
 
-.web_link {
-    height: 3;
-    border: tall $background;
-    background: $background-lighten-1 50%;
+FetchCard > HorizontalGroup {
+    height: 1;
+    margin-top: 1;
+    Label {
+        color: $text-muted;
+    }
 }
 
-/* modalscreen popups */
-
-RunVVMQScreen Button, MapsScreen Button, SourceTypeScreen Button, UninstallScreen Button {
-    width: 100%;
+#fetch_account {
+    margin-top: 0;
+    align-horizontal: center;
 }
 
-CloseEQScreen Center, MapsScreen Center, SourceTypeScreen Center {
-    column-span: 2;
+/* Padding, not margin, so the greeting's tooltip has no gap before the emoji. */
+#account_level {
+    padding-left: 1;
+}
+
+#fetch_detail_row {
+    margin-top: 0;
+}
+
+#fetch_detail, #also_starts, #level_pitch {
     width: 1fr;
 }
 
-#dialog {
-    grid-size: 2;
-    grid-gutter: 1 2;
-    margin: 4 1;
+#fetch_detail {
+    text-align: center;
+}
+
+#fetch_percent {
+    display: none;
+    width: 5;
+    text-align: right;
+}
+
+/* Pad the left by the percentage's width, so the line stays centred. */
+#fetch_detail_row.-percent {
+    padding-left: 5;
+    #fetch_percent {
+        display: block;
+    }
+}
+
+/* The line under the sentence is the gap above the button. */
+UpdateButton {
+    width: 100%;
+    height: 5;
+    text-style: bold;
+}
+
+/* Let the progress fill cover the entire button. */
+UpdateButton.-progress {
+    border: none;
+}
+
+UpdateButton > .update-button--fill {
+    background: $primary;
+}
+
+FetchCard Checkbox {
+    max-width: 100%;
+    background: transparent;
+}
+
+#btn_ding {
+    dock: right;
+}
+
+#fetch_single_label {
+    margin-right: 2;
+}
+
+FetchCard Input {
+    width: 1fr;
+}
+
+/* Fit the card in six rows at 40x10. */
+Screen.-tiny {
+    FetchCard {
+        margin-top: 0;
+        padding: 0;
+        border: none;
+    }
+    #fetch_sentence, UpdateButton, #fetch_options, FetchCard Digits {
+        margin-top: 0;
+    }
+    UpdateButton {
+        height: 3;
+    }
+    #fetch_account {
+        display: none;
+    }
+}
+
+/* Fetch layout */
+
+FetchTab ShortcutRows, FetchTab > LogPanel {
+    display: none;
+}
+
+FetchTab ShortcutRows {
+    max-width: $card;
+    margin-top: 1;
+}
+
+FetchTab.-roomy ShortcutRows {
+    display: block;
+}
+
+/* Keep the shortcut margins in sync with SHORTCUT_OFFSET in tui_fetch.py. */
+FetchTab.-columns {
+    #fetch_top {
+        layout: horizontal;
+    }
+    FetchCard {
+        width: $card;
+    }
+    ShortcutRows {
+        max-width: 34;
+        margin: 2 0 0 4;
+    }
+}
+
+/* A window this low has no row for the gaps. */
+FetchTab.-low {
+    FetchCard, FetchCard Digits {
+        margin-top: 0;
+    }
+    FetchCard.-count UpdateButton {
+        margin-top: 0;
+    }
+}
+
+FetchTab.-low ShortcutRows {
+    max-width: $card;
+}
+FetchTab.-flat ShortcutRows, ShortcutsTab ShortcutRows.-spread {
+    max-width: 80;
+}
+
+FetchTab.-full > LogPanel {
+    display: block;
+    margin: 1 0;
+}
+
+/* Shortcuts: keep column widths in sync with SHORTCUT_MIN_SIZES in tui_shortcuts.py. */
+
+.shortcut_column {
+    &.-run {
+        min-width: 22;
+        margin-right: 2;
+    }
+    &.-open {
+        min-width: 26;
+    }
+}
+
+.shortcut_heading {
+    width: 100%;
+    padding: 0 2;
+    text-style: bold;
+    &.-run {
+        color: $text-error;
+    }
+    &.-folder {
+        color: $text-warning;
+    }
+    &.-file {
+        margin-top: 1;
+        color: $text-primary;
+    }
+}
+
+ShortcutRows.-stacked {
+    layout: vertical;
+    .shortcut_column.-run {
+        margin: 0 0 1 0;
+    }
+}
+
+ShortcutRows.-spread {
+    .shortcut_column.-open {
+        layout: horizontal;
+        width: 2fr;
+        min-width: 50;
+    }
+    .shortcut_group.-folder {
+        min-width: 22;
+        margin-right: 2;
+    }
+    .shortcut_group.-file {
+        min-width: 26;
+    }
+    .shortcut_heading.-file {
+        margin-top: 0;
+    }
+}
+
+ShortcutsTab ShortcutRows.-stacked {
+    margin-right: 2;
+}
+
+.shortcut_column Button {
+    width: 100%;
     padding: 0 1;
-    width: 50;
-    height: 12;
-    border: thick $primary-background-darken-3;
-    background: $surface;
+    text-align: left;
+    content-align: left middle;
+    &:disabled {
+        color: $text-muted;
+        background: transparent;
+        text-opacity: 1;
+    }
+}
+
+/* Log */
+
+LogPanel Label {
+    margin-right: 2;
+    color: $text-muted;
+}
+
+/* Reserve space for Copy and Clear. */
+LogPanel Input {
+    width: 1fr;
+    max-width: 48;
+}
+
+LogPanel Button {
+    margin-left: 2;
+}
+
+PrintCapturingLog {
+    padding-left: 1;
+    overflow: auto;
+    color: $text-muted;
+    background: $secondary-background-darken-3 59%;
+}
+
+FetchTab PrintCapturingLog {
+    padding: 1 0 1 2;
+}
+
+Screen.-narrow {
+    LogPanel Label, #copy_log, #clear_log {
+        display: none;
+    }
+    LogPanel Button {
+        margin-left: 1;
+    }
+    PrintCapturingLog {
+        padding-left: 0;
+    }
+}
+
+Screen.-tall TabPane > LogPanel {
+    margin-bottom: 1;
+}
+
+ShortcutsTab ShortcutRows {
+    max-width: $card;
+}
+
+/* Settings */
+
+#settings_locked {
+    dock: top;
+    width: 100%;
+    margin-bottom: 1;
+    padding: 0 1;
+}
+
+/* Textual only pads a border title between corners, hence the blank sides */
+.settings_section {
+    max-width: $page;
+    margin-bottom: 1;
+    border-top: round $secondary-background;
+    border-left: blank;
+    border-right: blank;
+    border-title-color: $text-secondary;
+    border-title-style: bold;
+}
+
+/* Keep the rows off the scrollbar */
+SettingsTab.-scrolling .settings_section {
+    margin: 0 1 1 0;
+}
+
+.setting_about, #settings_level {
+    color: $text-muted;
+}
+
+Setting:focus-within {
+    background: $panel;
+    .setting_name {
+        text-style: bold;
+    }
+}
+
+.setting_control {
+    width: auto;
+}
+
+.setting_about {
+    display: none;
+}
+
+Setting.-unavailable .setting_name,
+.settings_section:disabled .setting_name,
+.settings_section:disabled FolderValue {
+    color: $text-muted;
+}
+
+/* Show the reason in place of the control until the description column fits. */
+Setting.-unavailable {
+    .setting_control {
+        display: none;
+    }
+    .setting_about {
+        display: block;
+        width: auto;
+    }
+}
+
+/* One look for a row's button, here and on Servers. */
+SettingsTab Button, Check Button, ServerFoot Button {
+    background: $foreground 15%;
+    &:enabled:blur:hover {
+        background: $foreground 25%;
+    }
+}
+
+SettingsTab Switch {
+    padding: 0;
+    border: none;
+}
+
+LaunchSetting Checkbox {
+    margin-left: 2;
+    background: transparent;
+    &:first-child {
+        margin-left: 0;
+    }
+}
+
+LaunchSetting.-stacked {
+    layout: vertical;
+}
+
+LaunchSetting.-wrapped .setting_control {
+    layout: grid;
+    grid-size: 2;
+    grid-columns: auto;
+    grid-gutter: 0 2;
+    width: 100%;
+    Checkbox {
+        margin-left: 0;
+    }
+}
+
+Setting.-filling, Setting.-status {
+    .setting_control {
+        width: 1fr;
+    }
+    Button {
+        margin-left: 2;
+    }
+}
+
+FolderValue, StatusValue {
+    width: 1fr;
+    height: 1;
+    color: $foreground 80%;
+    &.-absent {
+        color: $text-muted;
+    }
+}
+
+#eq_path.-absent {
+    color: $text-warning;
+}
+
+SettingsTab Link {
+    margin-left: 2;
+    color: $foreground 80%;
+    &:first-child {
+        margin-left: 0;
+    }
+    &:hover {
+        color: $foreground;
+    }
+}
+
+#default_vvmq_path {
+    display: none;
+}
+
+Setting.-custom #default_vvmq_path {
+    display: block;
+}
+
+SettingsTab.-snug {
+    #detect_eq_path, #default_vvmq_path {
+        display: none;
+    }
+    Link {
+        margin-left: 1;
+    }
+    Link:first-child {
+        margin-left: 0;
+    }
+}
+
+/* Inline descriptions replace the hint line. */
+SettingsTab.-described {
+    .setting_control {
+        width: 20;
+        margin-right: 2;
+    }
+    .setting_about {
+        display: block;
+        width: 1fr;
+    }
+    Setting.-unavailable .setting_control {
+        display: block;
+    }
+    Setting.-filling .setting_control, LaunchSetting .setting_control {
+        width: 1fr;
+        margin-right: 0;
+    }
+    Setting.-filling .setting_about, LaunchSetting .setting_about {
+        display: none;
+    }
+    HintLine {
+        display: none;
+    }
+    #account_rows {
+        layout: horizontal;
+    }
+    #settings_level {
+        width: 1fr;
+    }
+    #account_links {
+        width: auto;
+    }
+}
+
+HintLine {
+    dock: bottom;
+    width: 100%;
+    height: 1;
+    color: $text-muted;
+}
+
+/* The second selector overrides ServersTab.-stacked HintLine. */
+Screen.-tiny HintLine, Screen.-tiny ServersTab HintLine {
+    display: none;
+}
+
+/* Settings and Servers label widths */
+
+.setting_name {
+    width: 1fr;
+}
+
+SettingsTab .setting_name {
+    max-width: 18;
+    margin-right: 2;
+}
+
+SettingsTab Setting.-filling .setting_name, SettingsTab.-described .setting_name {
+    width: 18;
+}
+
+ServerPanel .setting_name {
+    width: 16;
+    margin-right: 2;
+}
+
+ServersTab.-stacked ServerPanel .setting_name {
+    margin-right: 1;
+}
+
+SettingsTab.-snug Setting.-filling .setting_name, ServersTab.-snug ServerPanel .setting_name {
+    width: 10;
+}
+
+/* Servers */
+
+#servers_body, ServersTab > Notice {
+    max-width: $page;
+}
+
+/* DirectX 9 notice */
+ServersTab > Notice {
+    margin-bottom: 1;
+    padding: 0 1;
+}
+
+Screen.-narrow {
+    ServersTab > Notice {
+        margin: 0 2 1 0;
+    }
+    #servers_body {
+        margin-right: 2;
+    }
+}
+
+#server_browser {
+    width: 42;
+    margin-top: 1;
+    border: round $primary-muted;
+}
+
+.servers_heading {
+    width: 1fr;
+    padding: 0 1;
+    color: $text-secondary;
+    text-style: bold;
+}
+
+#server_add, Check Button, ServerFoot Button {
+    padding: 0 1;
+}
+
+/* In stacked mode, Add switches between configured and available servers. */
+#server_add {
+    display: none;
+}
+
+ServerList {
+    background: transparent;
+    scrollbar-size-vertical: 1;
+    & > .option-list--option {
+        padding: 0 1;
+    }
+    & > .option-list--option-highlighted {
+        color: $foreground;
+        background: $panel;
+        text-style: bold;
+    }
+    &:focus > .option-list--option-highlighted {
+        background: $panel-lighten-1;
+    }
+    /* The "ADD A SERVER" heading is a disabled option. */
+    & > .option-list--option-disabled {
+        color: $text-secondary;
+        text-style: bold;
+    }
+}
+
+ServerPanel {
+    margin-top: 1;
+    padding: 1 3;
+    background: $panel;
+}
+
+#server_title {
+    width: 1fr;
+    text-style: bold;
+}
+
+#server_about {
+    width: 100%;
+    margin-bottom: 1;
+    color: $text-muted;
+    &.-empty {
+        display: none;
+    }
+}
+
+#server_switch {
+    width: 34;
+    margin-bottom: 1;
+}
+
+ServerSetup {
+    display: none;
+}
+
+#server_choices {
+    margin-bottom: 1;
+}
+
+#server_use_folder, #server_make_folder {
+    width: 1fr;
+    /* Textual can't wrap a label at zero width during resize. */
+    min-width: 6;
+}
+
+#server_make_folder {
+    margin-left: 2;
+}
+
+.check_mark {
+    width: 2;
+    color: $text-success;
+}
+
+Check.-todo .check_mark {
+    color: $text-warning;
+}
+
+ServerPanel Setting:focus-within {
+    background: $panel-lighten-1;
+}
+
+Check Button.-warning {
+    text-style: bold;
+}
+
+ServerFoot {
+    margin-top: 1;
+    Button {
+        margin-right: 2;
+    }
+}
+
+#server_provision {
+    display: none;
+}
+
+#provision_status {
+    max-width: 70%;
+}
+
+ServerPanel ProgressBar {
+    width: 1fr;
+    margin: 0 2;
+    Bar {
+        width: 1fr;
+    }
+}
+
+#provision_cancel {
+    color: $text-error;
+}
+
+#provision_steps {
+    width: 100%;
+    color: $text-muted;
+}
+
+/* Server setup */
+
+#setup_name_row, #setup_slug_row, #setup_source_row, #setup_destination_row,
+#setup_patcher_row, #setup_patcher_url_row, #setup_patcher_exe_row, #setup_note, #setup_confirm {
+    display: none;
+}
+
+ServerSetup.-custom {
+    #setup_name_row {
+        display: block;
+    }
+    #setup_source_row {
+        margin-top: 1;
+    }
+    Check.-over, #server_choices {
+        margin: 1 0;
+    }
+}
+
+ServerSetup.-named {
+    #setup_slug_row, #setup_patcher_row {
+        display: block;
+    }
+    &.-patcher #setup_patcher_row {
+        display: none;
+    }
+    &.-patcher #setup_patcher_url_row, &.-patcher #setup_patcher_exe_row {
+        display: block;
+    }
+}
+
+ServerSetup.-making {
+    #setup_source_row, #setup_destination_row, #setup_note, #setup_confirm {
+        display: block;
+    }
+    #server_choices {
+        display: none;
+    }
+    #setup_patcher_row, #setup_patcher_url_row {
+        margin-top: 1;
+    }
+}
+
+/* Custom servers have patcher fields instead of a setup note. */
+ServerSetup.-custom #setup_note {
+    display: none;
+}
+
+ServerSetup Input {
+    width: 1fr;
+}
+
+Choice Input {
+    display: none;
+}
+
+Choice.-typing {
+    Input {
+        display: block;
+    }
+    FolderValue, Button {
+        display: none;
+    }
+}
+
+#setup_note {
+    width: 100%;
+    margin-top: 1;
+    color: $text-muted;
+}
+
+/* Field errors align with the input. Form errors span the whole row. */
+#setup_error {
+    width: 1fr;
+    color: $text-error;
+}
+
+Check.-over {
+    margin-bottom: 1;
+    .check_mark, .setting_name {
+        display: none;
+    }
+}
+
+#setup_confirm {
+    margin: 1 0;
+}
+
+#setup_create {
+    width: 34;
+}
+
+#setup_back {
+    width: 12;
+    min-width: 0;
+    margin-left: 2;
+}
+
+ServersTab HintLine {
+    display: none;
+}
+
+/* Stacked server layout */
+
+ServersTab.-stacked {
+    #servers_body {
+        layout: vertical;
+    }
+    #server_browser {
+        width: 100%;
+        margin: 0 0 1 0;
+        border: none;
+    }
+    #server_add, HintLine {
+        display: block;
+    }
+    ServerPanel {
+        margin: 0;
+        padding: 0 1;
+    }
+    #server_about {
+        display: none;
+    }
+    #server_switch, #server_use_folder, #server_make_folder, #setup_create, #setup_back {
+        width: auto;
+        min-width: 0;
+        height: 1;
+        padding: 0 1;
+        border: none;
+    }
+    #server_use_folder, #server_make_folder {
+        margin: 0 0 1 0;
+    }
+    #server_choices {
+        layout: vertical;
+        margin-bottom: 0;
+    }
+    ServerSetup #setup_note {
+        display: none;
+    }
+    ServerSetup.-custom #server_choices {
+        margin: 1 0 0 0;
+    }
+}
+
+/* Server panel states */
+
+ServerPanel.-playing #server_switch {
+    display: none;
+}
+
+ServerPanel.-offer {
+    #server_switch {
+        display: none;
+    }
+    ServerSetup {
+        display: block;
+    }
+}
+
+ServerPanel.-setup {
+    #server_switch, ServerSetup, #server_rows, #server_about {
+        display: none;
+    }
+    #server_title_row {
+        margin-bottom: 1;
+    }
+    #server_provision {
+        display: block;
+    }
+}
+
+/* Question dialogs */
+
+QuestionScreen {
+    align: center middle;
+    background: $background-darken-2 70%;
 }
 
 #question {
-    column-span: 2;
-    height: 1fr;
-    width: 1fr;
-    content-align: center middle;
+    width: 64;
+    height: 18;
+    max-width: 100%;
+    max-height: 100%;
+    background: $background;
 }
 
-#dialog.two_row {
-    height: 9;
+#question_body {
+    padding: 2 4 0 4;
+    overflow-y: auto;
+    scrollbar-size-vertical: 1;
 }
 
-/* Two rows of buttons, then a link */
-#dialog.maps {
-    height: 14;
-    grid-rows: 1fr 3 3 1;
-}
-
-#nomq:hover, #no_uninstall:hover {
-    background: $surface-darken-1;
-    border-top: tall $surface;
-}
-#alwaysmq {
-    background: $primary 15%;
-    border-top: tall $primary-lighten-3 15%;
-    border-bottom: tall $primary-darken-3 15%;
-    color: $text-muted;
-    width: 17;
-}
-#alwaysmq:hover {
-    background: $primary-darken-2 15%;
-    border-top: tall $primary 15%;
-}
-#nevermq {
-    background: $error 15%;
-    border-top: tall $error-lighten-1 15%;
-    border-bottom: tall $error-darken-1 15%;
-    color: $text-muted;
-    width: 17;
-}
-#nevermq:hover {
-    background: $error-darken-1 15%;
-    border-top: tall $error 15%;
-}
-
-#uninstall_dialog {
-    grid-size: 2;
-    grid-gutter: 0 1;
-    margin: 4 1;
-    padding: 0 1;
-    width: 50;
-    height: 15;
-    border: thick $error-darken-3;
-    background: $surface;
-}
-
-#uninstall_message, #confirm_uninstall {
-    color: $text-error;
-    column-span: 2;
+#question_title {
     width: 100%;
-    content-align: center middle;
+    text-style: bold;
+    &.-error {
+        color: $text-error;
+    }
 }
 
-#uninstall_message {
-    height: 1fr;
-}
-
-#yes_uninstall {
-    background: $error 65%;
-    border-top: tall $error-lighten-1 65%;
-    border-bottom: tall $error-darken-1 35%;
+#question_about {
+    width: 100%;
     color: $text-muted;
 }
 
-#yes_uninstall:hover {
-    background: $error-darken-1 35%;
-    border-top: tall $error 35%;
+QuestionScreen Link {
+    color: $text-muted;
+    &:hover {
+        color: $foreground;
+    }
+}
+
+#question_hint {
+    width: 100%;
+    padding: 0 4;
+    color: $text-muted;
+    background: $panel;
+}
+
+Answers {
+    height: auto;
+    margin-top: 1;
+    grid-gutter: 1 2;
+    Button {
+        width: 100%;
+        height: 100%;
+        min-width: 0;
+        &:focus {
+            text-style: bold;
+            background-tint: $foreground 15%;
+        }
+    }
+    &.-pair {
+        grid-size: 2;
+        .-across {
+            column-span: 2;
+        }
+    }
+    &.-trio {
+        grid-size: 3;
+        .-across {
+            column-span: 3;
+        }
+    }
+}
+
+RestartVVMQScreen Button {
+    min-height: 5;
+}
+
+QuestionScreen OptionList {
+    max-height: 8;
+    margin-top: 1;
+    background: transparent;
+    scrollbar-size-vertical: 1;
+    & > .option-list--option {
+        padding: 0 1;
+    }
+}
+
+QuestionScreen.-narrow {
+    #question_body {
+        padding: 2 2 0 2;
+    }
+    #question_hint {
+        padding: 0 2;
+    }
+    Answers.-trio {
+        grid-size: 2;
+        .-across {
+            column-span: 1;
+        }
+    }
+}
+
+QuestionScreen.-tiny {
+    #question_body {
+        padding: 0 4;
+    }
+    #question_hint {
+        display: none;
+    }
+    Answers {
+        margin-top: 0;
+        grid-gutter: 0 2;
+    }
+    OptionList {
+        max-height: 5;
+        margin-top: 0;
+    }
+    #question_note, Input {
+        margin-top: 0;
+    }
+}
+
+RestartVVMQScreen.-tiny Button {
+    min-height: 3;
+}
+
+QuestionScreen.-tiny.-narrow #question_body {
+    padding: 0 2;
+}
+
+/* Server dialogs */
+
+#question_note {
+    width: 100%;
+    margin-top: 1;
+    color: $text-muted;
+}
+
+RenameServerScreen Input {
+    margin-top: 1;
+}
+
+#server_dialog_error {
+    width: 100%;
+    color: $text-error;
+}
+
+/* Keep focus styles last: -textual-compact matches the specificity of the variant rules. */
+
+Notice Button:focus, Notice Link:focus,
+.shortcut_column Button:focus, QuestionScreen Link:focus,
+SettingsTab Link:focus, SettingsTab Button.-textual-compact:focus,
+#server_add:focus, Check Button.-textual-compact:focus, ServerFoot Button.-textual-compact:focus {
+    color: $block-cursor-foreground;
+    background: $block-cursor-background;
+    text-style: $block-cursor-text-style;
 }

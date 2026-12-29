@@ -1,14 +1,29 @@
 """Helpers shared across the test suite."""
+import asyncio
 import os
+import socket
 import struct
+import sys
 
+import httpx
 import pytest
 from dynaconf import Dynaconf
 from rich.text import Text
+from tenacity import wait_none
+from textual.widgets import Button, Digits, Tab
 
+import preview
+from redfetch import auth
 from redfetch import config
 from redfetch import detecteq
-from redfetch.sync_types import ExecutionPlan, PlannedAction
+from redfetch import download
+from redfetch import laa
+from redfetch import main
+from redfetch import net
+from redfetch import runtime_errors
+from redfetch import tui
+from redfetch import tui_modals
+from redfetch.sync_types import ExecutionPlan, PlannedAction, SyncOutcome
 
 
 def flat_output(result):
@@ -62,6 +77,19 @@ def no_real_everquest(monkeypatch):
     monkeypatch.setattr(detecteq, "_running_folders", list)
 
 
+@pytest.fixture(autouse=True)
+def no_error_dialog(monkeypatch):
+    """Keep a crash in the test's own output: hatch.exe is a PyApp binary, so under `hatch test`
+    redfetch takes itself for redfetch.exe and opens a message box that waits for a click."""
+    monkeypatch.setattr(runtime_errors, "_show_windows_error_dialog", lambda message: None)
+
+
+@pytest.fixture(autouse=True)
+def disable_double_click_guard(monkeypatch):
+    """Let tests dismiss dialogs immediately."""
+    monkeypatch.setattr(tui_modals.QuestionScreen, "DOUBLE_CLICK_GUARD_SECONDS", 0)
+
+
 @pytest.fixture
 def live_settings(tmp_path, monkeypatch):
     """The bundled settings on Live, with every folder under tmp_path."""
@@ -81,10 +109,44 @@ def _eq_folder(tmp_path, name="EQ"):
     return folder
 
 
+@pytest.fixture
+def archive(tmp_path):
+    """A stand-in for a clean RoF2 copy."""
+    path = tmp_path / "RoF2.zip"
+    path.write_bytes(b"PK")
+    return path
+
+
+def _pe_bytes(*, laa_on=False):
+    """A minimal 32-bit PE that pefile can parse."""
+    chars = 0x0102 | (0x0020 if laa_on else 0)
+    e_lfanew = 0x80
+    dos = (b"MZ" + b"\x00" * 58 + struct.pack("<I", e_lfanew)).ljust(e_lfanew, b"\x00")
+    coff = b"PE\x00\x00" + struct.pack("<HHIIIHH", 0x014C, 0, 0, 0, 0, 224, chars)
+    opt = struct.pack(
+        "<HBB6I3I6H4I2H4I2I",
+        0x010B, 0, 0,           # PE32 magic, linker versions
+        0, 0, 0, 0, 0x1000, 0x1000,
+        0x400000, 0x1000, 0x200,
+        4, 0, 0, 0, 5, 0,
+        0, 0x1000, 0x200, 0,    # win32ver, SizeOfImage, SizeOfHeaders, CheckSum
+        2, 0,                   # GUI subsystem
+        0x100000, 0x1000, 0x100000, 0x1000,
+        0, 16,
+    ) + b"\x00" * 128           # 16 empty data directories
+    return (dos + coff + opt).ljust(0x200, b"\x00")
+
+
+def _eq(tmp_path, body=None):
+    """A folder whose eqgame.exe is a real (synthetic) PE, flag off by default."""
+    folder = tmp_path / "EQ"
+    folder.mkdir()
+    (folder / laa.EQGAME_EXE).write_bytes(_pe_bytes() if body is None else body)
+    return folder
+
+
 def _client_folder(parent, name, host=None, *, rof2=False, played=None):
     """An EverQuest folder as client_type sees one: its eqhost.txt, its build, its last session."""
-    from test_laa import _pe_bytes
-
     folder = parent / name
     folder.mkdir(parents=True)
     exe = bytearray(_pe_bytes())
@@ -140,6 +202,52 @@ def registry(monkeypatch):
     return FakeRegistry(monkeypatch)
 
 
+@pytest.fixture(autouse=True)
+def no_retry_waits(monkeypatch):
+    """Skip HTTP retry delays without changing the number of attempts."""
+    for retried in (net.get_json, download.download_file_async):
+        monkeypatch.setattr(retried.retry, "wait", wait_none())
+
+
+@pytest.fixture
+def no_connection(monkeypatch):
+    """Simulate a Windows DNS failure."""
+    def lookup(*args, **kwargs):
+        raise socket.gaierror(11002, "getaddrinfo failed")
+
+    monkeypatch.setattr(socket, "getaddrinfo", lookup)
+
+
+@pytest.fixture
+def login_to_renew(monkeypatch):
+    """Supply an expired access token and fail on browser login."""
+    monkeypatch.delenv("REDGUIDES_API_KEY", raising=False)
+    monkeypatch.setattr(
+        auth, "_get_setting", lambda name, default=None: "id" if name == "OAUTH_CLIENT_ID" else default)
+    monkeypatch.setattr(auth, "get_cached_tokens", lambda: {"access_token": "old", "refresh_token": "kept"})
+    monkeypatch.setattr(auth, "token_is_valid", lambda: False)
+    monkeypatch.setattr(auth.keyring, "get_password", lambda service, name: "kept")
+    monkeypatch.setattr(auth, "first_authorization", lambda *a, **k: pytest.fail("opened the browser"))
+
+
+@pytest.fixture
+def redguides_failing(monkeypatch):
+    """Return HTTP 503 on token refresh."""
+    request = httpx.Request("POST", auth.TOKEN_ENDPOINT)
+    monkeypatch.setattr(httpx, "post", lambda *a, **k: httpx.Response(503, request=request))
+
+
+def _redfetch(monkeypatch, *args):
+    """Run the CLI and return its exit code."""
+    monkeypatch.setattr(sys, "argv", ["redfetch", *args])
+    monkeypatch.setattr(sys, "excepthook", sys.excepthook)  # Undo Typer's override after the test.
+    monkeypatch.setattr(main, "_reconfigure_console_streams", lambda: None)
+    monkeypatch.setattr(main.utils, "ensure_cooked_console", lambda: None)
+    with pytest.raises(SystemExit) as stopped:
+        main.main()
+    return stopped.value.code
+
+
 def _install_macroquest(tmp_path, env="LIVE"):
     """Puts MacroQuest.exe where _install_settings' bundled settings look for it."""
     folder = tmp_path / "Downloads" / f"VanillaMQ_{env}"
@@ -158,3 +266,98 @@ def _plan_with(*decisions):
         for number, (action, reason) in enumerate(decisions, start=1)
     ]
     return ExecutionPlan(actions={action.target_key: action for action in actions})
+
+
+# --- the TUI, mounted ---------------------------------------------------------
+
+SIZE = (130, 55)
+BLOCKED, DOWNLOAD = ("block", "needs_level_2"), ("download", "not_installed")
+UPDATED = SyncOutcome(success=True, execution_plan=_plan_with(DOWNLOAD))  # a run that installed something
+
+
+@pytest.fixture
+def app(tmp_path, monkeypatch):
+    """The real app on RoF2 with one custom server, and nothing that leaves this computer."""
+    folder = _eq(tmp_path)
+    _install_settings(
+        tmp_path, monkeypatch, current_env="EMU",
+        local_toml=(
+            f"[DEFAULT]\nDOWNLOAD_FOLDER = '{tmp_path}'\n"
+            f"[EMU]\nEQPATH = '{folder}'\n"
+            f"[EMU.SERVERS.takp]\nlabel = 'PEQ [TAKP]'\nopt_in = true\neqpath = '{folder}'\n"
+        ),
+    )
+    monkeypatch.setattr(config, "write_env_to_file", lambda env: None)
+    monkeypatch.setattr(tui.utils, "dx9_notice_wanted", lambda: False)
+    monkeypatch.setattr(tui.utils, "in_old_console", lambda: False)
+    monkeypatch.setattr(tui.Redfetch, "load_startup_status", lambda self: None)
+    for (module, name), fake in preview.fakes(step=0).items():
+        monkeypatch.setattr(module, name, fake)
+
+    app = tui.Redfetch()
+    app.animation_level = "none"
+    app.toasts = []
+    notify = app.notify
+
+    def record(message, **kwargs):
+        app.toasts.append(str(message))
+        notify(message, **kwargs)
+
+    app.notify = record
+    return app
+
+
+async def _until(pilot, condition):
+    """Wait until condition() holds; fail the test if it never does."""
+    for _ in range(200):
+        if condition():
+            return
+        await pilot.pause(0.02)
+    pytest.fail("timed out waiting for the app")
+
+
+def _text(app, widget):
+    return str(app.query_one(widget).render())
+
+
+def _card(app):
+    """The Fetch card's sentence, muted line, percentage and button label."""
+    button = app.query_one("#update_watched", Button)
+    digits = app.query_one("#fetch_digits", Digits)
+    sentence = _text(app, "#fetch_sentence")
+    if digits.display:  # a window with room draws the count big, above the sentence
+        sentence = f"{digits.value} {sentence}"
+    return (sentence, _text(app, "#fetch_detail"), _text(app, "#fetch_percent"), button.label.plain)
+
+
+def _tabs(app):
+    return "|".join(tab.label_text for tab in app.query(Tab) if not tab.has_class("-hidden"))
+
+
+def _sync_returns(monkeypatch, outcome):
+    """Replace the sync; it finishes when the returned event is set."""
+    finish = asyncio.Event()
+
+    async def run(self, resource_ids=None):
+        self._show_sync_progress(("total", 2, None))
+        self._show_sync_progress(("done", "1", "downloaded"))
+        await finish.wait()
+        return outcome
+
+    monkeypatch.setattr(tui.Redfetch, "run_synchronization", run)
+    return finish
+
+
+async def _press(pilot, app, button):
+    """Press a button of the Servers tab as a click does, which takes the focus there first.
+    The mouse stays where it was, so nothing is drawn as pointed at."""
+    button = app.query_one(button, Button)
+    button.focus()
+    await pilot.pause()
+    button.press()
+    await pilot.pause()
+
+
+def _hint(app, tab):
+    """The line over the footer, on the tabs that have one."""
+    return _text(app, f"#{tab}_scroll HintLine")

@@ -4,14 +4,15 @@ import sys
 import os
 import signal
 import threading
-from contextlib import contextmanager
+from contextlib import contextmanager, suppress
 from dataclasses import dataclass
 from enum import Enum
 from pathlib import Path
-from typing import Annotated
+from typing import Annotated, NoReturn
 import asyncio
 
 # third-party imports
+import httpx
 from dynaconf import ValidationError
 from rich.prompt import Prompt
 from rich.console import Console
@@ -134,7 +135,7 @@ def _apply_client_override(client: Env | None = None) -> None:
 
 
 def _initialize_auth():
-    """Initialize configuration, update check, and auth (no DB, no network)."""
+    """Load settings, check for redfetch updates, and sign in."""
     config.initialize_config()
     if os.environ.get('CI') != 'true':
         _ = meta.check_for_update()
@@ -143,7 +144,7 @@ def _initialize_auth():
 
 
 def initialize_db_only(client: Env | None = None):
-    """Initialize configuration, auth, and local cache database (no network)."""
+    """Sign in and initialize the selected client's cache database."""
     _initialize_auth()
     _apply_client_override(client)
     db_name = store.db_name(config.settings.ENV)
@@ -179,9 +180,6 @@ class _CliPostUpdate:
         except (KeyboardInterrupt, EOFError):
             return "no"  # headless/no-stdin: don't start MacroQuest
 
-    def auto_run_persisted(self, value: str) -> None:
-        pass  # the policy notifies; nothing to sync in the CLI
-
     async def wait_for_eq_close(self) -> bool:
         while processes.get_eqgame_process_pids():
             try:
@@ -197,10 +195,11 @@ class _CliPostUpdate:
 
 async def handle_download_watched_async(db_path: str, headers: dict) -> bool:
     """Run the main 'update watched' flow using async network calls."""
-    if await net.is_mq_down():
-        console.print(
-            "[bold yellow]Warning:[/bold yellow] [blink bold red]MQ appears to be down[/blink bold red] for a patch, so it's not likely to work."
-        )
+    with suppress(httpx.HTTPError):  # A failed status check shouldn't block downloads.
+        if await net.is_mq_down():
+            console.print(
+                "[bold yellow]Warning:[/bold yellow] [blink bold red]MQ appears to be down[/blink bold red] for a patch, so it's not likely to work."
+            )
 
     outcome = await sync.run_sync(db_path, headers)
     # offer regardless of overall success:
@@ -458,7 +457,8 @@ async def _check_command_async(db_path: str) -> tuple[str, list[dict] | None]:
 )
 def run_tui():
     """Initialize configuration and launch the Terminal User Interface."""
-    _initialize_auth()
+    with suppress(httpx.HTTPError):  # The TUI can retry sign-in.
+        _initialize_auth()
     sweep_stale_update_debris()
     from redfetch.tui import run_textual_ui
     run_textual_ui()
@@ -670,11 +670,11 @@ def client_command(
 
 @app.command(
     "server",
-    help="Switch the active emu server: a name like [cyan]lazarus[/cyan], [cyan]none[/cyan] to use any emu server, or [cyan]add[/cyan] to add a new server.",
+    help="Switch the active RoF2 server. Use [cyan]none[/cyan] to play on any RoF2 server or [cyan]add[/cyan] to set up a new one.",
     rich_help_panel="🍔 Configuration"
 )
 def server_command(
-    server: Annotated[str, typer.Argument(metavar="SERVER", help="An emu server name (e.g. [cyan]lazarus[/cyan]), [cyan]none[/cyan] to use any emu server, or [cyan]add[/cyan] to add a new server")],
+    server: Annotated[str, typer.Argument(metavar="SERVER", help="A RoF2 server name (e.g. [cyan]lazarus[/cyan]), [cyan]none[/cyan], or [cyan]add[/cyan]")],
     slug: Annotated[str | None, typer.Argument(metavar="NAME", help="With [cyan]add[/cyan]: the new server's name (e.g. [cyan]myserver[/cyan])")] = None,
     eqpath: Annotated[Path | None, typer.Option("--eqpath", exists=True, file_okay=False, resolve_path=True, help="With [cyan]add[/cyan]: the server's EverQuest folder.")] = None,
     label: Annotated[str | None, typer.Option("--label", help="With [cyan]add[/cyan]: display name for a custom server.")] = None,
@@ -707,7 +707,7 @@ def server_command(
         if not servers.is_multi_server(current):
             raise typer.BadParameter(
                 f"{config.ENVS[current]} doesn't have switchable servers — "
-                "switch to an emu client first (e.g. 'redfetch client emu')."
+                "switch to the RoF2 client first with 'redfetch client rof2'."
             )
         if servers.get_active_server(current):
             try:
@@ -726,7 +726,7 @@ def server_command(
         valid = ", ".join([servers.BARE_SETUP_TOKEN, *sorted(known)])
         raise typer.BadParameter(
             f"Unknown server '{slug}'. Valid servers: {valid}. "
-            f"To switch clients ({', '.join(config.ENVS)}), use 'redfetch client'."
+            f"To switch clients ({', '.join(config.ENVS.values())}), use 'redfetch client'."
         )
 
     if not servers.is_server_configured(slug, server_env):
@@ -789,7 +789,7 @@ def _server_add(slug: str | None, *, eqpath: Path | None, label: str | None,
     rich_help_panel="🍔 Configuration",
 )
 def provision_command(
-    server: Annotated[str, typer.Argument(metavar="SERVER", help="An emu server name (e.g. [cyan]lazarus[/cyan])")],
+    server: Annotated[str, typer.Argument(metavar="SERVER", help="A RoF2 server name (e.g. [cyan]lazarus[/cyan])")],
     source: Annotated[str | None, typer.Option("--source", help="A clean RoF2 zip, iso, or folder.")] = None,
     destination: Annotated[str | None, typer.Option("--destination", help="Where to create the new EverQuest folder.")] = None,
 ):
@@ -884,7 +884,7 @@ def _sigint_cancellation(too_late: threading.Event):
         if too_late.is_set():
             console.print("[yellow]Too late to cancel, finishing setup.[/yellow]")
         else:
-            console.print("[yellow]Cancelling![/yellow]")
+            console.print("[yellow]Canceling![/yellow]")
 
     # Ctrl+C has to reach the copy loop, cancelling the await isn't enough
     signal.signal(signal.SIGINT, on_interrupt)
@@ -912,7 +912,7 @@ def _resolve_known_emu_server(server: str) -> tuple[str, str]:
             if servers.is_known_server(slug_, env)
         )
         raise typer.BadParameter(
-            f"'{slug}' isn't a known emu server. Valid servers: {', '.join(known)}."
+            f"'{slug}' isn't a known RoF2 server. Valid servers: {', '.join(known)}."
         )
     return slug, server_env
 
@@ -1162,6 +1162,13 @@ def _reconfigure_console_streams() -> None:
             pass
 
 
+def _exit_plainly(problem: str, advice: str, detail: str) -> NoReturn:
+    """Report a network error without a traceback."""
+    console.print(f"[red]{problem}[/red] {advice}")
+    console.print(detail, style="dim", markup=False, highlight=False)
+    raise SystemExit(1)
+
+
 def main():
     try:
         _reconfigure_console_streams()
@@ -1176,6 +1183,14 @@ def main():
         app()
     except typer.Exit:
         raise
+    except httpx.TransportError as exc:
+        _exit_plainly("Can't reach RedGuides.", "Check your connection and try again.", str(exc) or type(exc).__name__)
+    except httpx.HTTPStatusError as exc:
+        if not exc.response.is_server_error:
+            exit_with_fatal_error(exc)
+        _exit_plainly(
+            "RedGuides is having trouble.", "Try again in a few minutes.",
+            f"{exc.response.status_code} {exc.response.reason_phrase}")
     except Exception as exc:
         exit_with_fatal_error(exc)
 

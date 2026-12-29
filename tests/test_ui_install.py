@@ -5,6 +5,7 @@ import os
 import sqlite3
 import zipfile
 
+import httpx
 import pytest
 
 from conftest import _eq_folder, _install_macroquest, _install_settings
@@ -139,7 +140,7 @@ def test_other_categories_are_not_sorted_as_uis(tmp_path, monkeypatch):
     assert _action(entry=_entry(category=25)).ui_lua_path is None
 
 
-def _download(monkeypatch, action, write):
+async def _download(monkeypatch, action, write):
     """Runs one download, with `write(file_path)` standing in for the server."""
     async def fake_download(client, url, file_path, md5):
         os.makedirs(os.path.dirname(file_path))
@@ -147,10 +148,10 @@ def _download(monkeypatch, action, write):
         return True
 
     monkeypatch.setattr(download, "download_file_async", fake_download)
-    return asyncio.run(sync_executor._do_download(None, action))
+    return await sync_executor._do_download(None, action)
 
 
-def test_ui_download_splits_skin_and_script_on_disk(tmp_path, monkeypatch):
+async def test_ui_download_splits_skin_and_script_on_disk(tmp_path, monkeypatch):
     eq = _eq_folder(tmp_path)
     _settings(tmp_path, monkeypatch, eq)
 
@@ -159,7 +160,7 @@ def test_ui_download_splits_skin_and_script_on_disk(tmp_path, monkeypatch):
             for name in ("Graphite/EQUI.xml", "default/EQUI.xml", "macroquest/lua/graphite/init.lua"):
                 zf.writestr(name, name)
 
-    assert _download(monkeypatch, _action(), skin_zip) == (True, None)
+    assert await _download(monkeypatch, _action(), skin_zip) == (True, None)
 
     assert os.listdir(eq / "uifiles") == ["Graphite"]
     assert os.listdir(_lua(tmp_path)) == ["graphite"]
@@ -169,7 +170,7 @@ def test_ui_download_splits_skin_and_script_on_disk(tmp_path, monkeypatch):
     (_link_entry(), False, []),
     (_entry(), True, ["skin.zip"]),  # a hosted file is kept as it is
 ], ids=["link", "hosted"])
-def test_only_a_link_download_must_be_a_zip(tmp_path, monkeypatch, entry, installed, left_in_uifiles):
+async def test_only_a_link_download_must_be_a_zip(tmp_path, monkeypatch, entry, installed, left_in_uifiles):
     eq = _eq_folder(tmp_path)
     _settings(tmp_path, monkeypatch, eq)
 
@@ -177,7 +178,7 @@ def test_only_a_link_download_must_be_a_zip(tmp_path, monkeypatch, entry, instal
         with open(file_path, "w") as page:
             page.write("<html>Down for maintenance</html>")
 
-    ok, _ = _download(monkeypatch, _action(entry=entry), error_page)
+    ok, _ = await _download(monkeypatch, _action(entry=entry), error_page)
 
     assert ok is installed
     assert os.listdir(eq / "uifiles") == left_in_uifiles
@@ -186,8 +187,9 @@ def test_only_a_link_download_must_be_a_zip(tmp_path, monkeypatch, entry, instal
 LINKS = ("3367", "3368")  # two UIs that shakahr.com hosts; UI is one that RedGuides hosts
 
 
-def _execute(tmp_path, monkeypatch, failing=()):
+async def _execute(tmp_path, monkeypatch, failing=(), unreachable=()):
     """Runs the executor over the two links and the hosted UI, with the downloads and the wait faked.
+    A download in `unreachable` raises a connection error.
 
     Returns the result, the client each download got, and what the links did in order,
     such as ["start", "end", "wait", "start", "end"].
@@ -205,6 +207,8 @@ def _execute(tmp_path, monkeypatch, failing=()):
 
     async def fake_download(*, client, resource_id, **_):
         clients[resource_id] = client
+        if resource_id in unreachable:
+            raise httpx.ConnectError("connection lost")
         if resource_id in LINKS:
             link_steps.append("start")
             await real_sleep(0)  # gives another link the chance to start before this one ends
@@ -216,14 +220,14 @@ def _execute(tmp_path, monkeypatch, failing=()):
 
     monkeypatch.setattr(download, "download_install_target_async", fake_download)
     monkeypatch.setattr(asyncio, "sleep", fake_sleep)
-    result = asyncio.run(sync_executor.execute_plan(
+    result = await sync_executor.execute_plan(
         headers={"XF-Api-Key": "secret"}, desired_set=desired, remote_snapshot=remote, execution_plan=plan,
-    ))
+    )
     return result, clients, link_steps
 
 
-def test_links_download_without_credentials_one_at_a_time(tmp_path, monkeypatch):
-    result, clients, link_steps = _execute(tmp_path, monkeypatch)
+async def test_links_download_without_credentials_one_at_a_time(tmp_path, monkeypatch):
+    result, clients, link_steps = await _execute(tmp_path, monkeypatch)
 
     assert "XF-Api-Key" in clients[UI].headers
     for link in LINKS:
@@ -233,27 +237,46 @@ def test_links_download_without_credentials_one_at_a_time(tmp_path, monkeypatch)
     assert link_steps == ["start", "end", "wait", "start", "end"]
 
 
-def test_only_a_failed_link_is_blocked_instead_of_an_error(tmp_path, monkeypatch):
-    result, _, _ = _execute(tmp_path, monkeypatch, failing={LINKS[0], UI})
+async def test_only_a_failed_link_is_blocked_instead_of_an_error(tmp_path, monkeypatch):
+    result, _, _ = await _execute(tmp_path, monkeypatch, failing={LINKS[0], UI})
 
     # blocked, unlike error, doesn't fail the sync
     assert result.items[f"/{LINKS[0]}/"].outcome == "blocked"
     assert result.items[KEY].outcome == "error"
 
 
-def test_rof2_keeps_a_ui_row_per_server(tmp_path, monkeypatch):
+async def test_lost_connection_stops_downloads_not_yet_started(tmp_path, monkeypatch):
+    result, clients, link_steps = await _execute(tmp_path, monkeypatch, unreachable={UI})
+
+    assert result.lost_connection
+    assert list(clients) == [UI]
+    assert link_steps == []  # No offsite requests or delays.
+    assert result.items[KEY].outcome == "error"
+    assert {result.items[f"/{link}/"].outcome for link in LINKS} == {"blocked"}
+
+
+async def test_unreachable_link_host_does_not_stop_the_run(tmp_path, monkeypatch):
+    result, _, _ = await _execute(tmp_path, monkeypatch, unreachable={LINKS[0]})
+
+    assert not result.lost_connection
+    assert result.items[f"/{LINKS[0]}/"].outcome == "blocked"
+    assert result.items[f"/{LINKS[1]}/"].outcome == "downloaded"
+    assert result.items[KEY].outcome == "downloaded"
+
+
+async def test_rof2_keeps_a_ui_row_per_server(tmp_path, monkeypatch):
     db = str(tmp_path / "db")
     with sqlite3.connect(db) as conn:
         store.initialize_schema(conn.cursor())
     eq = {server: _eq_folder(tmp_path, server) for server in "ab"}
 
-    def sync_on(server, resource_ids=FULL):
+    async def sync_on(server, resource_ids=FULL):
         _settings(tmp_path, monkeypatch, eq[server], env="EMU")
-        return _run_sync_round(db, *_prepare(resource_ids, env="EMU"), server).actions[KEY]
+        return (await _run_sync_round(db, *_prepare(resource_ids, env="EMU"), server)).actions[KEY]
 
-    assert sync_on("a", SINGLE).reason == "not_installed"
-    assert sync_on("b").reason == "not_installed"  # not install_context_changed: a's row isn't b's
-    assert sync_on("a").action == sync_on("b").action == "skip"
+    assert (await sync_on("a", SINGLE)).reason == "not_installed"
+    assert (await sync_on("b")).reason == "not_installed"  # not install_context_changed: a's row isn't b's
+    assert (await sync_on("a")).action == (await sync_on("b")).action == "skip"
 
     with sqlite3.connect(db) as conn:
         rows = conn.execute("SELECT server_slug, resolved_path FROM downloads WHERE resource_id = ?", (UI,))

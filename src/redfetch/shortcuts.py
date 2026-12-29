@@ -135,7 +135,7 @@ RUNNABLES: tuple[Runnable, ...] = (
     Runnable(
         "vvmq", "Very Vanilla MQ 🍦", "MacroQuest.exe", utils.get_vvmq_path,
         aliases=("vv", "mq", "macroquest"),
-        tooltip="The legendary add-on platform for EverQuest, plus any post-update selections.",
+        tooltip="The legendary add-on platform for EverQuest.",
         startup=lambda: start_vvmq(),
     ),
     Runnable(
@@ -161,8 +161,8 @@ RUNNABLES: tuple[Runnable, ...] = (
         tooltip="Run EverQuest *WITHOUT* updating. (aka PATCHME).",
     ),
     Runnable(
-        "patcher", "Emu Patcher 🩹", "", _eq_dir,
-        tooltip="Run the emu server's own patcher.",
+        "patcher", "RoF2 patcher 🩹", "", _eq_dir,
+        tooltip="Run the active RoF2 server's patcher.",
         resolve_executable=_patcher_exe,
         visible=_patcher_visible,
         new_console=True,
@@ -195,19 +195,19 @@ OPENABLES: tuple[Openable, ...] = (
     # folders
     Openable(
         "downloads", "Downloads 📦", utils.get_current_download_folder,
-        aliases=("dl",), tooltip="Open redfetch downloads folder",
+        aliases=("dl",), tooltip="Open redfetch's downloads folder.",
     ),
     Openable(
         "vvmq", "Very Vanilla MQ 🍦", utils.get_vvmq_path,
-        aliases=("vv", "mq"), tooltip="Open MacroQuest folder",
+        aliases=("vv", "mq"), tooltip="Open the MacroQuest folder.",
     ),
     Openable(
         "eq", "EverQuest 🐲", _eq_dir,
-        tooltip="Open EverQuest game folder",
+        tooltip="Open the EverQuest folder.",
     ),
     Openable(
         "myseq", "MySEQ 📍", utils.get_myseq_path,
-        aliases=("seq",), tooltip="Open MySEQ folder",
+        aliases=("seq",), tooltip="Open the MySEQ folder.",
     ),
     # files
     Openable(
@@ -307,7 +307,7 @@ def run(r: Runnable, extra: Sequence[str] | None = None) -> None:
 POST_UPDATE_LABELS = {
     "eqbcs": "EQBCS",
     "myseq": "MySEQ",
-    "patcher": "Emu Patcher",
+    "patcher": "RoF2 patcher",
     "custom": "Custom",
 }
 

@@ -7,33 +7,7 @@ import pytest
 
 from redfetch import laa
 
-
-def _pe_bytes(*, laa_on=False):
-    """A minimal 32-bit PE that pefile can parse."""
-    chars = 0x0102 | (0x0020 if laa_on else 0)
-    e_lfanew = 0x80
-    dos = (b"MZ" + b"\x00" * 58 + struct.pack("<I", e_lfanew)).ljust(e_lfanew, b"\x00")
-    coff = b"PE\x00\x00" + struct.pack("<HHIIIHH", 0x014C, 0, 0, 0, 0, 224, chars)
-    opt = struct.pack(
-        "<HBB6I3I6H4I2H4I2I",
-        0x010B, 0, 0,           # PE32 magic, linker versions
-        0, 0, 0, 0, 0x1000, 0x1000,
-        0x400000, 0x1000, 0x200,
-        4, 0, 0, 0, 5, 0,
-        0, 0x1000, 0x200, 0,    # win32ver, SizeOfImage, SizeOfHeaders, CheckSum
-        2, 0,                   # GUI subsystem
-        0x100000, 0x1000, 0x100000, 0x1000,
-        0, 16,
-    ) + b"\x00" * 128           # 16 empty data directories
-    return (dos + coff + opt).ljust(0x200, b"\x00")
-
-
-def _eq(tmp_path, body=None):
-    """A folder whose eqgame.exe is a real (synthetic) PE, flag off by default."""
-    folder = tmp_path / "EQ"
-    folder.mkdir()
-    (folder / laa.EQGAME_EXE).write_bytes(_pe_bytes() if body is None else body)
-    return folder
+from conftest import _eq, _pe_bytes
 
 
 # --- the reader ---

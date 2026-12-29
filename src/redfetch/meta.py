@@ -198,6 +198,8 @@ def check_for_update():
 
         # the launcher set aside by the last update is no longer in use
         _sweep_uv_launcher_debris()
+    except httpx.TransportError:
+        pass  # Don't report the same connection error twice.
     except Exception as e:
         console.print(f"[bold red]Error checking for updates:[/bold red] {e}")
     return False

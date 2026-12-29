@@ -164,7 +164,7 @@ def test_patcher_entry_names_the_exe_it_runs(monkeypatch):
     _active_server(monkeypatch)
     r = shortcuts.find_runnable("patcher")
     assert shortcuts.runnable_executable(r) == "LazarusPatcherCLI.exe"
-    assert shortcuts.runnable_tooltip(r) == "LazarusPatcherCLI.exe - Run the emu server's own patcher."
+    assert shortcuts.runnable_tooltip(r) == "LazarusPatcherCLI.exe - Run the active RoF2 server's patcher."
     assert shortcuts.runnable_visible(r) is True
     assert r.resolve_dir() == "C:/EQ"
     assert r.new_console is True  # a console patcher must not share the TUI's window
@@ -176,7 +176,7 @@ def test_patcher_entry_hides_without_a_server_patcher(monkeypatch):
     r = shortcuts.find_runnable("patcher")
     assert shortcuts.runnable_visible(r) is False
     assert shortcuts.runnable_available(r) is False
-    assert shortcuts.runnable_tooltip(r) == "Run the emu server's own patcher."
+    assert shortcuts.runnable_tooltip(r) == "Run the active RoF2 server's patcher."
 
 
 def test_patcher_entry_shows_for_a_patcher_without_a_link(monkeypatch):

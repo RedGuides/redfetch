@@ -1,5 +1,4 @@
 """Provisioning a server folder from a clean RoF2 source: discovery, the copy, the chain."""
-import asyncio
 import dataclasses
 import io
 import os
@@ -110,12 +109,12 @@ def _materialize(source, destination, **kwargs):
     provision.materialize(source, _plan(source), Path(destination), **kwargs)
 
 
-def _provision(tmp_path, destination=None, source=None):
-    return asyncio.run(provision.provision(
+async def _provision(tmp_path, destination=None, source=None):
+    return await provision.provision(
         "lazarus", env="EMU",
         source=str(_zip(tmp_path)) if source is None else source,
         destination=str(destination or tmp_path / "new"),
-    ))
+    )
 
 
 def _temp_dirs(parent):
@@ -317,7 +316,7 @@ def test_non_empty_destination_is_refused_with_the_redirect(tmp_path):
     (occupied / "eqgame.exe").write_bytes(EQGAME)
     with pytest.raises(provision.ProvisionError) as caught:
         provision.validate_destination(occupied, source)
-    assert "use an existing folder" in str(caught.value)
+    assert "add it without copying" in str(caught.value)
 
 
 def test_destination_that_is_a_file_is_refused(tmp_path):
@@ -704,8 +703,8 @@ def chain(monkeypatch):
     return calls
 
 
-def test_the_chain_runs_in_order_and_registers_last(tmp_path, chain):
-    result = _provision(tmp_path)
+async def test_the_chain_runs_in_order_and_registers_last(tmp_path, chain):
+    result = await _provision(tmp_path)
     # The order the Add dialog discloses up front, LAA last so it flags the patcher's exe.
     assert [step for step, _ in chain] == ["patcher", "laa", "add"]
     assert result.destination == tmp_path / "new"
@@ -713,20 +712,20 @@ def test_the_chain_runs_in_order_and_registers_last(tmp_path, chain):
     assert (tmp_path / "new" / "eqgame.exe").is_file()
 
 
-def test_the_move_is_reported_so_callers_can_stop_offering_cancel(tmp_path, chain):
+async def test_the_move_is_reported_so_callers_can_stop_offering_cancel(tmp_path, chain):
     """Past this point the chain registers regardless, so cancelling is off the table."""
     steps = []
-    asyncio.run(provision.provision(
+    await provision.provision(
         "lazarus", env="EMU", source=str(_zip(tmp_path)),
         destination=str(tmp_path / "new"),
         progress=lambda label, fraction: steps.append(label),
-    ))
+    )
     assert provision.FINISHING_LABEL in steps
     # Everything the finish chain reports comes after it.
     assert steps.index(provision.FINISHING_LABEL) < len(steps) - 1
 
 
-def test_a_custom_server_provisions_from_the_values_the_caller_collected(tmp_path, monkeypatch):
+async def test_a_custom_server_provisions_from_the_values_the_caller_collected(tmp_path, monkeypatch):
     """The dialog's custom mode has no bundle entry to read a patcher from."""
     calls = []
     monkeypatch.setattr(servers, "list_servers", lambda env: {})
@@ -740,12 +739,12 @@ def test_a_custom_server_provisions_from_the_values_the_caller_collected(tmp_pat
 
     monkeypatch.setattr(patcher, "install", fake_install)
 
-    asyncio.run(provision.provision(
+    await provision.provision(
         "thegrind", env="EMU", source=str(_zip(tmp_path)),
         destination=str(tmp_path / "new"),
         label="The Grind", patcher_url="https://grind.example.test/p.zip",
         patcher_exe="GrindPatcher.exe",
-    ))
+    )
 
     assert ("patcher", "https://grind.example.test/p.zip") in calls
     added = dict(calls[-1][1])
@@ -753,75 +752,75 @@ def test_a_custom_server_provisions_from_the_values_the_caller_collected(tmp_pat
     assert added["patcher_exe"] == "GrindPatcher.exe"
 
 
-def test_a_patcher_failure_degrades_to_a_notice(tmp_path, chain, monkeypatch):
+async def test_a_patcher_failure_degrades_to_a_notice(tmp_path, chain, monkeypatch):
     async def failing(_ctx):
         raise patcher.PatcherError("the website is blocking your connection")
 
     monkeypatch.setattr(patcher, "install", failing)
-    result = _provision(tmp_path)
+    result = await _provision(tmp_path)
     assert "blocking your connection" in result.notices[0]
     assert [step for step, _ in chain] == ["laa", "add"]  # registered anyway
 
 
-def test_provision_refuses_an_occupied_destination(tmp_path, chain):
+async def test_provision_refuses_an_occupied_destination(tmp_path, chain):
     destination = tmp_path / "occupied"
     destination.mkdir()
     (destination / "eqgame.exe").write_bytes(EQGAME)
-    with pytest.raises(provision.ProvisionError, match="use an existing folder"):
-        _provision(tmp_path, destination=destination)
+    with pytest.raises(provision.ProvisionError, match="add it without copying"):
+        await _provision(tmp_path, destination=destination)
     assert chain == []
 
 
-def test_provision_refuses_a_volume_without_room(tmp_path, chain, monkeypatch):
+async def test_provision_refuses_a_volume_without_room(tmp_path, chain, monkeypatch):
     monkeypatch.setattr(provision.shutil, "disk_usage", lambda _path: _usage(free=100))
     with pytest.raises(provision.ProvisionError, match="enough room"):
-        _provision(tmp_path)
+        await _provision(tmp_path)
     assert chain == []
     assert not (tmp_path / "new").exists()
 
 
-def test_provision_refuses_a_source_that_is_a_servers_folder(tmp_path, served_lazarus):
+async def test_provision_refuses_a_source_that_is_a_servers_folder(tmp_path, served_lazarus):
     """Checked on every run, not only when the source is first remembered."""
     (served_lazarus / "eqgame.exe").write_bytes(EQGAME)
     with pytest.raises(provision.ProvisionError, match="isn't a clean copy"):
-        asyncio.run(provision.provision(
+        await provision.provision(
             "thegrind", env="EMU", source=str(served_lazarus),
             destination=str(tmp_path / "new"),
-        ))
+        )
     assert not (tmp_path / "new").exists()
 
 
-def test_provision_refuses_an_empty_source_without_reading_the_cwd(tmp_path, chain):
+async def test_provision_refuses_an_empty_source_without_reading_the_cwd(tmp_path, chain):
     """Path('') is '.', which classifies as a tree rooted at the working directory."""
     with pytest.raises(provision.ProvisionError) as caught:
-        _provision(tmp_path, source="")
+        await _provision(tmp_path, source="")
     assert str(caught.value) == provision.NO_SOURCE_MESSAGE
     assert chain == []
 
 
-def test_provision_refuses_the_working_directory_as_a_destination(tmp_path, chain):
+async def test_provision_refuses_the_working_directory_as_a_destination(tmp_path, chain):
     """`--destination .` would set the server up over wherever redfetch was started."""
     with pytest.raises(provision.ProvisionError, match="needs a destination"):
-        _provision(tmp_path, destination=".")
+        await _provision(tmp_path, destination=".")
     assert chain == []
 
 
-def test_a_failed_copy_registers_nothing(tmp_path, chain, monkeypatch):
+async def test_a_failed_copy_registers_nothing(tmp_path, chain, monkeypatch):
     def explode(*args, **kwargs):
         raise provision.ProvisionError("the copy died")
 
     monkeypatch.setattr(provision, "materialize", explode)
     with pytest.raises(provision.ProvisionError, match="the copy died"):
-        _provision(tmp_path)
+        await _provision(tmp_path)
     assert chain == []
 
 
-def test_a_server_with_no_patcher_skips_that_step(tmp_path, chain, monkeypatch):
+async def test_a_server_with_no_patcher_skips_that_step(tmp_path, chain, monkeypatch):
     monkeypatch.setattr(
         servers, "server_context",
         lambda slug, env, *, eqpath: servers.ServerContext(label="Custom", eqpath=eqpath),
     )
-    _provision(tmp_path)
+    await _provision(tmp_path)
     assert [step for step, _ in chain] == ["laa", "add"]  # nothing to install
 
 
@@ -866,7 +865,7 @@ def cli(monkeypatch, tmp_path):
 
 
 def test_cli_refuses_a_server_it_doesnt_know(cli):
-    with pytest.raises(typer.BadParameter, match="isn't a known emu server"):
+    with pytest.raises(typer.BadParameter, match="isn't a known RoF2 server"):
         main.provision_command(server="nosuchserver", source=None, destination=None)
     assert cli == []
 
@@ -942,18 +941,18 @@ def test_cli_prints_the_switch_hint_and_any_notices(cli, tmp_path, monkeypatch, 
 
 def test_cli_styles_a_cancel_as_a_notice(cli, monkeypatch, capsys):
     async def cancelling(*args, **kwargs):
-        raise provision.ProvisionCancelled("Setup was cancelled, so nothing was created.")
+        raise provision.ProvisionCancelled("Setup was canceled, so nothing was created.")
 
     monkeypatch.setattr(provision, "clean_source", lambda: "remembered.zip")
     monkeypatch.setattr(provision, "provision", cancelling)
     with pytest.raises(typer.Exit) as caught:
         main.provision_command(server="lazarus", source=None, destination=None)
     assert caught.value.exit_code == 1
-    assert "cancelled" in capsys.readouterr().out.lower()
+    assert "canceled" in capsys.readouterr().out.lower()
 
 
 def test_cli_says_when_ctrl_c_comes_too_late_to_cancel(cli, monkeypatch, capsys):
-    """Only the copy can be cancelled; "Cancelling…" after it would promise what won't happen."""
+    """Only the copy can be cancelled; "Canceling…" after it would promise what won't happen."""
     async def interrupted_while_finishing(slug, *, env, source, destination,
                                           progress=None, cancelled=None):
         progress(provision.FINISHING_LABEL, None)
@@ -975,14 +974,14 @@ def test_cli_still_cancels_when_ctrl_c_comes_during_the_copy(cli, monkeypatch, c
         progress("Copying", 0.5)
         signal.raise_signal(signal.SIGINT)
         assert cancelled()
-        raise provision.ProvisionCancelled("Setup was cancelled, so nothing was created.")
+        raise provision.ProvisionCancelled("Setup was canceled, so nothing was created.")
 
     monkeypatch.setattr(provision, "clean_source", lambda: "remembered.zip")
     monkeypatch.setattr(provision, "provision", cancelled_while_copying)
     with pytest.raises(typer.Exit):
         main.provision_command(server="lazarus", source=None, destination=None)
     printed = capsys.readouterr().out
-    assert "Cancelling" in printed and "Too late" not in printed
+    assert "Canceling" in printed and "Too late" not in printed
 
 
 def test_cli_names_the_folder_a_second_ctrl_c_leaves_without_its_server(
