@@ -110,6 +110,18 @@ extra-dependencies = [
 asyncio_mode = "auto"
 asyncio_default_fixture_loop_scope = "function"
 
+[tool.ruff]
+line-length = 120
+
 [tool.ruff.lint]
-# ruff's defaults before 0.16, which turned on many more
-select = ["E4", "E7", "E9", "F"]
+select = ["A", "B", "E", "F", "I"]
+
+[tool.ruff.lint.flake8-builtins]
+# Textual widgets take id=
+ignorelist = ["id"]
+
+[tool.ruff.lint.per-file-ignores]
+# the reasons table keeps one row per line
+"src/redfetch/sync_types.py" = ["E501"]
+# the first-run dialogue keeps one line per string
+"src/redfetch/config_firstrun.py" = ["E501"]

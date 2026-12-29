@@ -62,4 +62,8 @@ jobs:
         uses: pypa/hatch@install
 
       - name: Run Ruff
-        run: hatch run lint:ruff check src
+        run: hatch run lint:ruff check
+
+      - name: Check Formatting
+        if: ${{ !cancelled() }}
+        run: hatch run lint:ruff format --check
