@@ -2,10 +2,10 @@
 import asyncio
 import os
 import socket
-import struct
 import sys
 
 import httpx
+import pefile
 import pytest
 from dynaconf import Dynaconf
 from rich.text import Text
@@ -117,24 +117,25 @@ def archive(tmp_path):
     return path
 
 
-def _pe_bytes(*, laa_on=False):
+def _header(layout, **fields):
+    """One PE header as bytes: zeros apart from the fields named."""
+    header = pefile.Structure(layout)
+    header.__unpack__(bytes(header.sizeof()))
+    for name, value in fields.items():
+        setattr(header, name, value)
+    return header.__pack__()
+
+
+def _pe_bytes(*, laa_on=False, built=0):
     """A minimal 32-bit PE that pefile can parse."""
     chars = 0x0102 | (0x0020 if laa_on else 0)
-    e_lfanew = 0x80
-    dos = (b"MZ" + b"\x00" * 58 + struct.pack("<I", e_lfanew)).ljust(e_lfanew, b"\x00")
-    coff = b"PE\x00\x00" + struct.pack("<HHIIIHH", 0x014C, 0, 0, 0, 0, 224, chars)
-    opt = struct.pack(
-        "<HBB6I3I6H4I2H4I2I",
-        0x010B, 0, 0,           # PE32 magic, linker versions
-        0, 0, 0, 0, 0x1000, 0x1000,
-        0x400000, 0x1000, 0x200,
-        4, 0, 0, 0, 5, 0,
-        0, 0x1000, 0x200, 0,    # win32ver, SizeOfImage, SizeOfHeaders, CheckSum
-        2, 0,                   # GUI subsystem
-        0x100000, 0x1000, 0x100000, 0x1000,
-        0, 16,
-    ) + b"\x00" * 128           # 16 empty data directories
-    return (dos + coff + opt).ljust(0x200, b"\x00")
+    dos = _header(pefile.PE.__IMAGE_DOS_HEADER_format__, e_magic=pefile.IMAGE_DOS_SIGNATURE, e_lfanew=0x80)
+    signature = _header(pefile.PE.__IMAGE_NT_HEADERS_format__, Signature=pefile.IMAGE_NT_SIGNATURE)
+    coff = _header(
+        pefile.PE.__IMAGE_FILE_HEADER_format__, TimeDateStamp=built, SizeOfOptionalHeader=224, Characteristics=chars
+    )
+    opt = _header(pefile.PE.__IMAGE_OPTIONAL_HEADER_format__, Magic=pefile.OPTIONAL_HEADER_MAGIC_PE)
+    return (dos.ljust(0x80, b"\x00") + signature + coff + opt).ljust(0x200, b"\x00")
 
 
 def _eq(tmp_path, body=None):
@@ -149,10 +150,8 @@ def _client_folder(parent, name, host=None, *, rof2=False, played=None):
     """An EverQuest folder as client_type sees one: its eqhost.txt, its build, its last session."""
     folder = parent / name
     folder.mkdir(parents=True)
-    exe = bytearray(_pe_bytes())
-    if rof2:
-        exe[0x88:0x8C] = struct.pack("<I", 1368253839)  # TimeDateStamp, as read from a real RoF2
-    (folder / "eqgame.exe").write_bytes(exe)
+    built = 1368253839 if rof2 else 0  # as read from a real RoF2
+    (folder / "eqgame.exe").write_bytes(_pe_bytes(built=built))
     if host is not None:
         (folder / "eqhost.txt").write_text(f"[LoginServer]\nHost={host}\n", encoding="utf-8")
     if played is not None:
