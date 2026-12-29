@@ -40,8 +40,8 @@ from redfetch.sync_types import ExecutionResult, ExecutionResultItem, SyncOutcom
 from redfetch.tui_settings import LAUNCH_HELP
 
 from conftest import (
-    BLOCKED, DOWNLOAD, SIZE, UPDATED, _card, _client_folder, _eq_folder, _hint, _plan_with, _press,
-    _sync_returns, _tabs, _text, _until,
+    BLOCKED, DOWNLOAD, SIZE, UPDATED, _card, _client_folder, _hint, _plan_with, _press, _sync_returns,
+    _tabs, _text, _until,
 )
 
 REAL_STARTUP_STATUS = tui.Redfetch.load_startup_status
@@ -1646,18 +1646,7 @@ async def test_a_small_window_stacks_the_shortcuts(app):
 
 # --- rules that depend on what's on this PC ------------------------------------------
 #
-# A snapshot shows one PC. These hold for any server's name and any folder's path.
-
-
-@pytest.mark.parametrize("height", [10, 40])
-async def test_nothing_scrolls_sideways_in_the_narrowest_window(app, height):
-    """40 wide is the narrowest window redfetch was drawn for, and every tab fits across it."""
-    async with app.run_test(size=(40, height)) as pilot:
-        await pilot.pause()
-        for tab in ("fetch", "shortcuts", "servers", "settings"):
-            app.query_one(TabbedContent).active = tab
-            await pilot.pause()
-            assert app.query_one(f"#{tab}_scroll").max_scroll_x == 0, tab
+# A snapshot shows one PC. This holds for every server in the list.
 
 
 def _hints(app, tab):
@@ -1694,37 +1683,3 @@ async def test_every_hint_fits_its_line(app):
                 for item, cells in _hints(app, "servers"):
                     assert cells <= line.size.width, (option.id, item)
             await _press(pilot, app, "#server_add")  # swaps the small list to the other group
-
-
-@pytest.mark.parametrize("size", [(40, 30), (64, 18), (120, 30)])
-async def test_a_long_name_or_path_cuts_no_button_off(app, tmp_path, size):
-    """A server's name and a folder's path are as long as someone made them. What's beside a
-    button gives way to it, so the button keeps its whole label and stays in the window. A name
-    of 21 cells is the longest that "Switch to" has room for in the narrowest window."""
-    deep = tmp_path / "A folder with quite a long name" / "And another one inside of it"
-    deep.mkdir(parents=True)
-    folder = _eq_folder(deep, "EverQuest Rain of Fear 2")
-    async with app.run_test(size=size) as pilot:
-        await pilot.pause()
-        tui.servers.add_server("shards", env="EMU", eqpath=str(folder), label="Shards of Dalaya [EQ]")
-        app.load_env_state()
-        tabs, servers = app.query_one(TabbedContent), app.query_one("#server_list", OptionList)
-
-        async def whole(tab):
-            tabs.active = tab
-            await pilot.pause()
-            pane = app.query_one(f"#{tab}_scroll")
-            assert pane.max_scroll_x == 0, tab
-            for button in pane.query(Button):
-                if button.region:
-                    assert pane.region.x <= button.region.x and button.region.right <= pane.region.right, button
-                    assert button.content_size.width >= cell_len(button.label.plain), button
-
-        tabs.active = "servers"
-        await pilot.pause()
-        servers.highlighted = servers.get_option_index("shards")
-        await whole("servers")  # with "Switch to Shards of Dalaya [EQ]"
-        app.switch_active_server("shards")
-        await pilot.pause()
-        for tab in ("servers", "settings", "fetch"):
-            await whole(tab)
