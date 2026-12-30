@@ -14,7 +14,7 @@ from redfetch import config
 from redfetch import tui
 from redfetch import tui_fetch
 
-from conftest import SIZE, UPDATED, _card, _sync_returns, _tabs, _text, _until
+from conftest import SIZE, UPDATED, _card, _settle, _sync_returns, _tabs, _text, _until
 
 NAMES = ("Very Vanilla MQ Live", "rgmercs", "Brewall's EverQuest Maps")
 
@@ -35,7 +35,7 @@ async def test_the_card_fits_its_window(app, size):
             rows.insert(0, "#account_label")
         for count in (3, 12):
             app.update_count = count
-            await pilot.pause()
+            await _settle(pilot)
             assert _card(app)[0] == f"{count} updates ready for RoF2"
             for row in rows:
                 widget = app.query_one(row)

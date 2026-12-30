@@ -27,7 +27,9 @@ from redfetch import tui_servers
 from redfetch import tui_settings
 from redfetch import tui_widgets
 
-from conftest import EMU_HOST, _client_folder, _install_macroquest, _install_settings, _pe_bytes, _until
+from conftest import (
+    EMU_HOST, _client_folder, _install_macroquest, _install_settings, _listen, _pe_bytes, _settle, _until,
+)
 
 HOME = "C:\\Users\\Redbot"  # what the shots call the test's temporary folder
 
@@ -82,6 +84,7 @@ def _app(tmp_path, monkeypatch, level_2):
 
     app = tui.Redfetch()
     app.animation_level = "none"
+    _listen(app)
     return app
 
 
@@ -220,11 +223,12 @@ def test_look(shot, snap_compare, tmp_path, monkeypatch):
         await _until(pilot, lambda: app.update_count is not None)
         for step in shot.steps:
             step(app)
-            await pilot.pause()
+            await _settle(pilot)
         for box in app.screen.query(Input):
             box.cursor_blink = False
         if shot.hover:
             app.screen.query_one(shot.hover).tooltip = None  # or it might pop up in the shot
             await pilot.hover(shot.hover)
+        await _settle(pilot)
 
     assert snap_compare(app, terminal_size=shot.size, run_before=settle)

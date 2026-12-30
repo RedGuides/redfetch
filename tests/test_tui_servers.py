@@ -13,7 +13,7 @@ from redfetch import tui_server_setup
 from redfetch import tui_widgets
 from redfetch.tui_widgets import FolderValue, StatusValue
 
-from conftest import SIZE, _hint, _press, _text, _until
+from conftest import SIZE, _hint, _press, _settle, _text, _until
 
 
 async def test_the_panel_is_about_the_highlighted_server(app):
@@ -30,7 +30,7 @@ async def test_the_panel_is_about_the_highlighted_server(app):
 
         async def highlight(slug):
             server_list.highlighted = server_list.get_option_index(slug)
-            await pilot.pause()
+            await _settle(pilot)
             return _text(app, "#server_title"), _text(app, "#server_chip")
 
         assert await highlight(tui.BARE_SETUP_ID) == ("ANY ROF2 SERVER", " ● Playing here ")
@@ -781,7 +781,7 @@ async def test_the_panel_goes_beside_the_list_where_its_buttons_fit(app, width, 
         if beside:
             servers = tab.query_one("#server_list", OptionList)
             servers.highlighted = servers.get_option_index("ascendant")
-            await pilot.pause()
+            await _settle(pilot)
             make = tab.query_one("#server_make_folder", Button)
             assert make.region.height == 3 and make.region.width >= cell_len(make.label.plain) + 2
 

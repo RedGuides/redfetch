@@ -40,7 +40,7 @@ from redfetch.sync_types import ExecutionResult, ExecutionResultItem, SyncOutcom
 from redfetch.tui_settings import LAUNCH_HELP
 
 from conftest import (
-    BLOCKED, DOWNLOAD, SIZE, UPDATED, _card, _client_folder, _hint, _plan_with, _press, _sync_returns,
+    BLOCKED, DOWNLOAD, SIZE, UPDATED, _card, _client_folder, _hint, _plan_with, _press, _settle, _sync_returns,
     _tabs, _text, _until,
 )
 
@@ -486,7 +486,7 @@ async def test_level_1_is_told_what_it_gets(app):
         assert _text(app, "#account_label") == "Who's this?"  # until the name is in
         app.is_level_2 = False
         app.username = "Bob"
-        await pilot.pause()
+        await _settle(pilot)
         line = app.query_one("#account_label", Label)
         mark = app.query_one("#account_level", Label)
         pitch, ding = app.query_one("#level_pitch", Label), app.query_one("#btn_ding", Button)
@@ -1606,9 +1606,8 @@ async def test_the_shortcuts_tab_has_as_few_columns_as_fit(app, size, columns, s
     async with app.run_test(size=size) as pilot:
         await pilot.pause()
         app.query_one(TabbedContent).active = "shortcuts"
-        await pilot.pause()
+        await _settle(pilot)
         tab, rows = app.query_one(tui.ShortcutsTab), app.query_one("ShortcutsTab ShortcutRows")
-        await _until(pilot, lambda: rows.region)
         assert (rows.has_class("-stacked"), rows.has_class("-spread")) == (columns == 1, columns == 3)
         assert (tab.max_scroll_x, tab.max_scroll_y > 0) == (0, scrolls)
         for button in rows.query(Button):
@@ -1625,7 +1624,7 @@ async def test_a_small_window_stacks_the_shortcuts(app):
     async with app.run_test(size=(40, 10)) as pilot:
         await pilot.pause()
         app.query_one(TabbedContent).active = "shortcuts"
-        await pilot.pause()
+        await _settle(pilot)
         tab, footer = app.query_one(tui.ShortcutsTab), app.query_one(Footer)
         run, opens = (tab.query_one(f".shortcut_column.-{kind}") for kind in ("run", "open"))
         line, last = tab.query_one(tui_widgets.HintLine), tab.query_one("#open_eqhost", Button)
@@ -1634,13 +1633,13 @@ async def test_a_small_window_stacks_the_shortcuts(app):
         assert not line.display
 
         tab.scroll_end(animate=False)
-        await pilot.pause()
+        await _settle(pilot)
         assert last.region.bottom == footer.region.y
 
         await pilot.resize_terminal(40, 18)
-        await _until(pilot, lambda: line.region)
+        await _settle(pilot)
         tab.scroll_end(animate=False)
-        await pilot.pause()
+        await _settle(pilot)
         assert last.region.bottom == line.region.y
 
 

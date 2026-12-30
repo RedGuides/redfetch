@@ -3,6 +3,8 @@ import asyncio
 import os
 import socket
 import sys
+import time
+from functools import partial
 
 import httpx
 import pefile
@@ -10,6 +12,7 @@ import pytest
 from dynaconf import Dynaconf
 from rich.text import Text
 from tenacity import wait_none
+from textual import events
 from textual.widgets import Button, Digits, Tab
 
 import preview
@@ -270,6 +273,7 @@ def _plan_with(*decisions):
 # --- the TUI, mounted ---------------------------------------------------------
 
 SIZE = (130, 55)
+QUIET = 0.05  # seconds without a message before the app has settled. Textual sits on a resize for 0.008.
 BLOCKED, DOWNLOAD = ("block", "needs_level_2"), ("download", "not_installed")
 UPDATED = SyncOutcome(success=True, execution_plan=_plan_with(DOWNLOAD))  # a run that installed something
 
@@ -303,7 +307,19 @@ def app(tmp_path, monkeypatch):
         notify(message, **kwargs)
 
     app.notify = record
+    _listen(app)
     return app
+
+
+def _listen(app):
+    """Have the app note when it last handled a message, so _settle can tell when it has gone quiet."""
+
+    def hear(message):
+        # The pilot's own callbacks and a timer's ticks aren't the app reacting.
+        if not isinstance(message, (events.Callback, events.Timer)):
+            app.heard = time.perf_counter()
+
+    app.run_test = partial(app.run_test, message_hook=hear)
 
 
 async def _until(pilot, condition):
@@ -313,6 +329,20 @@ async def _until(pilot, condition):
             return
         await pilot.pause(0.02)
     pytest.fail("timed out waiting for the app")
+
+
+async def _settle(pilot):
+    """Pause until the app has stopped reacting, e.g. to a resize or a change of tab."""
+    # One pause can end while Textual is still rebuilding a widget, mostly on Windows.
+    pilot.app.heard = time.perf_counter()
+    quiet = 0
+    for _ in range(200):
+        await pilot.pause(0.02)
+        # Twice in a row: a pause ends with a layout, and what that sets off is only heard in the next one.
+        quiet = quiet + 1 if time.perf_counter() - pilot.app.heard > QUIET else 0
+        if quiet == 2:
+            return
+    pytest.fail("the app never went quiet")
 
 
 def _text(app, widget):
