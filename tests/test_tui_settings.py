@@ -8,7 +8,7 @@ from textual.widgets import Button, Checkbox, Input, Switch, TabbedContent
 from textual_fspicker import FileOpen
 from textual_fspicker.parts import DirectoryNavigation
 
-from conftest import SIZE, TEST_HOST, _client_folder, _eq_folder, _hint, _press, _text, _until
+from conftest import SIZE, TEST_HOST, _client_folder, _eq_folder, _hint, _press, _settle, _text, _until
 from redfetch import config, tui, tui_modals, tui_widgets
 from redfetch.tui_widgets import FolderValue
 
@@ -124,7 +124,7 @@ async def _settings(pilot, app, right):
     app.query_one(TabbedContent).active = "settings"
     tab = app.query_one(tui.SettingsTab)
     await _until(pilot, lambda: tab.query_one("#folder_settings").region.right == right)
-    await pilot.pause()
+    await _settle(pilot)
     return tab
 
 
