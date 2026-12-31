@@ -72,4 +72,3 @@ def remove_shortcut() -> Path:
     shortcut_path = get_shortcut_path()
     shortcut_path.unlink(missing_ok=True)
     return shortcut_path
-

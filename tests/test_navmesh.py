@@ -1,4 +1,5 @@
 """Tests for navmesh manifest sourcing and sync selection."""
+
 import hashlib
 import os
 import sqlite3
@@ -15,6 +16,7 @@ MQMESH_URL = "https://mqmesh.com/updater.json"
 
 
 # --- get_manifest_url --------------------------------------------------------
+
 
 def test_live_and_test_default_to_mqmesh(tmp_path, monkeypatch):
     for env in ("LIVE", "TEST"):
@@ -71,6 +73,7 @@ def test_local_settings_can_repoint_the_env(tmp_path, monkeypatch):
 
 # --- sync_navmeshes ----------------------------------------------------------
 
+
 def _md5(data: bytes) -> str:
     return hashlib.md5(data).hexdigest()
 
@@ -94,12 +97,16 @@ def _make_db(tmp_path) -> str:
 def _manifest_for(zones: dict[str, bytes]) -> dict:
     return {
         "zones": {
-            zone: {"files": {"mesh": {
-                "link": f"https://meshes.example/{zone}.navmesh",
-                # uppercase: the compare must be case-insensitive
-                "hash": _md5(content).upper(),
-                "size": "1.00MB",
-            }}}
+            zone: {
+                "files": {
+                    "mesh": {
+                        "link": f"https://meshes.example/{zone}.navmesh",
+                        # uppercase: the compare must be case-insensitive
+                        "hash": _md5(content).upper(),
+                        "size": "1.00MB",
+                    }
+                }
+            }
             for zone, content in zones.items()
         }
     }
@@ -115,6 +122,7 @@ def _install_sync_env(tmp_path, monkeypatch, local_toml=""):
 
 def _patch_network(monkeypatch, manifest, remote_bytes, downloaded):
     """Serve the fixture manifest and bytes without touching the network."""
+
     async def fake_fetch(db_path, url):
         return manifest
 
@@ -153,9 +161,7 @@ async def test_manifest_drives_the_download_list(tmp_path, monkeypatch):
     assert ("add_total", 1, None) in events
     assert ("done", "crushbone.navmesh", "downloaded") in events
     with sqlite3.connect(db_path) as conn:
-        row = conn.execute(
-            "SELECT md5_hash FROM navmesh_files WHERE filename = 'crushbone.navmesh'"
-        ).fetchone()
+        row = conn.execute("SELECT md5_hash FROM navmesh_files WHERE filename = 'crushbone.navmesh'").fetchone()
     assert row == (_md5(remote["crushbone"]),)  # stored lowercased
 
 
@@ -206,9 +212,7 @@ def _serve_meshes(monkeypatch, remote, dead=()):
         return _manifest_for(remote)
 
     monkeypatch.setattr(navmesh, "fetch_manifest", fake_fetch)
-    monkeypatch.setattr(
-        net, "new_unauth_client", lambda: httpx.AsyncClient(transport=httpx.MockTransport(serve))
-    )
+    monkeypatch.setattr(net, "new_unauth_client", lambda: httpx.AsyncClient(transport=httpx.MockTransport(serve)))
     return requests
 
 
@@ -241,8 +245,7 @@ async def test_lost_connection_stops_meshes_not_yet_started(tmp_path, monkeypatc
         requests.append(request)
         raise httpx.ConnectError("connection lost")
 
-    monkeypatch.setattr(
-        net, "new_unauth_client", lambda: httpx.AsyncClient(transport=httpx.MockTransport(no_route)))
+    monkeypatch.setattr(net, "new_unauth_client", lambda: httpx.AsyncClient(transport=httpx.MockTransport(no_route)))
 
     assert await navmesh.sync_navmeshes(_make_db(tmp_path)) is False
     assert len(requests) == 5 * 5  # Five concurrent downloads, five attempts each.

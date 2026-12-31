@@ -95,9 +95,7 @@ def _migrate_v2_add_server_slug(cursor) -> None:
     """
     cursor.execute("ALTER TABLE downloads RENAME TO downloads_v2")
     _ensure_downloads_table(cursor)
-    cursor.execute(
-        f"INSERT INTO downloads ({_V2_COLUMNS}) SELECT {_V2_COLUMNS} FROM downloads_v2"
-    )
+    cursor.execute(f"INSERT INTO downloads ({_V2_COLUMNS}) SELECT {_V2_COLUMNS} FROM downloads_v2")
 
     cursor.execute("DROP TABLE downloads_v2")
     cursor.execute("UPDATE metadata SET schema_version = ? WHERE id = 1", (SCHEMA_VERSION,))
@@ -136,18 +134,10 @@ def _ensure_downloads_table(cursor) -> None:
 
 
 def _ensure_indexes(cursor) -> None:
-    cursor.execute(
-        "CREATE INDEX IF NOT EXISTS idx_downloads_resource_id ON downloads(resource_id)"
-    )
-    cursor.execute(
-        "CREATE INDEX IF NOT EXISTS idx_downloads_root_resource_id ON downloads(root_resource_id)"
-    )
-    cursor.execute(
-        "CREATE INDEX IF NOT EXISTS idx_downloads_parent_target_key ON downloads(parent_target_key)"
-    )
-    cursor.execute(
-        "CREATE INDEX IF NOT EXISTS idx_downloads_parent_id ON downloads(parent_id)"
-    )
+    cursor.execute("CREATE INDEX IF NOT EXISTS idx_downloads_resource_id ON downloads(resource_id)")
+    cursor.execute("CREATE INDEX IF NOT EXISTS idx_downloads_root_resource_id ON downloads(root_resource_id)")
+    cursor.execute("CREATE INDEX IF NOT EXISTS idx_downloads_parent_target_key ON downloads(parent_target_key)")
+    cursor.execute("CREATE INDEX IF NOT EXISTS idx_downloads_parent_id ON downloads(parent_id)")
 
 
 def _ensure_navmesh_tables(cursor) -> None:
@@ -276,12 +266,7 @@ async def load_local_snapshot(db_path: str, server_slug: str = "") -> LocalSnaps
         ) as cursor:
             rows = await cursor.fetchall()
 
-    return LocalSnapshot(
-        install_targets={
-            str(row["target_key"]): _row_to_local_state(row)
-            for row in rows
-        }
-    )
+    return LocalSnapshot(install_targets={str(row["target_key"]): _row_to_local_state(row) for row in rows})
 
 
 def _desired_flags(target: DesiredInstallTarget) -> dict[str, int]:
@@ -319,26 +304,22 @@ async def _upsert_download_row(
     persisted_category_id = (
         action.category_id
         if action and action.category_id is not None
-        else remote_state.category_id if remote_state and remote_state.category_id is not None
+        else remote_state.category_id
+        if remote_state and remote_state.category_id is not None
         else target.category_id
     )
     row_slug = _row_server_slug(target.root_resource_id, persisted_category_id, server_slug)
     persisted_title = (
         action.title
         if action and action.title is not None
-        else remote_state.title if remote_state and remote_state.title is not None
+        else remote_state.title
+        if remote_state and remote_state.title is not None
         else target.title
     )
     persisted_resolved_path = (
-        action.resolved_path
-        if action and action.resolved_path is not None
-        else target.resolved_path
+        action.resolved_path if action and action.resolved_path is not None else target.resolved_path
     )
-    persisted_subfolder = (
-        action.subfolder
-        if action and action.subfolder is not None
-        else target.subfolder
-    )
+    persisted_subfolder = action.subfolder if action and action.subfolder is not None else target.subfolder
     persisted_flatten = action.flatten if action is not None else target.flatten
     persisted_protected_files = action.protected_files if action is not None else target.protected_files
     row = {
@@ -433,7 +414,9 @@ async def record_installed_state(
             version_local = existing_local_version
 
             if result_item.outcome == "skipped" and remote_state and remote_state.version_id is not None:
-                version_local = existing_local_version if existing_local_version is not None else remote_state.version_id
+                version_local = (
+                    existing_local_version if existing_local_version is not None else remote_state.version_id
+                )
 
             await _upsert_download_row(
                 conn,

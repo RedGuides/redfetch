@@ -1,4 +1,5 @@
 """detecteq: which client a folder is for, and which folder a client's is."""
+
 import os
 import sys
 from pathlib import Path
@@ -10,7 +11,12 @@ from redfetch import detecteq
 from redfetch.detecteq import Candidate
 
 from conftest import (
-    EMU_HOST, LIVE_HOST, TEST_HOST, _client_folder, _eq_folder, _install_settings,
+    EMU_HOST,
+    LIVE_HOST,
+    TEST_HOST,
+    _client_folder,
+    _eq_folder,
+    _install_settings,
 )
 from test_autologin_eqpath import _make_login_db
 
@@ -33,21 +39,24 @@ def _paths(candidates):
 # --- client_type ---
 
 
-@pytest.mark.parametrize("host, rof2, client", [
-    (LIVE_HOST, False, "LIVE"),
-    (TEST_HOST, False, "TEST"),
-    (EMU_HOST, False, "EMU"),
-    ("127.0.0.1:5999", False, "EMU"),  # a local server
-    ("everquest.com.example.net", False, "EMU"),  # not on everquest.com
-    ("eqlplogin1.everquest.com:15900", False, detecteq.OLD_CLIENT),
-    (None, False, None),
-    ("", False, None),
-    # RoF2's build settles it, whatever eqhost.txt says...
-    (None, True, "EMU"),
-    (LIVE_HOST, True, "EMU"),
-    # ...but a copy that was never pointed at a server may be the user's clean one.
-    ("eqlplogin1.everquest.com:15900", True, detecteq.OLD_CLIENT),
-])
+@pytest.mark.parametrize(
+    "host, rof2, client",
+    [
+        (LIVE_HOST, False, "LIVE"),
+        (TEST_HOST, False, "TEST"),
+        (EMU_HOST, False, "EMU"),
+        ("127.0.0.1:5999", False, "EMU"),  # a local server
+        ("everquest.com.example.net", False, "EMU"),  # not on everquest.com
+        ("eqlplogin1.everquest.com:15900", False, detecteq.OLD_CLIENT),
+        (None, False, None),
+        ("", False, None),
+        # RoF2's build settles it, whatever eqhost.txt says...
+        (None, True, "EMU"),
+        (LIVE_HOST, True, "EMU"),
+        # ...but a copy that was never pointed at a server may be the user's clean one.
+        ("eqlplogin1.everquest.com:15900", True, detecteq.OLD_CLIENT),
+    ],
+)
 def test_client_type(tmp_path, host, rof2, client):
     folder = _client_folder(tmp_path, "EQ", host, rof2=rof2)
     assert detecteq.client_type(str(folder)) == client
@@ -55,17 +64,18 @@ def test_client_type(tmp_path, host, rof2, client):
 
 def test_client_type_skips_a_commented_host(tmp_path):
     folder = _client_folder(tmp_path, "EQ")
-    (folder / "eqhost.txt").write_text(
-        f"[LoginServer]\n#Host={LIVE_HOST}\n; Host={LIVE_HOST}\n host = {TEST_HOST}\n"
-    )
+    (folder / "eqhost.txt").write_text(f"[LoginServer]\n#Host={LIVE_HOST}\n; Host={LIVE_HOST}\n host = {TEST_HOST}\n")
     assert detecteq.client_type(str(folder)) == "TEST"
 
 
-@pytest.mark.parametrize("text", [
-    f"[LoginServer]\nHost={LIVE_HOST}\nHost={TEST_HOST}\n",  # which one the game reads isn't ours to guess
-    f"Host={LIVE_HOST}\n",
-    "not an ini file",
-])
+@pytest.mark.parametrize(
+    "text",
+    [
+        f"[LoginServer]\nHost={LIVE_HOST}\nHost={TEST_HOST}\n",  # which one the game reads isn't ours to guess
+        f"Host={LIVE_HOST}\n",
+        "not an ini file",
+    ],
+)
 def test_client_type_doesnt_guess_from_an_odd_eqhost(tmp_path, text):
     folder = _client_folder(tmp_path, "EQ")
     (folder / "eqhost.txt").write_text(text)
@@ -156,24 +166,31 @@ def test_run_history_beats_the_uninstall_keys(tmp_path, registry):
 def test_another_clients_folder_doesnt_stop_the_walk(tmp_path, registry):
     registry.ran(_client_folder(tmp_path, "live", LIVE_HOST))
     registry.installed(_client_folder(tmp_path, "test", TEST_HOST), name="DGC-EverQuest (2)")
-    assert detecteq.find_candidates("TEST", None) == [
-        Candidate(str(tmp_path / "test"), detecteq.INSTALLED, True)
-    ]
+    assert detecteq.find_candidates("TEST", None) == [Candidate(str(tmp_path / "test"), detecteq.INSTALLED, True)]
 
 
-@pytest.mark.parametrize("name, seen", [
-    ("DGC-EverQuest", True), ("Steam App 205710", True), ("Steam App 2057100", False), ("7-Zip", False),
-])
+@pytest.mark.parametrize(
+    "name, seen",
+    [
+        ("DGC-EverQuest", True),
+        ("Steam App 205710", True),
+        ("Steam App 2057100", False),
+        ("7-Zip", False),
+    ],
+)
 def test_only_everquests_uninstall_keys_count(tmp_path, registry, name, seen):
     registry.installed(_client_folder(tmp_path, "live", LIVE_HOST), name=name)
     assert bool(detecteq.find_candidates("LIVE", None)) is seen
 
 
-@pytest.mark.parametrize("variable, place", [
-    ("PUBLIC", "Daybreak Game Company/Installed Games"),
-    ("PUBLIC", "Sony Online Entertainment/Installed Games"),
-    ("ProgramFiles(x86)", "Steam/steamapps/common"),
-])
+@pytest.mark.parametrize(
+    "variable, place",
+    [
+        ("PUBLIC", "Daybreak Game Company/Installed Games"),
+        ("PUBLIC", "Sony Online Entertainment/Installed Games"),
+        ("ProgramFiles(x86)", "Steam/steamapps/common"),
+    ],
+)
 def test_the_usual_folders_come_last(tmp_path, registry, monkeypatch, variable, place):
     monkeypatch.setattr(detecteq, "_usual_folders", USUAL_FOLDERS)
     for name in ("PUBLIC", "ProgramFiles(x86)"):
@@ -186,11 +203,14 @@ def test_the_usual_folders_come_last(tmp_path, registry, monkeypatch, variable, 
     assert _paths(detecteq.find_candidates("LIVE", None)) == [str(tmp_path / "installed")]
 
 
-@pytest.mark.parametrize("key, suffix", [
-    (r"Software\Classes\Local Settings\Software\Microsoft\Windows\Shell\MuiCache", ".FriendlyAppName"),
-    (r"Software\Microsoft\Windows NT\CurrentVersion\AppCompatFlags\Layers", ""),
-    (r"Software\Microsoft\Windows NT\CurrentVersion\AppCompatFlags\Compatibility Assistant\Store", ""),
-])
+@pytest.mark.parametrize(
+    "key, suffix",
+    [
+        (r"Software\Classes\Local Settings\Software\Microsoft\Windows\Shell\MuiCache", ".FriendlyAppName"),
+        (r"Software\Microsoft\Windows NT\CurrentVersion\AppCompatFlags\Layers", ""),
+        (r"Software\Microsoft\Windows NT\CurrentVersion\AppCompatFlags\Compatibility Assistant\Store", ""),
+    ],
+)
 def test_each_run_history_key_is_read(tmp_path, registry, key, suffix):
     """Spelled out: a typo in one would only show up as a folder nobody finds."""
     folder = _client_folder(tmp_path, "EQ", LIVE_HOST)
@@ -198,9 +218,16 @@ def test_each_run_history_key_is_read(tmp_path, registry, key, suffix):
     assert _paths(detecteq.find_candidates("LIVE", None)) == [str(folder)]
 
 
-@pytest.mark.parametrize("value", [
-    "{folder}", '"{folder}"', "{folder}/eqgame.exe,0", '"{folder}/Uninstaller.exe" /S', "{folder}/Uninstaller.exe",
-])
+@pytest.mark.parametrize(
+    "value",
+    [
+        "{folder}",
+        '"{folder}"',
+        "{folder}/eqgame.exe,0",
+        '"{folder}/Uninstaller.exe" /S',
+        "{folder}/Uninstaller.exe",
+    ],
+)
 def test_an_install_for_everyone_is_found_however_its_written(tmp_path, registry, value):
     """HKLM holds installs made for every user; the folder can come from any of three values."""
     folder = _client_folder(tmp_path, "Ever Quest", LIVE_HOST)
@@ -280,11 +307,15 @@ def test_a_folder_in_use_elsewhere_isnt_offered(tmp_path, registry, monkeypatch)
     names = ("free", "live", "server", "source")
     folders = {name: _client_folder(tmp_path, name, EMU_HOST) for name in names}
     registry.ran(*folders.values())
-    _settings(tmp_path, monkeypatch, (
-        f"[LIVE]\nEQPATH = '{folders['live']}'\n"
-        f"[EMU]\nCLEAN_SOURCE = '{folders['source']}'\n"
-        f"[EMU.SERVERS.takp]\nopt_in = true\neqpath = '{folders['server']}'\n"
-    ))
+    _settings(
+        tmp_path,
+        monkeypatch,
+        (
+            f"[LIVE]\nEQPATH = '{folders['live']}'\n"
+            f"[EMU]\nCLEAN_SOURCE = '{folders['source']}'\n"
+            f"[EMU.SERVERS.takp]\nopt_in = true\neqpath = '{folders['server']}'\n"
+        ),
+    )
     assert _paths(detecteq.search("EMU")) == [str(folders["free"])]
 
 
@@ -335,10 +366,14 @@ def test_detect_lists_every_source_with_the_running_game_first(tmp_path, registr
     registry.ran(current, ran)
     registry.installed(installed)
     monkeypatch.setattr(detecteq, "_running_folders", RUNNING_FOLDERS)
-    monkeypatch.setattr(detecteq.processes, "running_executable_paths", lambda: {
-        os.path.normcase(running / "eqgame.exe"),
-        os.path.normcase(_client_folder(tmp_path, "other", LIVE_HOST) / "other.exe"),
-    })
+    monkeypatch.setattr(
+        detecteq.processes,
+        "running_executable_paths",
+        lambda: {
+            os.path.normcase(running / "eqgame.exe"),
+            os.path.normcase(_client_folder(tmp_path, "other", LIVE_HOST) / "other.exe"),
+        },
+    )
     _settings(tmp_path, monkeypatch, f"[LIVE]\nEQPATH = '{current}'\n", env="LIVE")
 
     assert detecteq.detect("LIVE") == [

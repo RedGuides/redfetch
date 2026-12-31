@@ -1,4 +1,5 @@
 """The Servers tab, on the real app. See test_tui_app.py."""
+
 from pathlib import Path
 from unittest.mock import AsyncMock
 
@@ -25,8 +26,15 @@ async def test_the_panel_is_about_the_highlighted_server(app):
         app.query_one(TabbedContent).active = "servers"
         server_list = app.query_one("#server_list", OptionList)
         await _until(pilot, lambda: server_list.region)
-        parts = ("server_switch", "server_choices", "server_eq_path_row", "select_server_eq_path",
-                 "eqhost_row", "server_rename", "server_delete")
+        parts = (
+            "server_switch",
+            "server_choices",
+            "server_eq_path_row",
+            "select_server_eq_path",
+            "eqhost_row",
+            "server_rename",
+            "server_delete",
+        )
 
         async def highlight(slug):
             server_list.highlighted = server_list.get_option_index(slug)
@@ -121,14 +129,23 @@ async def test_a_folder_is_made_from_rows_in_the_panel(app, tmp_path, monkeypatc
     has the ! and the filled Choose, and Create waits."""
     monkeypatch.setattr(tui_server_setup, "pick_clean_source", AsyncMock(return_value=str(archive)))
     started = []
-    monkeypatch.setattr(app, "provision_server",
-                        lambda payload, switch_after=False: started.append((payload, switch_after)))
+    monkeypatch.setattr(
+        app, "provision_server", lambda payload, switch_after=False: started.append((payload, switch_after))
+    )
 
     async with app.run_test(size=(120, 30)) as pilot:
         await pilot.pause()
         setup = await _setup_of(pilot, app, "ascendant")
-        parts = ("server_choices", "setup_source_row", "setup_destination_row", "setup_note",
-                 "setup_confirm", "setup_name_row", "setup_slug_row", "setup_patcher_row")
+        parts = (
+            "server_choices",
+            "setup_source_row",
+            "setup_destination_row",
+            "setup_note",
+            "setup_confirm",
+            "setup_name_row",
+            "setup_slug_row",
+            "setup_patcher_row",
+        )
         assert _shown(setup, *parts) == ["server_choices"]
 
         await _press(pilot, app, "#server_make_folder")
@@ -139,7 +156,10 @@ async def test_a_folder_is_made_from_rows_in_the_panel(app, tmp_path, monkeypatc
         create, back = setup.query_one("#setup_create", Button), setup.query_one("#setup_back", Button)
         choose = setup.query_one("#setup_source_change", Button)
         assert (_text(setup, "#setup_source_row .check_mark"), _text(setup, "#setup_source"), choose.label.plain) == (
-            "!", "Not chosen", "Choose")
+            "!",
+            "Not chosen",
+            "Choose",
+        )
         assert _text(setup, "#setup_note") == tui_server_setup.ServerSetup.CLEAN
         assert create.disabled and app.focused is choose  # the first thing to do
         back.focus()
@@ -153,13 +173,24 @@ async def test_a_folder_is_made_from_rows_in_the_panel(app, tmp_path, monkeypatc
         assert setup.query_one("#setup_source", FolderValue).path == tui.provision.clean_source() == str(archive)
         assert (_text(setup, "#setup_source_row .check_mark"), choose.label.plain) == ("", "Change")
         assert _text(setup, "#setup_note") == (
-            "Then redfetch downloads Ascendant's patcher into it and lets eqgame.exe use 4GB of memory.")
+            "Then redfetch downloads Ascendant's patcher into it and lets eqgame.exe use 4GB of memory."
+        )
 
         create.press()
         await _until(pilot, lambda: started)
-        assert started == [({
-            "slug": "ascendant", "label": "", "patcher_url": "", "patcher_exe": "",
-            "source": str(archive), "destination": str(tmp_path / "EverQuest_ascendant")}, True)]
+        assert started == [
+            (
+                {
+                    "slug": "ascendant",
+                    "label": "",
+                    "patcher_url": "",
+                    "patcher_exe": "",
+                    "source": str(archive),
+                    "destination": str(tmp_path / "EverQuest_ascendant"),
+                },
+                True,
+            )
+        ]
 
 
 async def test_back_and_escape_put_the_two_buttons_back(app):
@@ -270,7 +301,8 @@ async def test_create_says_no_under_the_row_its_about(app, monkeypatch, archive)
         await _until(pilot, lambda: error.region)
         assert str(error.render()) == (
             f"{app.eq_path} already has files in it. If this is an existing EverQuest "
-            "installation, add it without copying.")
+            "installation, add it without copying."
+        )
         assert error.region.y == row.region.bottom
         assert _text(setup, "#setup_destination_row .check_mark") == "!"
         assert not started
@@ -333,8 +365,15 @@ async def test_a_custom_server_is_named_in_its_panel(app):
     async with app.run_test(size=(120, 30)) as pilot:
         await pilot.pause()
         setup = await _setup_of(pilot, app, tui_server_setup.CUSTOM_SERVER_ID)
-        parts = ("setup_name_row", "setup_slug_row", "setup_patcher_row", "setup_patcher_url_row",
-                 "setup_patcher_exe_row", "server_choices", "setup_confirm")
+        parts = (
+            "setup_name_row",
+            "setup_slug_row",
+            "setup_patcher_row",
+            "setup_patcher_url_row",
+            "setup_patcher_exe_row",
+            "server_choices",
+            "setup_confirm",
+        )
         name, buttons = setup.query_one("#setup_name", Input), list(setup.query("#server_choices Button"))
         slug = setup.query_one("#setup_slug_row", tui_server_setup.Choice)
         error, line = setup.query_one("#setup_error", Label), setup.query_one("#setup_error_row")
@@ -387,7 +426,9 @@ async def test_a_custom_server_gets_its_patcher_and_a_folder(app):
         link, exe = setup.query_one("#setup_patcher_url", Input), setup.query_one("#setup_patcher_exe", Input)
         await _until(pilot, lambda: app.focused is link and link.region)
         assert _shown(setup, "setup_patcher_row", "setup_patcher_url_row", "setup_patcher_exe_row") == [
-            "setup_patcher_url_row", "setup_patcher_exe_row"]
+            "setup_patcher_url_row",
+            "setup_patcher_exe_row",
+        ]
         link.value = "https://thegrind.example/patcher.zip"
 
         error, use = setup.query_one("#setup_error", Label), setup.query_one("#server_use_folder", Button)
@@ -407,8 +448,12 @@ async def test_a_custom_server_gets_its_patcher_and_a_folder(app):
         await _until(pilot, lambda: servers.highlighted_option.id == "thegrind")
         await pilot.pause()
         assert tui.servers.list_servers("EMU")["thegrind"] == {
-            "label": "The Grind", "opt_in": True, "eqpath": app.eq_path,
-            "patcher_url": "https://thegrind.example/patcher.zip", "patcher_exe": "GrindPatcher.exe"}
+            "label": "The Grind",
+            "opt_in": True,
+            "eqpath": app.eq_path,
+            "patcher_url": "https://thegrind.example/patcher.zip",
+            "patcher_exe": "GrindPatcher.exe",
+        }
         assert app.active_server is None and "The Grind added." in app.toasts
         assert app.query_one("#server_switch", Button).label.plain == "Switch to The Grind"
         await _until(pilot, lambda: not setup.region)
@@ -435,8 +480,14 @@ async def test_a_custom_server_made_from_the_copy_has_its_rows_in_order(app):
             return [row.id for row in setup.children if row.region]  # as they are down the panel
 
         await _until(pilot, lambda: "setup_confirm" in rows())
-        assert rows() == ["setup_name_row", "setup_slug_row", "setup_source_row", "setup_destination_row",
-                          "setup_patcher_row", "setup_confirm"]
+        assert rows() == [
+            "setup_name_row",
+            "setup_slug_row",
+            "setup_source_row",
+            "setup_destination_row",
+            "setup_patcher_row",
+            "setup_confirm",
+        ]
         assert setup.query_one("#setup_destination", FolderValue).path.endswith("EverQuest_thegrind")
         assert _text(app, "#server_about") == "Enter a server name and choose an EverQuest folder."
 
@@ -471,7 +522,9 @@ async def test_add_swaps_a_small_list_to_the_servers_to_add(app, archive):
         assert [option.id for option in servers.options] == to_add
         assert servers.highlighted_option.id == to_add[0] and app.focused is servers
         assert (_text(app, "#server_title"), _text(app, "#server_chip")) == (
-            tui.servers.server_label(to_add[0], "EMU").upper(), " Not set up ")
+            tui.servers.server_label(to_add[0], "EMU").upper(),
+            " Not set up ",
+        )
 
         setup = tab.query_one(tui_server_setup.ServerSetup)
         tui.provision.set_clean_source(str(archive))
@@ -479,7 +532,10 @@ async def test_add_swaps_a_small_list_to_the_servers_to_add(app, archive):
         await _until(pilot, lambda: setup.query_one("#setup_confirm").region)
         await pilot.pause()
         assert _shown(setup, "setup_source_row", "setup_destination_row", "setup_note", "setup_confirm") == [
-            "setup_source_row", "setup_destination_row", "setup_confirm"]
+            "setup_source_row",
+            "setup_destination_row",
+            "setup_confirm",
+        ]
         assert (tab.max_scroll_x, tab.max_scroll_y) == (0, 0)
 
         add.press()
@@ -554,8 +610,9 @@ async def test_shrinking_the_window_keeps_a_half_filled_setup(app):
 async def test_a_setup_that_fails_goes_back_to_its_form(app, monkeypatch, archive, size):
     """A custom server isn't in the list until it's made, so when its setup failed or was
     cancelled the highlight went to the server you're on, and what was typed went with it."""
-    monkeypatch.setattr(tui.provision, "provision", AsyncMock(
-        side_effect=tui.provision.ProvisionError("The copy has no eqgame.exe.")))
+    monkeypatch.setattr(
+        tui.provision, "provision", AsyncMock(side_effect=tui.provision.ProvisionError("The copy has no eqgame.exe."))
+    )
 
     async with app.run_test(size=size) as pilot:
         await pilot.pause()
@@ -629,8 +686,9 @@ async def test_resizing_keeps_a_server_setup_in_view(app):
         assert not _shown(tab, "server_rows", "server_switch") and not tab.query_one("ServerFoot").region
         for width, height in ((120, 30), (40, 10), (64, 40), (160, 45), (64, 18)):
             await pilot.resize_terminal(width, height)
-            await _until(pilot, lambda: app.size == (width, height) and tab.size.width == width - (
-                4 if width == 40 else 8))
+            await _until(
+                pilot, lambda: app.size == (width, height) and tab.size.width == width - (4 if width == 40 else 8)
+            )
             await pilot.pause()
             assert app.query_one(TabbedContent).active == "servers"
             assert tab.query_one("#provision_progress") is bar and bar.progress == 0.8
@@ -698,8 +756,7 @@ async def test_a_small_servers_tab_has_the_panel_under_the_list(app):
         assert playing.startswith("\u25cf Project Lazarus ") and playing.endswith(" playing ")
         assert servers.get_option("takp").prompt.plain.endswith("  1 to do ")
 
-        assert (_text(app, "#server_title"), _text(app, "#server_chip")) == (
-            "PROJECT LAZARUS", " \u25cf Playing here ")
+        assert (_text(app, "#server_title"), _text(app, "#server_chip")) == ("PROJECT LAZARUS", " \u25cf Playing here ")
         assert not tab.query_one("#server_about").region and not tab.query_one("#server_switch").region
         names = ("server_eq_path", "patcher", "laa", "eqhost", "guide")
         assert _shown(tab, *(f"{row}_row" for row in names)) == [f"{row}_row" for row in names]
@@ -748,8 +805,11 @@ async def test_a_wide_servers_tab_has_the_panel_beside_the_list(app):
         names = ("server_eq_path", "patcher", "laa", "eqhost", "guide")
         assert _marks(tab, *names) == ["\u2713", "\u2713", "!", "", ""]
         assert [_status(tab, row) for row in names[1:]] == [
-            "LazarusPatcherCLI.exe", "Off: eqgame.exe is limited to 2GB",
-            "Which login server EverQuest uses", "lazaruseq.com"]
+            "LazarusPatcherCLI.exe",
+            "Off: eqgame.exe is limited to 2GB",
+            "Which login server EverQuest uses",
+            "lazaruseq.com",
+        ]
         shown = [button.id for button in tab.query("#server_rows Button") if button.region]
         assert shown == ["select_server_eq_path", "server_run_patcher", "server_laa", "server_eqhost", "server_guide"]
 

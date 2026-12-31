@@ -1,4 +1,5 @@
 """MQ2EasyFind on emu: the one yaml key redfetch flips, and only on the RoF2 client."""
+
 import pytest
 import yaml
 

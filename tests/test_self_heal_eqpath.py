@@ -1,4 +1,5 @@
 """config.self_heal_eqpath fills a blank/stale EQPATH from MacroQuest autologin at startup."""
+
 import os
 import sqlite3
 from contextlib import closing
@@ -12,6 +13,7 @@ from conftest import EMU_HOST, LIVE_HOST, TEST_HOST, _client_folder, _install_se
 
 
 # --- login.db / folder fixtures ---------------------------------------------
+
 
 def _make_login_db(config_dir, rows):
     """A minimal login.db with just the server_types table MQ reads the EQ path from."""
@@ -85,7 +87,8 @@ def spy(monkeypatch):
     """Record update_setting calls instead of touching disk; returns the call list."""
     calls = []
     monkeypatch.setattr(
-        config, "update_setting",
+        config,
+        "update_setting",
         lambda path, value, env=None: calls.append((path, value, env)),
     )
     return calls
@@ -101,6 +104,7 @@ def _healed(eq_dir, env):
 
 
 # --- heal policy ------------------------------------------------------------
+
 
 def test_blank_eqpath_heals_from_autologin(tmp_path, eq_dir, spy, monkeypatch):
     vvmq = _make_vvmq(tmp_path, "vvmq_live", "live", eq_dir)
@@ -160,6 +164,7 @@ def test_exception_in_one_env_does_not_abort_others(tmp_path, eq_dir, spy, monke
 
 # --- the multipath heal gate (emu-multipath guard 4) -------------------------
 
+
 def test_active_server_gates_emu_heal(tmp_path, eq_dir, spy, monkeypatch):
     """With a server active, EMU's path belongs to switch_server. login.db holds
     exactly one emu path — "healing" could cross-wire another server's dir, so a
@@ -206,6 +211,7 @@ def test_live_and_test_heal_regardless_of_emu_active_server(tmp_path, eq_dir, sp
 
 # --- without login.db: the rest of the PC, for the active client --------------
 
+
 def _eqpaths():
     return {env: config.settings.from_env(env).get("EQPATH") for env in config.ENVS}
 
@@ -234,8 +240,9 @@ def test_only_the_active_client_is_searched_for(tmp_path, registry, monkeypatch)
 def test_login_db_still_wins(tmp_path, eq_dir, registry, monkeypatch):
     registry.ran(_client_folder(tmp_path, "history", LIVE_HOST))
     vvmq = _make_vvmq(tmp_path, "vvmq_live", "live", eq_dir)
-    _install_settings(tmp_path, monkeypatch, env="LIVE",
-                      local_toml=f"[LIVE.SPECIAL_RESOURCES.1974]\ncustom_path = '{vvmq}'\n")
+    _install_settings(
+        tmp_path, monkeypatch, env="LIVE", local_toml=f"[LIVE.SPECIAL_RESOURCES.1974]\ncustom_path = '{vvmq}'\n"
+    )
 
     config.self_heal_eqpath()
 
@@ -244,9 +251,7 @@ def test_login_db_still_wins(tmp_path, eq_dir, registry, monkeypatch):
 
 @pytest.mark.parametrize("played, filled", [((1_000, 2_000), "b"), ((None, None), None)])
 def test_two_matches_fill_only_when_one_was_played_last(tmp_path, registry, monkeypatch, played, filled):
-    registry.ran(*(
-        _client_folder(tmp_path, name, LIVE_HOST, played=when) for name, when in zip("ab", played)
-    ))
+    registry.ran(*(_client_folder(tmp_path, name, LIVE_HOST, played=when) for name, when in zip("ab", played)))
     _install_settings(tmp_path, monkeypatch, env="LIVE")
 
     config.self_heal_eqpath()
@@ -257,8 +262,9 @@ def test_two_matches_fill_only_when_one_was_played_last(tmp_path, registry, monk
 def test_an_unsure_or_declined_match_isnt_filled(tmp_path, registry, monkeypatch):
     declined = _client_folder(tmp_path, "declined", LIVE_HOST)
     registry.ran(declined, _client_folder(tmp_path, "unknown"))
-    _install_settings(tmp_path, monkeypatch, env="LIVE",
-                      local_toml=f"[LIVE]\n{detecteq.DECLINED_KEY} = ['{declined}']\n")
+    _install_settings(
+        tmp_path, monkeypatch, env="LIVE", local_toml=f"[LIVE]\n{detecteq.DECLINED_KEY} = ['{declined}']\n"
+    )
 
     config.self_heal_eqpath()
 
@@ -285,8 +291,7 @@ def test_a_client_picked_for_one_run_is_searched_for_too(tmp_path, registry, mon
 
     registry.ran(_client_folder(tmp_path, "test", TEST_HOST))
     _install_settings(tmp_path, monkeypatch, env="LIVE")
-    monkeypatch.setattr(config, "select_environment_in_memory",
-                        lambda env: setattr(config.settings, "ENV", env))
+    monkeypatch.setattr(config, "select_environment_in_memory", lambda env: setattr(config.settings, "ENV", env))
 
     _apply_client_override(Env.TEST)
 
@@ -294,6 +299,7 @@ def test_a_client_picked_for_one_run_is_searched_for_too(tmp_path, registry, mon
 
 
 # --- the @format linchpin ---------------------------------------------------
+
 
 def test_maps_resolve_under_stored_eqpath(tmp_path, monkeypatch):
     """A stored EQPATH (where the heal writes it) makes maps resource 153 resolve to <eq>/maps."""
@@ -319,4 +325,3 @@ def test_maps_resolve_under_stored_eqpath(tmp_path, monkeypatch):
 
     resolved = sync_discovery.resolve_root_path("153", None, "LIVE")
     assert resolved == os.path.normpath(str(eq / "maps"))
-

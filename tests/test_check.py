@@ -46,7 +46,14 @@ def _plan(*actions):
 
 def test_build_items_includes_every_planned_download():
     plan = _plan(
-        _action("4", action="download", reason="outdated", title="KissAssist", remote_version=1240, remote_version_string="11.005"),
+        _action(
+            "4",
+            action="download",
+            reason="outdated",
+            title="KissAssist",
+            remote_version=1240,
+            remote_version_string="11.005",
+        ),
         _action("3040", action="download", reason="outdated", title="RGMercs", remote_version=991),
         # Included: a fresh install downloads like any update would.
         _action("9", action="download", reason="not_installed", title="New Thing", remote_version=5),
@@ -126,9 +133,7 @@ def test_split_items_keeps_blocked_exclusion():
 
     installed, remaining = update_status.split_items_by_outcome(plan, result)
 
-    assert installed == [
-        {"resource_id": "9", "name": "Fresh Install", "available_version_id": None, "version": None}
-    ]
+    assert installed == [{"resource_id": "9", "name": "Fresh Install", "available_version_id": None, "version": None}]
     assert remaining == []
 
 
@@ -137,8 +142,14 @@ def test_split_items_resource_with_any_failed_target_stays_remaining():
     plan = _plan(
         _action("4", action="download", reason="outdated", title="KissAssist", remote_version=1240),
         _action(
-            "4", action="download", reason="outdated", title="KissAssist", remote_version=1240,
-            target_kind="dependency", parent_id="7", root_resource_id="7",
+            "4",
+            action="download",
+            reason="outdated",
+            title="KissAssist",
+            remote_version=1240,
+            target_kind="dependency",
+            parent_id="7",
+            root_resource_id="7",
         ),
     )
     result = _exec_result(

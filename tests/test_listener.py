@@ -1,4 +1,5 @@
 """Endpoint test for the local web interface API."""
+
 from types import SimpleNamespace
 
 from aiohttp.test_utils import TestClient, TestServer

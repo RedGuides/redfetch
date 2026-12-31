@@ -39,6 +39,7 @@ def inherited_pyapp(tmp_path, monkeypatch):
 
 def _fake_process_tree(monkeypatch, *exes):
     """psutil.Process() whose ancestry is `exes`: our own image first, then each parent."""
+
     class Proc:
         def __init__(self, chain):
             self.chain = chain
@@ -126,8 +127,7 @@ def uv_tool_install(tmp_path, monkeypatch):
     env = tmp_path / "custom-tool-dir" / "redfetch"
     env.mkdir(parents=True)
     (env / "uv-receipt.toml").write_text(
-        "[tool]\n"
-        f'entrypoints = [{{ name = "redfetch", install-path = "{launcher.as_posix()}", from = "redfetch" }}]\n'
+        f'[tool]\nentrypoints = [{{ name = "redfetch", install-path = "{launcher.as_posix()}", from = "redfetch" }}]\n'
     )
     monkeypatch.setattr(meta.sys, "prefix", str(env))
     return launcher
@@ -202,7 +202,8 @@ def test_no_spawn_when_already_current(spawn_env):
 def test_dev_builds_never_auto_update(spawn_env):
     spawn_env.monkeypatch.setattr(meta, "PYPI_URL", "https://test.pypi.org/pypi/redfetch/json")
     spawn_env.monkeypatch.setattr(
-        meta, "fetch_latest_version_cached",
+        meta,
+        "fetch_latest_version_cached",
         lambda: pytest.fail("dev builds must not even check for updates"),
     )
 

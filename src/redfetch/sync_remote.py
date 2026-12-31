@@ -35,6 +35,7 @@ def _normalize_hash(raw_hash: str | None) -> str | None:
 
 class _PayloadDetails(NamedTuple):
     """Manifest data needed to describe a remote resource and choose its status."""
+
     title: str | None
     category_id: int | None
     version_id: int | None

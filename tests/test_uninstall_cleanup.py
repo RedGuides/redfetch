@@ -41,10 +41,12 @@ def install_settings(monkeypatch):
 def test_nested_path_collapses_into_parent_regardless_of_env_order(tmp_path, install_settings):
     download = tmp_path / "dl"
     (download / "mq").mkdir(parents=True)
-    install_settings({
-        "DEFAULT": _FakeEnv(special_resources={"1974": {"custom_path": str(download / "mq")}}),
-        "LIVE": _FakeEnv(download_folder=str(download)),
-    })
+    install_settings(
+        {
+            "DEFAULT": _FakeEnv(special_resources={"1974": {"custom_path": str(download / "mq")}}),
+            "LIVE": _FakeEnv(download_folder=str(download)),
+        }
+    )
 
     assert meta._collect_leftover_dirs() == {download}
 
@@ -52,10 +54,12 @@ def test_nested_path_collapses_into_parent_regardless_of_env_order(tmp_path, ins
 def test_download_folder_shared_across_envs_reported_once(tmp_path, install_settings):
     download = tmp_path / "dl"
     download.mkdir()
-    install_settings({
-        "LIVE": _FakeEnv(download_folder=str(download)),
-        "EMU": _FakeEnv(download_folder=str(download)),
-    })
+    install_settings(
+        {
+            "LIVE": _FakeEnv(download_folder=str(download)),
+            "EMU": _FakeEnv(download_folder=str(download)),
+        }
+    )
 
     assert meta._collect_leftover_dirs() == {download}
 
@@ -71,12 +75,14 @@ def test_eqpath_reports_only_its_maps_subdir(tmp_path, install_settings):
 def test_nonexistent_dirs_are_dropped(tmp_path, install_settings):
     eq_without_maps = tmp_path / "EverQuest"
     eq_without_maps.mkdir()
-    install_settings({
-        "LIVE": _FakeEnv(
-            download_folder=str(tmp_path / "never-created"),
-            eqpath=str(eq_without_maps),
-        )
-    })
+    install_settings(
+        {
+            "LIVE": _FakeEnv(
+                download_folder=str(tmp_path / "never-created"),
+                eqpath=str(eq_without_maps),
+            )
+        }
+    )
 
     assert meta._collect_leftover_dirs() == set()
 
@@ -88,16 +94,18 @@ def test_default_path_joins_download_folder_and_custom_path_stands_alone(tmp_pat
     elsewhere.mkdir()
     beside = tmp_path / "beside"
     beside.mkdir()
-    install_settings({
-        "LIVE": _FakeEnv(
-            download_folder=str(download),
-            special_resources={
-                "153": {"default_path": "myseq"},
-                "60": {"custom_path": str(elsewhere)},
-                "303": {"default_path": "../beside"},  # normalized, not lexically pruned
-            },
-        )
-    })
+    install_settings(
+        {
+            "LIVE": _FakeEnv(
+                download_folder=str(download),
+                special_resources={
+                    "153": {"default_path": "myseq"},
+                    "60": {"custom_path": str(elsewhere)},
+                    "303": {"default_path": "../beside"},  # normalized, not lexically pruned
+                },
+            )
+        }
+    )
 
     assert meta._collect_leftover_dirs() == {download, elsewhere, beside}
 

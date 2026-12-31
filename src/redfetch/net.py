@@ -107,4 +107,3 @@ async def is_mq_down() -> bool:
     """Treat MQ as down unless the current client says "yes". HTTP errors propagate."""
     async with httpx.AsyncClient(timeout=10.0) as client:
         return await _is_mq_down_async(client)
-

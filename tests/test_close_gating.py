@@ -25,6 +25,7 @@ def fake_windows(monkeypatch):
 # --- restart_macroquest: close the MQ folder (including EQBCS), relaunch ---------------------
 # EverQuest is never in the MQ folder (the user closes it), so there is no unload here.
 
+
 class _KillableProc:
     def __init__(self, pid, sink):
         self.pid = pid
@@ -43,20 +44,17 @@ def test_restart_closes_folder_including_eqbcs(fake_windows):
     killed = []
     folder_procs = [(100, "C:\\VanillaMQ\\LV3XGukn.exe"), (101, "C:\\VanillaMQ\\EQBCS.exe")]
     fake_windows.setattr(
-        processes, "are_executables_running_in_folder",
+        processes,
+        "are_executables_running_in_folder",
         lambda folder: [(pid, path) for pid, path in folder_procs if pid not in killed],
     )
     fake_windows.setattr(processes, "get_eqgame_process_pids", lambda: [])
     fake_windows.setattr(processes, "_post_wm_close", lambda pids: set())
     fake_windows.setattr(processes.psutil, "Process", lambda pid: _KillableProc(pid, killed))
-    fake_windows.setattr(
-        processes.psutil, "wait_procs", lambda procs, timeout=None: (list(procs), [])
-    )
+    fake_windows.setattr(processes.psutil, "wait_procs", lambda procs, timeout=None: (list(procs), []))
     fake_windows.setattr(processes, "_spawned_loader_processes", lambda folder: [])
     ran = []
-    fake_windows.setattr(
-        processes, "run_executable", lambda folder, exe, *a, **k: ran.append((folder, exe)) or True
-    )
+    fake_windows.setattr(processes, "run_executable", lambda folder, exe, *a, **k: ran.append((folder, exe)) or True)
 
     processes.restart_macroquest("C:\\VanillaMQ")
 
@@ -71,7 +69,8 @@ def test_restart_aborts_when_eq_running(fake_windows):
     killed = []
     fake_windows.setattr(processes.psutil, "Process", lambda pid: _KillableProc(pid, killed))
     fake_windows.setattr(
-        processes, "are_executables_running_in_folder",
+        processes,
+        "are_executables_running_in_folder",
         lambda folder: [(100, "C:\\VanillaMQ\\LV3XGukn.exe")],
     )
     ran = []
@@ -92,18 +91,15 @@ def test_restart_ignores_surviving_eqbcs(fake_windows):
     fake_windows.setattr(processes, "_post_wm_close", lambda pids: set())
     fake_windows.setattr(processes, "_RESTART_LEFTOVER_GRACE_SEC", 0)
     fake_windows.setattr(
-        processes, "are_executables_running_in_folder",
+        processes,
+        "are_executables_running_in_folder",
         lambda folder: [(101, "C:\\VanillaMQ\\EQBCS.exe")],  # survives every scan
     )
     fake_windows.setattr(processes.psutil, "Process", lambda pid: _KillableProc(pid, killed))
-    fake_windows.setattr(
-        processes.psutil, "wait_procs", lambda procs, timeout=None: ([], list(procs))
-    )
+    fake_windows.setattr(processes.psutil, "wait_procs", lambda procs, timeout=None: ([], list(procs)))
     fake_windows.setattr(processes, "_spawned_loader_processes", lambda folder: [])
     ran = []
-    fake_windows.setattr(
-        processes, "run_executable", lambda folder, exe, *a, **k: ran.append((folder, exe)) or True
-    )
+    fake_windows.setattr(processes, "run_executable", lambda folder, exe, *a, **k: ran.append((folder, exe)) or True)
 
     processes.restart_macroquest("C:\\VanillaMQ")
 
@@ -112,6 +108,7 @@ def test_restart_ignores_surviving_eqbcs(fake_windows):
 
 
 # --- CLI surface adapter -------------------------------------------------------------
+
 
 @pytest.fixture
 def cli_surface(monkeypatch):
@@ -171,6 +168,7 @@ async def test_cli_ask_cold_start_degrades_on_no_stdin(cli_surface, interrupt):
 
 # --- running_executable_paths (single scan, no DLL inspection) -------------------------
 
+
 class _FakeIterProc:
     pid = 100
 
@@ -193,6 +191,7 @@ def test_running_executable_paths_normalizes_and_dedupes(monkeypatch):
 
 
 # --- macroquest_session_running: as MacroQuest.exe itself, or under a random name ---
+
 
 def _norm_set(*paths):
     return {os.path.normcase(os.path.normpath(p)) for p in paths}
@@ -256,17 +255,20 @@ def test_spawned_loader_name_prefers_config_subfolder(tmp_path):
 
 # --- terminate/restart hardening --------------------------------------------------------
 
+
 def test_terminate_reports_hung_process_and_continues(fake_windows):
     killed = []
     fake_windows.setattr(
-        processes, "are_executables_running_in_folder",
+        processes,
+        "are_executables_running_in_folder",
         lambda folder: [(100, "C:\\VanillaMQ\\LV3XGukn.exe"), (101, "C:\\VanillaMQ\\EQBCS.exe")],
     )
     fake_windows.setattr(processes, "_post_wm_close", lambda pids: set())
     fake_windows.setattr(processes.psutil, "Process", lambda pid: _KillableProc(pid, killed))
     # PID 100 outlives the shared wait window: reported via the alive list, never fatal.
     fake_windows.setattr(
-        processes.psutil, "wait_procs",
+        processes.psutil,
+        "wait_procs",
         lambda procs, timeout=None: (
             [p for p in procs if p.pid != 100],
             [p for p in procs if p.pid == 100],
@@ -284,11 +286,12 @@ def test_terminate_wm_close_first_spares_clean_exiters(fake_windows):
     # WM_CLOSE-ignoring apps still get a hard terminate.
     killed = []
     fake_windows.setattr(
-        processes, "are_executables_running_in_folder",
+        processes,
+        "are_executables_running_in_folder",
         lambda folder: [
-            (100, "C:\\VanillaMQ\\LV3XGukn.exe"),   # windowed, closes on WM_CLOSE
+            (100, "C:\\VanillaMQ\\LV3XGukn.exe"),  # windowed, closes on WM_CLOSE
             (101, "C:\\VanillaMQ\\MacroQuest2.exe"),  # windowed, ignores WM_CLOSE
-            (102, "C:\\VanillaMQ\\EQBCS.exe"),      # console, no window
+            (102, "C:\\VanillaMQ\\EQBCS.exe"),  # console, no window
         ],
     )
     fake_windows.setattr(processes.psutil, "Process", lambda pid: _KillableProc(pid, killed))
@@ -306,7 +309,7 @@ def test_terminate_wm_close_first_spares_clean_exiters(fake_windows):
 
     processes.terminate_folder_processes("C:\\VanillaMQ")
 
-    assert 100 not in killed          # closed cleanly, never force-terminated
+    assert 100 not in killed  # closed cleanly, never force-terminated
     assert sorted(killed) == [101, 102]  # WM_CLOSE-ignorer + windowless app forced
 
 
@@ -318,7 +321,8 @@ def test_restart_refuses_relaunch_when_folder_not_clear(fake_windows):
     fake_windows.setattr(processes, "terminate_folder_processes", lambda folder: None)
     fake_windows.setattr(processes, "_spawned_loader_processes", lambda folder: [])
     fake_windows.setattr(
-        processes, "are_executables_running_in_folder",
+        processes,
+        "are_executables_running_in_folder",
         lambda folder: [(100, "C:\\VanillaMQ\\LV3XGukn.exe")],
     )
     ran = []
@@ -333,6 +337,7 @@ def test_restart_refuses_relaunch_when_folder_not_clear(fake_windows):
 def _junction(tmp_path):
     """A real folder and a junction to it: the path psutil reports, and the one in settings."""
     import _winapi
+
     real = tmp_path / "real"
     real.mkdir()
     link = tmp_path / "link"
@@ -343,6 +348,7 @@ def _junction(tmp_path):
 def _short_folder(tmp_path):
     """A folder by its 8.3 short path, which psutil keeps when a process is started through it."""
     import ctypes
+
     folder = tmp_path / "a long folder name"
     folder.mkdir()
     short = ctypes.create_unicode_buffer(260)
@@ -415,6 +421,7 @@ def test_executable_running_is_seen_through_a_short_path(tmp_path):
 
 # --- resolve_post_update_launch_filtered ----------------------------------------------
 
+
 def test_filter_skips_running_program_keeps_idle(monkeypatch, tmp_path):
     eqbcs = tmp_path / "EQBCS.exe"
     myseq = tmp_path / "MySEQ.exe"
@@ -422,7 +429,8 @@ def test_filter_skips_running_program_keeps_idle(monkeypatch, tmp_path):
     myseq.touch()
 
     monkeypatch.setattr(
-        shortcuts, "resolve_post_update_launch",
+        shortcuts,
+        "resolve_post_update_launch",
         lambda: [
             LaunchCommand([str(eqbcs)], str(tmp_path)),
             LaunchCommand([str(myseq)], str(tmp_path)),
@@ -437,9 +445,7 @@ def test_filter_skips_running_program_keeps_idle(monkeypatch, tmp_path):
 def test_filter_always_runs_non_file_program(monkeypatch):
     # A custom powershell command: program token is "powershell", not a file on disk.
     custom = "powershell -NoProfile -File C:\\scripts\\go.ps1"
-    monkeypatch.setattr(
-        shortcuts, "resolve_post_update_launch", lambda: [LaunchCommand(custom)]
-    )
+    monkeypatch.setattr(shortcuts, "resolve_post_update_launch", lambda: [LaunchCommand(custom)])
     # Running programs are listed by full path, so a bare name never matches one, even with PowerShell open.
     running = _norm_set("C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe")
 
@@ -449,6 +455,7 @@ def test_filter_always_runs_non_file_program(monkeypatch):
 
 
 # --- launch targets: the shortcuts that have a toggle in Settings ----------------------
+
 
 def test_every_launch_choice_but_custom_is_a_shortcut():
     *programs, last = shortcuts.POST_UPDATE_LABELS
@@ -474,12 +481,17 @@ def test_a_shortcut_without_a_toggle_is_not_a_launch_target(tmp_path, monkeypatc
 
 def test_readme_loadout_resolves_every_target_in_order(tmp_path, monkeypatch):
     """The README's own example: two shortcuts around the user's command, started in the order listed."""
-    _install_settings(tmp_path, monkeypatch, env="LIVE", local_toml=(
-        f'[DEFAULT]\nDOWNLOAD_FOLDER = "{tmp_path.as_posix()}"\n'
-        '[LIVE.POST_UPDATE_LAUNCH]\n'
-        'targets = ["myseq", "custom", "eqbcs"]\n'
-        "command = ['C:\\Python\\python.exe', 'C:\\redfetch\\after_update.py']\n"
-    ))
+    _install_settings(
+        tmp_path,
+        monkeypatch,
+        env="LIVE",
+        local_toml=(
+            f'[DEFAULT]\nDOWNLOAD_FOLDER = "{tmp_path.as_posix()}"\n'
+            "[LIVE.POST_UPDATE_LAUNCH]\n"
+            'targets = ["myseq", "custom", "eqbcs"]\n'
+            "command = ['C:\\Python\\python.exe', 'C:\\redfetch\\after_update.py']\n"
+        ),
+    )
     mq, seq = tmp_path / "VanillaMQ_LIVE", tmp_path / "MySEQ_LIVE"
     for folder, exe in ((mq, "EQBCS.exe"), (seq, "MySEQ.exe")):
         folder.mkdir()
@@ -492,14 +504,21 @@ def test_readme_loadout_resolves_every_target_in_order(tmp_path, monkeypatch):
     ]
 
 
-@pytest.mark.parametrize("command_toml, expected", [
-    ("""'"C:\\My Scripts\\go.ps1" -Fast'""",
-     'powershell -NoProfile -ExecutionPolicy Bypass -File "C:\\My Scripts\\go.ps1" -Fast'),
-    ("['C:\\My Scripts\\go.ps1', '-Fast']",
-     ["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", "C:\\My Scripts\\go.ps1", "-Fast"]),
-    # Anything else goes to Windows as typed; splitting it like a Linux shell would eat the backslashes.
-    ("""' C:\\Tools\\sync.exe --flag '""", "C:\\Tools\\sync.exe --flag"),
-])
+@pytest.mark.parametrize(
+    "command_toml, expected",
+    [
+        (
+            """'"C:\\My Scripts\\go.ps1" -Fast'""",
+            'powershell -NoProfile -ExecutionPolicy Bypass -File "C:\\My Scripts\\go.ps1" -Fast',
+        ),
+        (
+            "['C:\\My Scripts\\go.ps1', '-Fast']",
+            ["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", "C:\\My Scripts\\go.ps1", "-Fast"],
+        ),
+        # Anything else goes to Windows as typed; splitting it like a Linux shell would eat the backslashes.
+        ("""' C:\\Tools\\sync.exe --flag '""", "C:\\Tools\\sync.exe --flag"),
+    ],
+)
 def test_custom_command_runs_as_typed_except_ps1(tmp_path, monkeypatch, command_toml, expected):
     """Windows won't start a .ps1 by itself, so a custom script goes to PowerShell, quoted path and all."""
     _install_settings(
@@ -520,6 +539,7 @@ def test_custom_without_a_command_is_skipped(tmp_path, monkeypatch, capsys, comm
 
 # --- the emu patcher: resolved from the active server at launch time -------------------
 
+
 def _install_emu_with_eq_folder(tmp_path, monkeypatch, active_server='ACTIVE_SERVER = "lazarus"'):
     """Real settings on the EMU client, with an EQ folder on disk."""
     eq = tmp_path / "EQ"
@@ -534,9 +554,7 @@ def test_patcher_target_resolves_the_active_servers_own_patcher(tmp_path, monkey
 
     launch = shortcuts._resolve_launch_target("patcher")
     folder = eq.as_posix()
-    assert launch == LaunchCommand(
-        [os.path.join(folder, "LazarusPatcherCLI.exe")], folder, new_console=True
-    )
+    assert launch == LaunchCommand([os.path.join(folder, "LazarusPatcherCLI.exe")], folder, new_console=True)
 
 
 def test_patcher_target_skips_until_the_patcher_is_on_disk(tmp_path, monkeypatch):
@@ -550,6 +568,7 @@ def test_patcher_target_skips_when_no_server_is_active(tmp_path, monkeypatch):
 
 
 # --- vvmq_was_updated: resource-level "did we write MacroQuest.exe" --------------------
+
 
 def _item(resource_id, outcome):
     return ExecutionResultItem(
@@ -592,6 +611,7 @@ def test_sync_outcome_status_defaults_from_success():
 
 # --- post_update.decide: the resolved policy matrix -----------------------------------
 
+
 @pytest.mark.parametrize(
     "success, vvmq_updated, mq_running, expected",
     [
@@ -614,6 +634,7 @@ def test_decide(success, vvmq_updated, mq_running, expected):
 
 
 # --- post_update.execute: the shared policy both surfaces adapt to ---------------------
+
 
 class _AutoRunSettings:
     ENV = "LIVE"
@@ -666,22 +687,24 @@ def exec_env(monkeypatch):
 
     calls = {"restarted": [], "started": [], "eq_pids": [], "persisted": [], "loadouts": [], "commands": []}
     monkeypatch.setattr(
-        post_update.config, "update_setting",
+        post_update.config,
+        "update_setting",
         lambda keys, value, **k: calls["persisted"].append(value),
     )
     monkeypatch.setattr(post_update.processes, "get_eqgame_process_pids", lambda: calls["eq_pids"])
+    monkeypatch.setattr(post_update.processes, "restart_macroquest", lambda folder: calls["restarted"].append(folder))
     monkeypatch.setattr(
-        post_update.processes, "restart_macroquest", lambda folder: calls["restarted"].append(folder)
-    )
-    monkeypatch.setattr(
-        post_update.processes, "run_executable",
+        post_update.processes,
+        "run_executable",
         lambda folder, exe: calls["started"].append((folder, exe)) or True,
     )
     monkeypatch.setattr(post_update.processes, "running_executable_paths", lambda: FRESH)
     monkeypatch.setattr(
-        post_update.processes, "run_command",
+        post_update.processes,
+        "run_command",
         lambda command, cwd=None, new_console=False: calls["commands"].append((command, cwd)) or True,
     )
+
     def _resolve_loadout(running):
         calls["loadouts"].append(running)
         return FilteredLaunch([], [])
@@ -707,8 +730,8 @@ async def test_execute_restart_uses_fresh_rescan_for_loadout(exec_env):
     surface = FakeSurface()
     await _execute(surface, post_update.Decision.RESTART)
     assert calls["restarted"] == ["C:\\VanillaMQ"]
-    assert surface.waited_eq == 0            # EQ wasn't running
-    assert calls["loadouts"] == [FRESH]      # not the stale snapshot
+    assert surface.waited_eq == 0  # EQ wasn't running
+    assert calls["loadouts"] == [FRESH]  # not the stale snapshot
 
 
 @pytest.mark.parametrize("auto_run", ["always", "never"])
@@ -826,17 +849,16 @@ async def test_execute_cold_start_choice_matrix(exec_env, choice, starts, persis
     surface = FakeSurface(cold_choice=choice)
     await _execute(surface, post_update.Decision.COLD_START)
     assert (calls["started"] != []) is starts
-    assert calls["persisted"] == persisted   # policy owns the config write
+    assert calls["persisted"] == persisted  # policy owns the config write
     assert (calls["loadouts"] != []) is starts
 
 
 async def test_execute_loadout_runs_commands_and_notifies_skips(exec_env):
     monkeypatch, calls = exec_env
     monkeypatch.setattr(
-        post_update.shortcuts, "resolve_post_update_launch_filtered",
-        lambda running: FilteredLaunch(
-            [LaunchCommand(["C:\\x\\EQBCS.exe"], "C:\\x")], ["C:\\y\\MySEQ.exe"]
-        ),
+        post_update.shortcuts,
+        "resolve_post_update_launch_filtered",
+        lambda running: FilteredLaunch([LaunchCommand(["C:\\x\\EQBCS.exe"], "C:\\x")], ["C:\\y\\MySEQ.exe"]),
     )
     surface = FakeSurface(cold_choice="yes")
     await _execute(surface, post_update.Decision.COLD_START)
@@ -847,7 +869,8 @@ async def test_execute_loadout_runs_commands_and_notifies_skips(exec_env):
 
 def test_loadout_adapter_forwards_shared_messages(monkeypatch):
     monkeypatch.setattr(
-        post_update.shortcuts, "launch_loadout",
+        post_update.shortcuts,
+        "launch_loadout",
         lambda running=None: [
             shortcuts.LaunchMessage("EQBCS.exe started."),
             shortcuts.LaunchMessage("Failed to start bad: boom", is_error=True),
@@ -862,7 +885,8 @@ async def test_execute_cold_start_routes_loadout_through_shared_routine(exec_env
     monkeypatch, calls = exec_env
 
     monkeypatch.setattr(
-        post_update.shortcuts, "launch_loadout",
+        post_update.shortcuts,
+        "launch_loadout",
         lambda running=None: [shortcuts.LaunchMessage("sentinel")],
     )
     surface = FakeSurface(cold_choice="yes")
@@ -873,7 +897,8 @@ async def test_execute_cold_start_routes_loadout_through_shared_routine(exec_env
 async def test_execute_loadout_failure_notifies_and_continues(exec_env):
     monkeypatch, calls = exec_env
     monkeypatch.setattr(
-        post_update.shortcuts, "resolve_post_update_launch_filtered",
+        post_update.shortcuts,
+        "resolve_post_update_launch_filtered",
         lambda running: FilteredLaunch(
             [LaunchCommand("missing-tool --flag"), LaunchCommand(["C:\\x\\EQBCS.exe"], "C:\\x")], []
         ),
@@ -893,6 +918,7 @@ async def test_execute_loadout_failure_notifies_and_continues(exec_env):
 
 
 # --- offer/prepare: the scan -> decide -> execute wiring -------------------------------
+
 
 @pytest.mark.parametrize(
     "mq_running, expected",
@@ -915,7 +941,7 @@ async def test_offer_wires_scan_decision_and_folder(exec_env, mq_running, expect
     await post_update.offer(outcome, FakeSurface())
 
     assert captured["pending"].decision is expected
-    assert captured["pending"].running is SNAPSHOT   # the pre-prompt snapshot is what execute gets
+    assert captured["pending"].running is SNAPSHOT  # the pre-prompt snapshot is what execute gets
     assert captured["pending"].mq_folder == "C:\\VanillaMQ"
 
 
@@ -970,6 +996,7 @@ async def test_the_start_offer_needs_macroquest_in_the_folder(exec_env, tmp_path
 
 # --- CLI wiring: handle_download_watched_async hands off to post_update.offer ----------
 
+
 async def _run_watched(monkeypatch, outcome, mq_down=False):
     offered = []
 
@@ -1003,9 +1030,7 @@ async def test_watched_flow_offers_post_update_on_success(monkeypatch):
 
 async def test_watched_flow_proceeds_when_mq_down(monkeypatch):
     """Patch day warns and proceeds — no confirm, no prompt (silent-update Phase 1)."""
-    result, offered = await _run_watched(
-        monkeypatch, SyncOutcome(success=True, vvmq_updated=False), mq_down=True
-    )
+    result, offered = await _run_watched(monkeypatch, SyncOutcome(success=True, vvmq_updated=False), mq_down=True)
     assert result is True
     assert len(offered) == 1
 
@@ -1025,10 +1050,12 @@ async def test_watched_flow_delegates_offer_on_partial_failure(monkeypatch):
 def test_tui_post_update_notices_keep_brackets(capsys):
     """They quote launch errors and paths, which markup would eat the [brackets] out of."""
     from redfetch.tui_modals import _TuiPostUpdate
+
     shown = []
     surface = _TuiPostUpdate(SimpleNamespace(notify=lambda msg, **kw: shown.append((msg, kw["markup"]))))
     surface.notify("Failed to start EQ [TAKP]", error=True)
     assert shown == [("Failed to start EQ [TAKP]", False)]
+
 
 def test_tui_run_target_dispatches_startup_and_gates_reentry():
     from textual.worker import WorkerState

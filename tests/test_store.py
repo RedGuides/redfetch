@@ -90,9 +90,7 @@ def test_v2_schema_migrates_to_v3_preserving_rows(store_env):
         cursor.execute("CREATE TABLE metadata (id INTEGER PRIMARY KEY, schema_version INTEGER)")
         cursor.execute("INSERT INTO metadata (id, schema_version) VALUES (1, 2)")
         cursor.execute(_V2_DDL)
-        cursor.execute(
-            "CREATE INDEX idx_downloads_resource_id ON downloads(resource_id)"
-        )
+        cursor.execute("CREATE INDEX idx_downloads_resource_id ON downloads(resource_id)")
         cursor.execute(
             """
             INSERT INTO downloads (target_key, resource_id, root_resource_id, target_kind,
@@ -112,9 +110,7 @@ def test_v2_schema_migrates_to_v3_preserving_rows(store_env):
 
     with store.get_db_connection(DB_NAME) as conn:
         cursor = conn.cursor()
-        assert cursor.execute("SELECT schema_version FROM metadata WHERE id = 1").fetchone() == (
-            store.SCHEMA_VERSION,
-        )
+        assert cursor.execute("SELECT schema_version FROM metadata WHERE id = 1").fetchone() == (store.SCHEMA_VERSION,)
         rows = cursor.execute(
             "SELECT target_key, server_slug, version_local, resolved_path FROM downloads ORDER BY target_key"
         ).fetchall()
@@ -147,14 +143,14 @@ def test_reset_versions_scoped_to_active_server(store_env):
     """A forced reset touches env-level + active-server rows, never other servers'."""
     store.initialize_db(DB_NAME)
     with store.get_db_connection(DB_NAME) as conn:
-        base = ("INSERT INTO downloads (target_key, server_slug, resource_id, root_resource_id,"
-                " target_kind, version_local) VALUES ('/153/', ?, 153, 153, 'root', 9)")
+        base = (
+            "INSERT INTO downloads (target_key, server_slug, resource_id, root_resource_id,"
+            " target_kind, version_local) VALUES ('/153/', ?, 153, 153, 'root', 9)"
+        )
         for slug in ("", "servera", "serverb"):
             conn.execute(base, (slug,))
         store.reset_versions_for_resource(conn.cursor(), "153", "servera")
-        rows = conn.execute(
-            "SELECT server_slug, version_local FROM downloads ORDER BY server_slug"
-        ).fetchall()
+        rows = conn.execute("SELECT server_slug, version_local FROM downloads ORDER BY server_slug").fetchall()
     assert rows == [("", 0), ("servera", 0), ("serverb", 9)]
 
 

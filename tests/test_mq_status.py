@@ -13,14 +13,17 @@ async def _mq_down(answer):
         return await net._is_mq_down_async(client)
 
 
-@pytest.mark.parametrize("status, down", [
-    ({"Live": "yes"}, False),
-    ({"live": "yes"}, False),
-    ({"Live": "no"}, True),
-    ({"Live": "wait"}, True),  # ready for donors only
-    ({"Test": "yes"}, True),  # Live is missing
-    ({}, True),
-])
+@pytest.mark.parametrize(
+    "status, down",
+    [
+        ({"Live": "yes"}, False),
+        ({"live": "yes"}, False),
+        ({"Live": "no"}, True),
+        ({"Live": "wait"}, True),  # ready for donors only
+        ({"Test": "yes"}, True),  # Live is missing
+        ({}, True),
+    ],
+)
 async def test_only_yes_is_up(monkeypatch, status, down):
     monkeypatch.setattr(net.config, "settings", SimpleNamespace(ENV="LIVE"))
     assert await _mq_down(httpx.Response(200, json={"Status": status})) is down

@@ -1,4 +1,5 @@
 """Tests for emulator servers and switching."""
+
 import os
 import tomllib
 from pathlib import Path
@@ -43,6 +44,7 @@ def _norm(path):
 
 
 # --- list_servers --------------------------------------------------------------
+
 
 def test_real_bundle_ships_known_emu_servers(tmp_path, monkeypatch):
     """The shipped bundle: known servers exist for EMU only, none configured."""
@@ -110,8 +112,8 @@ eqpath = "C:/Games/EQ-TheGrind"
 """
     _install_settings(tmp_path, monkeypatch, local_toml=local, bundle_toml=BUNDLE_WITH_KNOWN)
     entry = servers.list_servers("EMU")["thegrind"]
-    assert entry["label"] == "The Grind"              # from the bundle
-    assert entry["opt_in"] is True                    # local delta wins
+    assert entry["label"] == "The Grind"  # from the bundle
+    assert entry["opt_in"] is True  # local delta wins
     assert entry["eqpath"] == "C:/Games/EQ-TheGrind"  # novel local leaf
     assert entry["patcher_url"] == "https://thegrind.example/patcher.zip"
 
@@ -126,6 +128,7 @@ SERVERS = "oops"
 
 
 # --- get_active_server -----------------------------------------------------------
+
 
 def test_get_active_server_scoped_to_client(tmp_path, monkeypatch):
     """ACTIVE_SERVER is scoped to its Dynaconf environment; unset reads as None."""
@@ -144,6 +147,7 @@ def test_active_server_slug_for_db_keying(tmp_path, monkeypatch):
 
 
 # --- is_server_configured ---------------------------------------------------------
+
 
 def test_configured_requires_opt_in_and_eqpath(tmp_path, monkeypatch):
     local = """
@@ -167,6 +171,7 @@ eqpath = "D:/EQ-Out"
 
 
 # --- is_known_server ----------------------------------------------------------
+
 
 def test_is_known_server_distinguishes_bundle_from_local(tmp_path, monkeypatch):
     local = '[EMU.SERVERS.myserver]\nlabel = "My Server"\n'
@@ -268,6 +273,7 @@ def test_context_degrades_when_active_server_names_nothing(tmp_path, monkeypatch
 
 # --- multi-server seam ---------------------------------------------------------
 
+
 def test_is_multi_server_predicate(monkeypatch):
     assert servers.is_multi_server("EMU") is True
     assert servers.is_multi_server("LIVE") is False
@@ -320,6 +326,7 @@ eqpath = "D:/EQ-Veeshan"
 
 # --- slug rules --------------------------------------------------------------------
 
+
 @pytest.mark.parametrize("slug", ["thegrind", "project-quarm", "my_server2", "a"])
 def test_valid_slugs_pass(slug):
     assert servers.validate_server_slug(slug) == slug
@@ -350,6 +357,7 @@ def test_must_be_new_rejects_slug_used_by_any_client(tmp_path, monkeypatch):
 
 # --- patcher file name rules -----------------------------------------------------
 
+
 @pytest.mark.parametrize("name", ["LazarusPatcherCLI.exe", "patcher.exe", "EQAscendant.exe", "a"])
 def test_bare_filenames_pass(name):
     assert servers.is_bare_file_name(name) is True
@@ -365,15 +373,15 @@ def test_bare_filenames_pass(name):
         "..",
         ".",
         "../patcher.exe",
-        "C:patcher.exe",         # drive-relative: resolves against the CWD on that drive
+        "C:patcher.exe",  # drive-relative: resolves against the CWD on that drive
         "C:\\Windows\\evil.exe",
-        "patcher.exe:stream",    # NTFS alternate data stream
-        "patcher.exe.",          # Windows drops the trailing dot
+        "patcher.exe:stream",  # NTFS alternate data stream
+        "patcher.exe.",  # Windows drops the trailing dot
         "patcher.exe ",
         " patcher.exe",
         "patch*er.exe",
         "patcher\n.exe",
-        "CON",                   # reserved device names, extension or not
+        "CON",  # reserved device names, extension or not
         "con.exe",
         "NUL.txt",
     ],
@@ -789,9 +797,14 @@ def test_add_custom_persists_the_patcher_pair(tmp_path, monkeypatch):
     """add_server saves both the link and the file name, so has_download is true for a custom server."""
     _install_settings(tmp_path, monkeypatch, local_toml=BARE_LOCAL)
 
-    servers.add_server("myserver", env="EMU", eqpath="D:/EQ-Mine", label="My Server",
-                       patcher_url="https://myserver.example/patcher.zip",
-                       patcher_exe="MyPatcher.exe")
+    servers.add_server(
+        "myserver",
+        env="EMU",
+        eqpath="D:/EQ-Mine",
+        label="My Server",
+        patcher_url="https://myserver.example/patcher.zip",
+        patcher_exe="MyPatcher.exe",
+    )
     servers.switch_server("myserver")
 
     snap = _parsed(tmp_path)["EMU"]["SERVERS"]["myserver"]
@@ -941,6 +954,7 @@ def test_rename_active_retargets(tmp_path, monkeypatch):
 
 # --- db row hygiene (C12) ---------------------------------------------------------
 
+
 def _seed_maps_rows(env, slugs):
     db_name = f"{env}_resources.db"
     store.initialize_db(db_name)
@@ -955,9 +969,10 @@ def _seed_maps_rows(env, slugs):
 
 def _maps_row_slugs(env):
     with store.get_db_connection(f"{env}_resources.db") as conn:
-        return [row[0] for row in conn.execute(
-            "SELECT server_slug FROM downloads WHERE target_key = '/153/' ORDER BY server_slug"
-        )]
+        return [
+            row[0]
+            for row in conn.execute("SELECT server_slug FROM downloads WHERE target_key = '/153/' ORDER BY server_slug")
+        ]
 
 
 def test_rename_rekeys_db_rows(tmp_path, monkeypatch):
@@ -995,6 +1010,7 @@ label = "Claimed"
 
 
 # --- per-server Very Vanilla dependencies ------------------------------------------
+
 
 def test_real_bundle_ships_lazarus_easyfind_override(tmp_path, monkeypatch):
     """3235 rides Very Vanilla EMU into resources/EasyFind, off by default, on for Lazarus."""

@@ -11,6 +11,7 @@ download faked. Settings you change last until the preview closes, and nothing l
 Only what the TUI asks of the network is faked, so everything else is what's in the repo.
 The TUI tests run the app on these fakes, so a change that breaks them fails the suite.
 """
+
 import asyncio
 import os
 import shutil
@@ -68,8 +69,13 @@ def fakes(level_2: bool | None = True, step: float = 1.5, fail: bool = False) ->
             elif title in LEVEL_2_ONLY and not level_2:
                 action, reason = "block", "needs_level_2"
             actions[f"/{rid}/"] = PlannedAction(
-                target_key=f"/{rid}/", resource_id=rid, root_resource_id=rid,
-                target_kind="root", action=action, reason=reason, title=title,
+                target_key=f"/{rid}/",
+                resource_id=rid,
+                root_resource_id=rid,
+                target_kind="root",
+                action=action,
+                reason=reason,
+                title=title,
             )
         return ExecutionPlan(actions=actions)
 

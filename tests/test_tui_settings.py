@@ -1,4 +1,5 @@
 """The Settings tab, on the real app. See test_tui_app.py."""
+
 from pathlib import Path
 
 import pytest
@@ -107,8 +108,11 @@ async def test_changing_the_rof2_copy_asks_file_or_folder_then_opens_that_picker
 async def test_a_settings_switch_saves_once(app):
     async with app.run_test(size=SIZE) as pilot:
         await pilot.pause()
-        for name, key in [("auto_update", "AUTO_UPDATE"), ("navmesh", "NAVMESH_DOWNLOADS"),
-                          ("ui_downloads", "UI_DOWNLOADS")]:
+        for name, key in [
+            ("auto_update", "AUTO_UPDATE"),
+            ("navmesh", "NAVMESH_DOWNLOADS"),
+            ("ui_downloads", "UI_DOWNLOADS"),
+        ]:
             app.toasts.clear()
             switch = app.query_one(f"#{name}", Switch)
             wanted = not switch.value
@@ -142,8 +146,7 @@ async def test_settings_is_a_line_a_setting(app):
         tab.query_one("#navmesh", Switch).focus()
         await _until(pilot, lambda: _hint(app, "settings") == "Ready-made meshes for the Nav plugin")
         tab.query_one("#select_eq_path", Button).focus()
-        await _until(
-            pilot, lambda: _hint(app, "settings") == "The EverQuest folder, the one with eqgame.exe.")
+        await _until(pilot, lambda: _hint(app, "settings") == "The EverQuest folder, the one with eqgame.exe.")
 
 
 async def test_change_opens_the_picker_where_the_folder_is(app, tmp_path):
@@ -151,6 +154,7 @@ async def test_change_opens_the_picker_where_the_folder_is(app, tmp_path):
     takes a typed path; what it returns is saved and shown, and a folder that's refused
     leaves the row as it was. The picker can't empty a setting, so while Very Vanilla MQ has a
     folder that was picked, Default puts it back."""
+
     async def pick(pilot, change, typed):
         await pilot.click(change)
         await _until(pilot, lambda: isinstance(app.screen, tui_modals.FolderPicker))
@@ -252,15 +256,16 @@ async def test_a_narrow_settings_tab_shortens_and_stacks(app):
 
         await pilot.resize_terminal(64, 40)
         await _until(pilot, lambda: rows() == [0] and boxes()[0].x > name.region.right)
-        await _until(
-            pilot, lambda: str(tab.query_one("#vvmq_path_row .setting_name").render()) == "Very Vanilla MQ")
+        await _until(pilot, lambda: str(tab.query_one("#vvmq_path_row .setting_name").render()) == "Very Vanilla MQ")
 
 
 async def test_settings_lock_while_redfetch_is_busy(app):
     """A banner says why, and stays put while the rows scroll under it."""
-    lines = [("is_updating", "Locked while an update runs."),
-             ("interface_running", "Locked while the RedGuides interface runs."),
-             ("provision_running", "Locked while a server is set up.")]
+    lines = [
+        ("is_updating", "Locked while an update runs."),
+        ("interface_running", "Locked while the RedGuides interface runs."),
+        ("provision_running", "Locked while a server is set up."),
+    ]
 
     async with app.run_test(size=(64, 18)) as pilot:
         await pilot.pause()

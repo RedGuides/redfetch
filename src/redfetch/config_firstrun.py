@@ -63,17 +63,16 @@ def get_rg_utility_paths():
         "MQNextTestInstallLocation",
         "EmuInstallLocation",
         "MySeqLiveInstallLocation",
-        "MySeqTestInstallLocation"
+        "MySeqTestInstallLocation",
     ]
-    
+
     if not os.path.exists(settings_path):
         return {}
-    
+
     try:
-        with open(settings_path, 'r', encoding="utf-8-sig") as f:
+        with open(settings_path, "r", encoding="utf-8-sig") as f:
             settings = json.load(f)
-            return {k: v for k, v in settings.items() 
-                   if k in relevant_keys and v}  # Only return non-empty paths
+            return {k: v for k, v in settings.items() if k in relevant_keys and v}  # Only return non-empty paths
     except Exception:
         return {}
 
@@ -86,7 +85,9 @@ def _shape_problem(path: str) -> str | None:
 
     if Path(path) == Path(path).parent:
         suggestion = os.path.join(path, "redfetch")
-        return f"'{path}' is the root of a drive, which can cause permission errors. Use a subfolder such as {suggestion}."
+        return (
+            f"'{path}' is the root of a drive, which can cause permission errors. Use a subfolder such as {suggestion}."
+        )
 
     return None
 
@@ -115,33 +116,34 @@ def _reject_directory(problem: str) -> None:
 def setup_directories():
     """Asks where to keep settings, reprompting until success."""
     default_config_dir = user_config_dir("redfetch", "RedGuides")
-    windows_public_dir = os.path.expandvars(r'%PUBLIC%\redfetch') if platform.system() == "Windows" else None
+    windows_public_dir = os.path.expandvars(r"%PUBLIC%\redfetch") if platform.system() == "Windows" else None
 
     options = []
     if windows_public_dir:
         options.append(f"1. Windows Public Directory ({windows_public_dir})")
         options.append(f"2. OS Config Directory ({default_config_dir})")
         options.append("3. Custom Directory")
-        default_choice = '1'
+        default_choice = "1"
     else:
         options.append(f"1. OS Config Directory ({default_config_dir})")
         options.append("2. Custom Directory")
-        default_choice = '1'
+        default_choice = "1"
 
     choice_text = "\n".join(options)
 
     while True:
-        panel = Panel(
-            Text(choice_text, style="cyan"),
-            expand=False
-        )
+        panel = Panel(Text(choice_text, style="cyan"), expand=False)
         console.print(panel)
 
-        choice = Prompt.ask("Enter your choice", choices=[str(i) for i in range(1, len(options) + 1)], default=default_choice)
+        choice = Prompt.ask(
+            "Enter your choice", choices=[str(i) for i in range(1, len(options) + 1)], default=default_choice
+        )
 
-        if (windows_public_dir and choice == '3') or (not windows_public_dir and choice == '2'):
+        if (windows_public_dir and choice == "3") or (not windows_public_dir and choice == "2"):
             # User wants a custom directory
-            custom_dir = os.path.expanduser(os.path.normpath(Prompt.ask("Enter the path to your custom directory").strip()))
+            custom_dir = os.path.expanduser(
+                os.path.normpath(Prompt.ask("Enter the path to your custom directory").strip())
+            )
 
             # Screened before the "create it?" offer, so we never make a folder we'd refuse.
             problem = _shape_problem(custom_dir)
@@ -172,11 +174,11 @@ def setup_directories():
                             "[bold red blink]WHAT THE FUCK ARE YOU DOING?!?!![/bold red blink]\n"
                             "There's an EQGame.exe in this path!!\n"
                             "Please select a different folder, please, thank you in advance. :pray:",
-                            justify="center"
+                            justify="center",
                         ),
                         title="[bold underline red]Critical Warning[/bold underline red]",
                         border_style="bold red",
-                        expand=False
+                        expand=False,
                     )
                 )
                 choice = CustomPrompt.ask(
@@ -190,7 +192,7 @@ def setup_directories():
             # Use the custom directory if it exists and is valid
             config_dir = custom_dir
 
-        elif windows_public_dir and choice == '1':
+        elif windows_public_dir and choice == "1":
             config_dir = windows_public_dir
         else:
             config_dir = default_config_dir
@@ -208,13 +210,13 @@ def setup_directories():
 
 def create_first_run_flag(default_config_dir, chosen_config_dir):
     os.makedirs(default_config_dir, exist_ok=True)
-    first_run_flag = os.path.join(default_config_dir, 'first_run_complete')
-    with open(first_run_flag, 'w', encoding="utf-8") as f:
+    first_run_flag = os.path.join(default_config_dir, "first_run_complete")
+    with open(first_run_flag, "w", encoding="utf-8") as f:
         f.write(chosen_config_dir)
 
 
 def is_first_run(default_config_dir):
-    first_run_flag = os.path.join(default_config_dir, 'first_run_complete')
+    first_run_flag = os.path.join(default_config_dir, "first_run_complete")
     return not os.path.exists(first_run_flag)
 
 
@@ -311,44 +313,50 @@ def _greet_wizards() -> None:
         Text.from_markup(
             f"{castle_gate}\n"
             "[bright_black]Six wizards, unnaturally identical in their red robes, meet you at the gate. They /wave and /say in chorus:[/]\n"
-            "[bold cyan][italic]\"Hail, and well met, wayfarer. Art thou [/italic][bright_white]\\[ready][/bright_white][italic] to cleave thy soul manifold, and become thyself a great company?\"[/italic][/bold cyan]",
-            justify="center"
+            '[bold cyan][italic]"Hail, and well met, wayfarer. Art thou [/italic][bright_white]\\[ready][/bright_white][italic] to cleave thy soul manifold, and become thyself a great company?"[/italic][/bold cyan]',
+            justify="center",
         ),
         style="white on black",
         border_style="dim bright_red",
-        box=ASCII2
+        box=ASCII2,
     )
     console.print(greeting_panel)
     # Get user response to the wizard
     response = CustomPrompt.ask().lower()
 
     while any(word in response for word in ["what", "huh", "idk"]) or response == "":
-        console.print("\nThe wizards seem annoyed and speak plainly, [italic][bold cyan]\"We're talking about multiboxing EQ. Wanna do that?\"[/italic][/bold cyan]")
+        console.print(
+            '\nThe wizards seem annoyed and speak plainly, [italic][bold cyan]"We\'re talking about multiboxing EQ. Wanna do that?"[/italic][/bold cyan]'
+        )
         response = CustomPrompt.ask().lower()
 
     if any(word in response for word in ["ready", "yes", "sure", "yup", "aye", "ok", "okay"]) or response == "y":
         console.print("\nThe wizards /nod and beckon you to enter.")
-        console.print("\n[bold cyan][italic]\"Where shall we lay the hall of settings? Thou may wish to tinker with its keys in days yet to come.\"\n[italic][/bold cyan]")
+        console.print(
+            '\n[bold cyan][italic]"Where shall we lay the hall of settings? Thou may wish to tinker with its keys in days yet to come."\n[italic][/bold cyan]'
+        )
     elif any(word in response for word in ["no", "nope", "nah", "nay"]) or response == "n":
-        console.print("\n[bold red]The wizards point to the sky with their longest finger ... \"BEGONE!\"[/bold red]")
+        console.print('\n[bold red]The wizards point to the sky with their longest finger ... "BEGONE!"[/bold red]')
         Prompt.ask("\nPress Enter to continue")
         raise SystemExit(1)
-    elif any(phrase in response for phrase in ["xyzzy", "plugh", "hello sailor", "mailbox", "east", "leave house", "grue"]):
+    elif any(
+        phrase in response for phrase in ["xyzzy", "plugh", "hello sailor", "mailbox", "east", "leave house", "grue"]
+    ):
         console.print(
             "\nAs you utter the ancient words, the wizards eyes widen."
-            "\n[bold cyan][italic]\"Ah, a fellow traveler of twisty passages!\"[/italic][/bold cyan]"
+            '\n[bold cyan][italic]"Ah, a fellow traveler of twisty passages!"[/italic][/bold cyan]'
         )
         console.print(
             "\nWith a grand, unified, sweeping gesture, the wizards reveal a hidden passage into the castle."
-            "\n[bold cyan][italic]\"Step forth, brave soul, and enter many lives, each fraught with peril and wonder alike.\"[/italic][/bold cyan]"
-            "\nThey look at your empty hands and add, [bold cyan][italic]\"You'll need this.\"[/italic][/bold cyan]"
+            '\n[bold cyan][italic]"Step forth, brave soul, and enter many lives, each fraught with peril and wonder alike."[/italic][/bold cyan]'
+            '\nThey look at your empty hands and add, [bold cyan][italic]"You\'ll need this."[/italic][/bold cyan]'
             "\nA brass lantern is summoned into your possession."
         )
-        console.print(
-            "\n[bold cyan][italic]\"Where shall we record your preferences?\"[/italic][/bold cyan]"
-        )
+        console.print('\n[bold cyan][italic]"Where shall we record your preferences?"[/italic][/bold cyan]')
     else:
-        console.print("\n[bold red]The wizards shake their heads sadly, \"Your riddle eludes us. Perhaps you should go east.\"[/bold red]")
+        console.print(
+            '\n[bold red]The wizards shake their heads sadly, "Your riddle eludes us. Perhaps you should go east."[/bold red]'
+        )
         Prompt.ask("\nPress Enter to continue")
         raise SystemExit(1)
 
@@ -372,9 +380,7 @@ def _find_eq_folders(doc: TOMLDocument) -> bool:
     tables = {env: _descend_tables(doc, [env]) for env in ENVS}
 
     def search(env: str) -> list[detecteq.Candidate]:
-        mq_folder = servers._walk_get(
-            tables[env], ("SPECIAL_RESOURCES", utils.get_current_vvmq_id(env), "custom_path")
-        )
+        mq_folder = servers._walk_get(tables[env], ("SPECIAL_RESOURCES", utils.get_current_vvmq_id(env), "custom_path"))
         return detecteq.search_for(env, tables, mq_folder)
 
     found = {}
@@ -387,7 +393,7 @@ def _find_eq_folders(doc: TOMLDocument) -> bool:
     if not found and not unsettled:
         return False
 
-    console.print("\n[bold cyan][italic]\"Behold, an elder realm forged before Napster's rise[/italic]\":[/bold cyan]")
+    console.print('\n[bold cyan][italic]"Behold, an elder realm forged before Napster\'s rise[/italic]":[/bold cyan]')
     if found:
         console.print("\n[yellow]EverQuest folders found:[/yellow]")
         for env in ENVS:
@@ -400,9 +406,11 @@ def _find_eq_folders(doc: TOMLDocument) -> bool:
 
 def _ask_eq_folders(tables: dict, unsettled: dict[str, list[detecteq.Candidate]]) -> None:
     """Ask which of a client's folders to use, and which client an unknown folder is for."""
+
     def decline(env: str, candidates: list[detecteq.Candidate]) -> None:
         tables[env][detecteq.DECLINED_KEY] = [
-            *(tables[env].get(detecteq.DECLINED_KEY) or []), *(c.path for c in candidates)
+            *(tables[env].get(detecteq.DECLINED_KEY) or []),
+            *(c.path for c in candidates),
         ]
 
     unknown: dict[detecteq.Candidate, list[str]] = {}
@@ -411,8 +419,11 @@ def _ask_eq_folders(tables: dict, unsettled: dict[str, list[detecteq.Candidate]]
             for candidate in candidates:
                 unknown.setdefault(candidate, []).append(env)
             continue
-        choice = pick_option(f"[yellow]Which is your {ENVS[env]} EverQuest folder?[/yellow]",
-                             [describe_folder(candidate) for candidate in candidates], "Skip")
+        choice = pick_option(
+            f"[yellow]Which is your {ENVS[env]} EverQuest folder?[/yellow]",
+            [describe_folder(candidate) for candidate in candidates],
+            "Skip",
+        )
         if choice is None:
             decline(env, candidates)
         else:
@@ -424,9 +435,9 @@ def _ask_eq_folders(tables: dict, unsettled: dict[str, list[detecteq.Candidate]]
         if not envs:
             continue
         choice = pick_option(
-            "[yellow]Which client is this folder for?[/yellow]\n"
-            f"[cyan]{escape(describe_folder(candidate))}[/cyan]",
-            [ENVS[env] for env in envs], "Skip",
+            f"[yellow]Which client is this folder for?[/yellow]\n[cyan]{escape(describe_folder(candidate))}[/cyan]",
+            [ENVS[env] for env in envs],
+            "Skip",
         )
         if choice is None:
             for env in envs:
@@ -469,14 +480,16 @@ def first_run_setup():
     config_dir = setup_directories()
     create_first_run_flag(default_config_dir, config_dir)
     console.print(Panel(f"[bold green]Configuration directory: {config_dir}[/bold green]", expand=False))
-    
+
     settings_file = os.path.join(config_dir, "settings.local.toml")
     doc = load_config(settings_file)
 
     # Handle RedGuides Utility paths
     utility_paths = get_rg_utility_paths()
     if utility_paths:
-        console.print("\n[bold cyan][italic]\"Lo, we have unearthed eld halls of the RedGuides Launcher. Wilt thou make use of this trove?\"[/italic][/bold cyan]")
+        console.print(
+            '\n[bold cyan][italic]"Lo, we have unearthed eld halls of the RedGuides Launcher. Wilt thou make use of this trove?"[/italic][/bold cyan]'
+        )
 
         # Map utility paths to their corresponding TOML sections and resource IDs
         path_mappings = {
@@ -484,7 +497,7 @@ def first_run_setup():
             "MQNextTestInstallLocation": ("TEST.SPECIAL_RESOURCES.2218", "Very Vanilla MQ Test"),
             "EmuInstallLocation": ("EMU.SPECIAL_RESOURCES.60", "Very Vanilla MQ RoF2"),
             "MySeqLiveInstallLocation": ("LIVE.SPECIAL_RESOURCES.151", "MySEQ Live"),
-            "MySeqTestInstallLocation": ("TEST.SPECIAL_RESOURCES.164", "MySEQ Test")
+            "MySeqTestInstallLocation": ("TEST.SPECIAL_RESOURCES.164", "MySEQ Test"),
         }
 
         settings_updated = False
@@ -495,22 +508,26 @@ def first_run_setup():
             table_path_str, friendly_name = path_mappings[path_type]
 
             # Retrieve or create the current section in the TOML document
-            current_section = _descend_tables(doc, table_path_str.split('.'))
+            current_section = _descend_tables(doc, table_path_str.split("."))
 
             # Set opt_in = true since we detected an existing directory
-            if not current_section.get('opt_in', False):
-                current_section['opt_in'] = True
+            if not current_section.get("opt_in", False):
+                current_section["opt_in"] = True
                 settings_updated = True
 
             # Retrieve existing path from settings
-            existing_path = current_section.get('custom_path', None)
+            existing_path = current_section.get("custom_path", None)
 
             if existing_path:
                 if existing_path == path:
-                    console.print(f"\n[green]{friendly_name} path is already set to the detected path:[/green] [yellow]{path}[/yellow]")
+                    console.print(
+                        f"\n[green]{friendly_name} path is already set to the detected path:[/green] [yellow]{path}[/yellow]"
+                    )
                     continue  # Skip to the next path
                 else:
-                    console.print(f"\n[cyan]Existing {friendly_name} path found in your settings:[/cyan] [yellow]{existing_path}[/yellow]")
+                    console.print(
+                        f"\n[cyan]Existing {friendly_name} path found in your settings:[/cyan] [yellow]{existing_path}[/yellow]"
+                    )
                     console.print(f"[yellow]{friendly_name} detected at:[/yellow]\n[cyan]{path}[/cyan]")
                     prompt_msg = f"Do you want to overwrite the existing {friendly_name} path with the detected one?"
             else:
@@ -518,7 +535,7 @@ def first_run_setup():
                 prompt_msg = f"Use this as your {friendly_name} path?"
 
             if CustomConfirm.ask(prompt_msg):
-                current_section['custom_path'] = path
+                current_section["custom_path"] = path
                 settings_updated = True
                 console.print(Panel(f"[bold green]{friendly_name}: {path}[/bold green]", expand=False))
             else:
@@ -541,9 +558,7 @@ def first_run_setup():
         # Default "yes" for standalone exe users, "no" for pipx/terminal users.
         default_choice = own_pyapp_exe() is not None
 
-        console.print(
-            "\n[bold cyan][italic]\"Shall we set a signe upon thy fair anime wallpaper?\"[/italic][/bold cyan]"
-        )
+        console.print('\n[bold cyan][italic]"Shall we set a signe upon thy fair anime wallpaper?"[/italic][/bold cyan]')
         wants_shortcut = CustomConfirm.ask(
             "Create Desktop shortcut?",
             default=default_choice,

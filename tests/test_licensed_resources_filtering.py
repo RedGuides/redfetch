@@ -33,8 +33,10 @@ def _discover(sync_info: SyncInfo, manifest_entries: dict, env: str, special_res
         SPECIAL_RESOURCES=special_resources or {},
         PROTECTED_FILES_BY_RESOURCE={},
     )
-    with patch("redfetch.sync_discovery.config.settings", mock_settings), \
-         patch("redfetch.sync_discovery.config.CATEGORY_MAP", {8: "macros", 11: "plugins", 25: "lua"}):
+    with (
+        patch("redfetch.sync_discovery.config.settings", mock_settings),
+        patch("redfetch.sync_discovery.config.CATEGORY_MAP", {8: "macros", 11: "plugins", 25: "lua"}),
+    ):
         return discovery.discover_desired_set(
             resource_ids=None,
             sync_info=sync_info,
@@ -47,8 +49,12 @@ def _discover(sync_info: SyncInfo, manifest_entries: dict, env: str, special_res
     "env,category_id,in_scope",
     [
         # plugins (cat 11) are gated out of TEST/EMU; other mapped categories stay in scope everywhere.
-        ("LIVE", 11, True), ("TEST", 11, False), ("EMU", 11, False),
-        ("LIVE", 8, True), ("TEST", 8, True), ("EMU", 8, True),
+        ("LIVE", 11, True),
+        ("TEST", 11, False),
+        ("EMU", 11, False),
+        ("LIVE", 8, True),
+        ("TEST", 8, True),
+        ("EMU", 8, True),
     ],
 )
 def test_category_env_gating(env, category_id, in_scope):

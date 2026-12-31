@@ -8,6 +8,7 @@ How a screen looks is test_tui_snapshots.py's to say.
 Fetch, Settings, Servers and the dialogs have files of their own (test_tui_fetch.py and
 so on). The `app` fixture they all use is in conftest.py.
 """
+
 import asyncio
 import sys
 from pathlib import Path
@@ -22,8 +23,23 @@ from textual.content import Content
 from textual.events import Paste
 from textual.screen import ModalScreen
 from textual.widgets import (
-    Button, Checkbox, Footer, HelpPanel, Input, KeyPanel, Label, Link, Log, Markdown, OptionList,
-    Select, Static, Tab, TabbedContent, TabPane, Tabs,
+    Button,
+    Checkbox,
+    Footer,
+    HelpPanel,
+    Input,
+    KeyPanel,
+    Label,
+    Link,
+    Log,
+    Markdown,
+    OptionList,
+    Select,
+    Static,
+    Tab,
+    TabbedContent,
+    TabPane,
+    Tabs,
 )
 
 import preview
@@ -40,8 +56,20 @@ from redfetch.sync_types import ExecutionResult, ExecutionResultItem, SyncOutcom
 from redfetch.tui_settings import LAUNCH_HELP
 
 from conftest import (
-    BLOCKED, DOWNLOAD, SIZE, UPDATED, _card, _client_folder, _hint, _plan_with, _press, _settle, _sync_returns,
-    _tabs, _text, _until,
+    BLOCKED,
+    DOWNLOAD,
+    SIZE,
+    UPDATED,
+    _card,
+    _client_folder,
+    _hint,
+    _plan_with,
+    _press,
+    _settle,
+    _sync_returns,
+    _tabs,
+    _text,
+    _until,
 )
 
 REAL_STARTUP_STATUS = tui.Redfetch.load_startup_status
@@ -58,8 +86,7 @@ def _expired_login(monkeypatch):
 
 
 def _port_in_use(monkeypatch):
-    monkeypatch.setattr(
-        listener, "run_server_async", AsyncMock(side_effect=OSError("port 7734 is already in use")))
+    monkeypatch.setattr(listener, "run_server_async", AsyncMock(side_effect=OSError("port 7734 is already in use")))
     return "7734"
 
 
@@ -133,6 +160,7 @@ async def _quit_during(app, start, busy, closed):
 
 def _slow_to_stop(busy, closed, result=None):
     """A job that swallows its cancel and takes half a second to clean up."""
+
     async def job(*args, **kwargs):
         busy.set()
         try:
@@ -142,6 +170,7 @@ def _slow_to_stop(busy, closed, result=None):
         await asyncio.sleep(0.5)
         closed.set()
         return result
+
     return job
 
 
@@ -175,8 +204,14 @@ async def test_quitting_during_a_server_setup_exits_cleanly(app, monkeypatch, tm
     busy, closed = asyncio.Event(), asyncio.Event()
     made = SimpleNamespace(notices=[])
     monkeypatch.setattr(tui.provision, "provision", _slow_to_stop(busy, closed, made))
-    payload = {"slug": "takp", "label": "", "source": str(tmp_path), "destination": str(tmp_path / "new"),
-               "patcher_url": "", "patcher_exe": ""}
+    payload = {
+        "slug": "takp",
+        "label": "",
+        "source": str(tmp_path),
+        "destination": str(tmp_path / "new"),
+        "patcher_url": "",
+        "patcher_exe": "",
+    }
     await _quit_during(app, lambda: app.provision_server(payload), busy, closed)
     assert app.return_code == 0
 
@@ -225,10 +260,13 @@ async def test_a_finished_single_update_is_reported_under_a_dialog(app, monkeypa
         assert box.value == ""
 
 
-@pytest.mark.parametrize("status, flash, toast", [
-    ("failed", "error", "Failed to update some resources."),
-    ("busy", None, "Another update is already in progress; try again shortly."),
-])
+@pytest.mark.parametrize(
+    "status, flash, toast",
+    [
+        ("failed", "error", "Failed to update some resources."),
+        ("busy", None, "Another update is already in progress; try again shortly."),
+    ],
+)
 async def test_an_update_that_didnt_happen_keeps_its_badge(app, monkeypatch, status, flash, toast):
     _sync_returns(monkeypatch, SyncOutcome(success=False, status=status)).set()
     async with app.run_test(size=SIZE) as pilot:
@@ -253,6 +291,7 @@ async def test_an_update_that_didnt_happen_keeps_its_badge(app, monkeypatch, sta
 @pytest.mark.parametrize("start", ["handle_update_watched", "handle_update_resource_id"])
 async def test_the_stop_button_stops_either_update(app, monkeypatch, start):
     """It offers "Stop Update" during both, but only ever stopped the watched one."""
+
     async def run(self, resource_ids=None):
         try:
             await asyncio.Event().wait()
@@ -289,8 +328,16 @@ async def test_the_interface_takes_over_the_update_buttons(app):
         assert _card(app)[0] == "The RedGuides interface is running"
         commands = {c.title for c in app.get_system_commands(app.screen)}
         assert "Stop RedGuides interface" in commands
-        assert commands.isdisjoint({"Update", "Update one resource", "Check for updates",
-                                    "Start RedGuides interface", "Switch to Live", "Detect EverQuest folder"})
+        assert commands.isdisjoint(
+            {
+                "Update",
+                "Update one resource",
+                "Check for updates",
+                "Start RedGuides interface",
+                "Switch to Live",
+                "Detect EverQuest folder",
+            }
+        )
         assert not [hit async for hit in tui.RedfetchCommands(app.screen).search("1974")]
 
         app.is_updating = True
@@ -383,6 +430,7 @@ async def test_the_checkbox_answers_for_the_popup(app, monkeypatch, stored, tick
 
 async def test_the_checkbox_saves_only_when_its_touched(app):
     """Unticked is how "ask" looks, so showing it mustn't turn "ask" into "never"."""
+
     def stored():
         return config.settings.from_env("EMU").get("AUTO_RUN_VVMQ")
 
@@ -658,10 +706,13 @@ async def test_an_update_of_nothing_says_what_to_do(app, monkeypatch):
         assert tui.sync.NOTHING_TO_UPDATE in app.toasts
 
 
-@pytest.mark.parametrize("plan, toast", [
-    (_plan_with(DOWNLOAD, BLOCKED), "Updated. Very Vanilla MQ needs level 2."),
-    (_plan_with(BLOCKED), "Very Vanilla MQ needs level 2."),
-])
+@pytest.mark.parametrize(
+    "plan, toast",
+    [
+        (_plan_with(DOWNLOAD, BLOCKED), "Updated. Very Vanilla MQ needs level 2."),
+        (_plan_with(BLOCKED), "Very Vanilla MQ needs level 2."),
+    ],
+)
 async def test_an_update_that_left_very_vanilla_behind_says_so(app, monkeypatch, plan, toast):
     """A lapsed level 2 was told "All resources updated successfully." while their MacroQuest
     went on saying it was out of date."""
@@ -681,15 +732,19 @@ async def _choose_command(app, pilot, query, title):
     await pilot.press("ctrl+p")
     results = app.screen.query_one(OptionList)
     app.screen.query_one(Input).post_message(Paste(query))
-    await _until(pilot, lambda: results.highlighted_option
-                 and str(results.highlighted_option.prompt).splitlines()[0] == title)
+    await _until(
+        pilot, lambda: results.highlighted_option and str(results.highlighted_option.prompt).splitlines()[0] == title
+    )
     await pilot.press("enter")
 
 
-@pytest.mark.parametrize("query, resource_id", [
-    ("1974", "1974"),
-    (" https://www.redguides.com/community/resources/redfetch.3177/ ", "3177"),
-])
+@pytest.mark.parametrize(
+    "query, resource_id",
+    [
+        ("1974", "1974"),
+        (" https://www.redguides.com/community/resources/redfetch.3177/ ", "3177"),
+    ],
+)
 async def test_the_palette_updates_one_resource_without_the_fetch_box(app, monkeypatch, query, resource_id):
     sync = AsyncMock(return_value=UPDATED)
     monkeypatch.setattr(app, "run_synchronization", sync)
@@ -722,7 +777,9 @@ async def test_palette_shortcuts_match_the_cli_and_only_offer_whats_installed(ap
         await pilot.pause()
         commands = tui.RedfetchCommands(app.screen)
         assert {hit.text async for hit in commands.search("mq")} == {
-            "Run Very Vanilla MQ", "Open Very Vanilla MQ folder", "Open MacroQuest.ini",
+            "Run Very Vanilla MQ",
+            "Open Very Vanilla MQ folder",
+            "Open MacroQuest.ini",
         }
         assert {hit.text async for hit in commands.search("run")} == {"Run Very Vanilla MQ", "Run EQGame"}
         assert not actions
@@ -817,8 +874,7 @@ async def test_token_refresh_503_at_startup_offers_retry(app, monkeypatch, login
         await pilot.pause()
         assert app.is_running
         assert _text(app, "#account_label").endswith("couldn't verify your level")
-        assert _card(app) == (
-            "RedGuides is having trouble", "Try again in a few minutes.", "", "Try again 🔄")
+        assert _card(app) == ("RedGuides is having trouble", "Try again in a few minutes.", "", "Try again 🔄")
 
 
 async def test_mq_status_failure_does_not_hide_available_updates(app, monkeypatch):
@@ -832,21 +888,34 @@ async def test_mq_status_failure_does_not_hide_available_updates(app, monkeypatc
 
 
 LOST = SyncOutcome(
-    success=False, status="no_connection", execution_plan=_plan_with(DOWNLOAD, DOWNLOAD),
-    execution_result=ExecutionResult(items={
-        "/1/": ExecutionResultItem(target_key="/1/", resource_id="1", outcome="downloaded", reason="outdated"),
-        "/2/": ExecutionResultItem(target_key="/2/", resource_id="2", outcome="error", reason="outdated"),
-    }),
+    success=False,
+    status="no_connection",
+    execution_plan=_plan_with(DOWNLOAD, DOWNLOAD),
+    execution_result=ExecutionResult(
+        items={
+            "/1/": ExecutionResultItem(target_key="/1/", resource_id="1", outcome="downloaded", reason="outdated"),
+            "/2/": ExecutionResultItem(target_key="/2/", resource_id="2", outcome="error", reason="outdated"),
+        }
+    ),
 )
 
 
-@pytest.mark.parametrize("outcome, toast, sentence", [
-    (LOST, "Lost connection to RedGuides. 1 of 2 updated.", "Can't reach RedGuides"),
-    (SyncOutcome(success=False, status="no_connection"),
-     "Can't reach RedGuides. Check your connection.", "Can't reach RedGuides"),
-    (SyncOutcome(success=False, status="server_error"),
-     "RedGuides is having trouble. Try again in a few minutes.", "RedGuides is having trouble"),
-])
+@pytest.mark.parametrize(
+    "outcome, toast, sentence",
+    [
+        (LOST, "Lost connection to RedGuides. 1 of 2 updated.", "Can't reach RedGuides"),
+        (
+            SyncOutcome(success=False, status="no_connection"),
+            "Can't reach RedGuides. Check your connection.",
+            "Can't reach RedGuides",
+        ),
+        (
+            SyncOutcome(success=False, status="server_error"),
+            "RedGuides is having trouble. Try again in a few minutes.",
+            "RedGuides is having trouble",
+        ),
+    ],
+)
 async def test_update_without_an_answer_offers_retry(app, monkeypatch, outcome, toast, sentence):
     _sync_returns(monkeypatch, outcome).set()
     async with app.run_test(size=SIZE) as pilot:
@@ -865,11 +934,14 @@ async def test_update_without_an_answer_offers_retry(app, monkeypatch, outcome, 
         assert box.value == "123"  # kept for the next try
 
 
-@pytest.mark.parametrize("error, status", [
-    (httpx.ConnectError("[Errno 11002] getaddrinfo failed"), "no_connection"),
-    (httpx.HTTPStatusError("", request=None, response=httpx.Response(503)), "server_error"),
-    (ValueError("anything else"), "failed"),
-])
+@pytest.mark.parametrize(
+    "error, status",
+    [
+        (httpx.ConnectError("[Errno 11002] getaddrinfo failed"), "no_connection"),
+        (httpx.HTTPStatusError("", request=None, response=httpx.Response(503)), "server_error"),
+        (ValueError("anything else"), "failed"),
+    ],
+)
 async def test_update_errors_become_outcomes(app, monkeypatch, error, status):
     monkeypatch.setattr(tui.sync, "run_sync", AsyncMock(side_effect=error))
     async with app.run_test(size=SIZE) as pilot:
@@ -1079,8 +1151,10 @@ async def test_a_double_click_on_a_folder_picks_it_once(app, unsure_folders):
 
 @pytest.mark.parametrize("size", [(130, 55), (80, 24), (62, 24), (40, 10)])
 async def test_a_long_folder_list_keeps_its_button_on_screen(app, size):
-    folders = [detecteq.Candidate(f"C:/Games/A folder name that takes up two lines {i}/EverQuest",
-                                  detecteq.RUN_HISTORY, False) for i in range(12)]
+    folders = [
+        detecteq.Candidate(f"C:/Games/A folder name that takes up two lines {i}/EverQuest", detecteq.RUN_HISTORY, False)
+        for i in range(12)
+    ]
 
     async with app.run_test(size=size) as pilot:
         await pilot.pause()
@@ -1206,9 +1280,16 @@ async def test_the_header_names_the_client_and_server(app):
         assert not any(button.disabled for button in buttons)
 
 
-@pytest.mark.parametrize("size, named", [
-    ((40, 10), False), ((64, 18), False), ((107, 30), False), ((108, 30), True), ((209, 50), True),
-])
+@pytest.mark.parametrize(
+    "size, named",
+    [
+        ((40, 10), False),
+        ((64, 18), False),
+        ((107, 30), False),
+        ((108, 30), True),
+        ((209, 50), True),
+    ],
+)
 async def test_the_header_keeps_to_the_middle(app, size, named):
     """The name, the clients and the server are one group in the middle of the window. Under
     108 wide the name goes, and under 64 the server's dropdown, as before, along with the
@@ -1245,11 +1326,14 @@ async def test_the_tabs_start_where_the_page_does(app, size):
         assert tab.max_scroll_x == 0
 
 
-@pytest.mark.parametrize("width, listed", [
-    (40, "^q Quit|^s Client"),
-    (64, "^q Quit|^s Client|^r RG.com interface|^t Theme"),
-    (115, "^q Quit|^s Client|^r RG.com interface|^f Search log|^t Theme"),
-])
+@pytest.mark.parametrize(
+    "width, listed",
+    [
+        (40, "^q Quit|^s Client"),
+        (64, "^q Quit|^s Client|^r RG.com interface|^t Theme"),
+        (115, "^q Quit|^s Client|^r RG.com interface|^f Search log|^t Theme"),
+    ],
+)
 async def test_the_footer_lists_the_keys_it_has_room_for(app, width, listed):
     """Quit leads, as in any Textual app, then Client. A key the footer drops still works."""
     async with app.run_test(size=(width, 18)) as pilot:
@@ -1257,12 +1341,10 @@ async def test_the_footer_lists_the_keys_it_has_room_for(app, width, listed):
         footer = app.query_one(Footer)
 
         def keys():
-            return [key for key in footer.query("FooterKey")
-                    if key.display and not key.has_class("-command-palette")]
+            return [key for key in footer.query("FooterKey") if key.display and not key.has_class("-command-palette")]
 
         # The footer redraws itself a moment after the window gets its size.
-        await _until(pilot, lambda: "|".join(
-            f"{key.key_display} {key.description}" for key in keys()) == listed)
+        await _until(pilot, lambda: "|".join(f"{key.key_display} {key.description}" for key in keys()) == listed)
         await pilot.pause()
         assert keys()[-1].region.right <= footer.query_one(".-command-palette").region.x
         assert footer.compact is (width < 108)
@@ -1278,8 +1360,7 @@ async def test_the_footer_lists_the_keys_it_has_room_for(app, width, listed):
 async def _help_fits(pilot, app, owner):
     """Wait for the panel to show owner's help, then tell whether any of it is cut off."""
     expected = dedent(owner.HELP.rstrip())
-    await _until(pilot, lambda: any(
-        help.source == expected for help in app.query("#widget-help").results(Markdown)))
+    await _until(pilot, lambda: any(help.source == expected for help in app.query("#widget-help").results(Markdown)))
     help = app.query_one("#widget-help", Markdown)
     await help.update(expected)  # the panel itself doesn't wait for the text to mount
     await pilot.pause()
@@ -1419,10 +1500,13 @@ async def test_the_log_search_starts_at_the_end_and_stays_put(app):
         assert log.scroll_y == log.max_scroll_y
 
 
-@pytest.mark.parametrize("size, home, tabs", [
-    ((120, 30), "#log_panel", "Fetch|Log|Servers|Settings"),
-    ((160, 45), "#log_band", "Fetch|Servers|Settings"),
-])
+@pytest.mark.parametrize(
+    "size, home, tabs",
+    [
+        ((120, 30), "#log_panel", "Fetch|Log|Servers|Settings"),
+        ((160, 45), "#log_band", "Fetch|Servers|Settings"),
+    ],
+)
 async def test_the_log_is_on_screen_once(app, size, home, tabs):
     """Up to 120x30 the log has its tab. From 158x40 it's a band across Fetch instead, under
     everything else, and the tab is gone, as it is in a narrower window from 100x58. Both panels
@@ -1505,11 +1589,16 @@ async def test_growing_the_window_takes_the_log_tab_to_fetch(app):
 
 def _clipboard(monkeypatch, open_clipboard=lambda: None):
     copied = []
-    monkeypatch.setitem(sys.modules, "win32clipboard", SimpleNamespace(
-        CF_UNICODETEXT=13,
-        OpenClipboard=open_clipboard, CloseClipboard=lambda: None,
-        SetClipboardText=lambda text, kind: copied.append(text),
-    ))
+    monkeypatch.setitem(
+        sys.modules,
+        "win32clipboard",
+        SimpleNamespace(
+            CF_UNICODETEXT=13,
+            OpenClipboard=open_clipboard,
+            CloseClipboard=lambda: None,
+            SetClipboardText=lambda text, kind: copied.append(text),
+        ),
+    )
     monkeypatch.setattr(sys, "platform", "win32")
     return copied
 
@@ -1517,6 +1606,7 @@ def _clipboard(monkeypatch, open_clipboard=lambda: None):
 async def test_copy_log_only_claims_what_it_copied(app, monkeypatch):
     """Another program can hold the clipboard. That showed an error, then "Log contents
     copied to clipboard" and a green button."""
+
     def taken():
         raise RuntimeError("clipboard busy")
 
@@ -1567,7 +1657,7 @@ async def test_the_shortcuts_tab_lists_them_in_two_columns(app):
         game.focus()
         await pilot.pause()
         assert _hint(app, "shortcuts") == "Run EverQuest *WITHOUT* updating. (aka PATCHME)."
-        assert game.tooltip.plain == f"eqgame.exe - {_hint(app, "shortcuts")}"
+        assert game.tooltip.plain == f"eqgame.exe - {_hint(app, 'shortcuts')}"
         tab.query_one("#open_eq", Button).focus()
         await pilot.pause()
         assert _hint(app, "shortcuts") == "Open the EverQuest folder."
@@ -1595,10 +1685,19 @@ async def test_a_hint_follows_what_its_shortcut_points_at(app):
         await _until(pilot, lambda: _hint(app, "shortcuts") == "Currently pointed at login.takp.example:6000.")
 
 
-@pytest.mark.parametrize("size, columns, scrolls", [
-    ((90, 30), 1, False), ((64, 18), 2, False), ((83, 15), 2, False), ((83, 14), 3, False),
-    ((120, 14), 3, False), ((81, 14), 1, True), ((64, 12), 1, True), ((40, 10), 1, True),
-])
+@pytest.mark.parametrize(
+    "size, columns, scrolls",
+    [
+        ((90, 30), 1, False),
+        ((64, 18), 2, False),
+        ((83, 15), 2, False),
+        ((83, 14), 3, False),
+        ((120, 14), 3, False),
+        ((81, 14), 1, True),
+        ((64, 12), 1, True),
+        ((40, 10), 1, True),
+    ],
+)
 async def test_the_shortcuts_tab_has_as_few_columns_as_fit(app, size, columns, scrolls):
     """As beside Fetch's card: one column where it fits whole, or else two, or else three. A
     window too small for any has the one column, and scrolls. No shortcut is cut off at the

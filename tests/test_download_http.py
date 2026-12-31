@@ -17,12 +17,8 @@ def _run_download(handler, dest, **client_kwargs):
         return handler(request)
 
     async def go():
-        async with httpx.AsyncClient(
-            transport=httpx.MockTransport(recording), **client_kwargs
-        ) as client:
-            return await download.download_file_async(
-                client, "https://host.example.test/file.bin", str(dest)
-            )
+        async with httpx.AsyncClient(transport=httpx.MockTransport(recording), **client_kwargs) as client:
+            return await download.download_file_async(client, "https://host.example.test/file.bin", str(dest))
 
     return go, requests
 
@@ -81,8 +77,12 @@ def _run_install(error, folder):
     async def go():
         async with httpx.AsyncClient(transport=httpx.MockTransport(failing)) as client:
             return await download.download_install_target_async(
-                client=client, resource_id="1", download_url="https://host.example.test/file.bin",
-                filename="file.bin", file_hash=None, folder_path=str(folder),
+                client=client,
+                resource_id="1",
+                download_url="https://host.example.test/file.bin",
+                filename="file.bin",
+                file_hash=None,
+                folder_path=str(folder),
             )
 
     return go, requests
@@ -112,6 +112,7 @@ async def test_download_streams_and_swaps_through_a_real_transport(tmp_path):
 
 async def test_redirects_follow_regardless_of_client_flag(tmp_path):
     """Per-request follow_redirects=True wins over the client's own setting."""
+
     def handler(request):
         if request.url.path == "/file.bin":
             return httpx.Response(302, headers={"location": "https://cdn.example.test/real.bin"})

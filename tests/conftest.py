@@ -1,4 +1,5 @@
 """Helpers shared across the test suite."""
+
 import asyncio
 import os
 import socket
@@ -34,8 +35,7 @@ def flat_output(result):
     return " ".join(Text.from_ansi(result.output).plain.replace("│", " ").split())
 
 
-def _install_settings(tmp_path, monkeypatch, local_toml="", bundle_toml=None, env="EMU",
-                      current_env=None):
+def _install_settings(tmp_path, monkeypatch, local_toml="", bundle_toml=None, env="EMU", current_env=None):
     """Install a real Dynaconf instance backed by temporary settings files.
 
     A fixture bundle also swaps config._base_settings_cache, so mutator tests
@@ -185,7 +185,7 @@ class FakeRegistry:
     def _subkeys(self, hive, subkey, view=0):
         self.reads.append(subkey)
         prefix = subkey + "\\"
-        return [key[len(prefix):] for h, key in self.keys if h == hive and key.startswith(prefix)]
+        return [key[len(prefix) :] for h, key in self.keys if h == hive and key.startswith(prefix)]
 
     def ran(self, *folders, exe="eqgame.exe", suffix=".FriendlyAppName", key=detecteq._RUN_HISTORY_KEYS[0]):
         """Windows remembers running exe from each folder."""
@@ -214,6 +214,7 @@ def no_retry_waits(monkeypatch):
 @pytest.fixture
 def no_connection(monkeypatch):
     """Simulate a Windows DNS failure."""
+
     def lookup(*args, **kwargs):
         raise socket.gaierror(11002, "getaddrinfo failed")
 
@@ -224,8 +225,7 @@ def no_connection(monkeypatch):
 def login_to_renew(monkeypatch):
     """Supply an expired access token and fail on browser login."""
     monkeypatch.delenv("REDGUIDES_API_KEY", raising=False)
-    monkeypatch.setattr(
-        auth, "_get_setting", lambda name, default=None: "id" if name == "OAUTH_CLIENT_ID" else default)
+    monkeypatch.setattr(auth, "_get_setting", lambda name, default=None: "id" if name == "OAUTH_CLIENT_ID" else default)
     monkeypatch.setattr(auth, "get_cached_tokens", lambda: {"access_token": "old", "refresh_token": "kept"})
     monkeypatch.setattr(auth, "token_is_valid", lambda: False)
     monkeypatch.setattr(auth.keyring, "get_password", lambda service, name: "kept")
@@ -262,8 +262,12 @@ def _plan_with(*decisions):
     """A plan with one root resource per (action, reason) given."""
     actions = [
         PlannedAction(
-            target_key=f"/{number}/", resource_id=str(number), root_resource_id=str(number),
-            target_kind="root", action=action, reason=reason,
+            target_key=f"/{number}/",
+            resource_id=str(number),
+            root_resource_id=str(number),
+            target_kind="root",
+            action=action,
+            reason=reason,
         )
         for number, (action, reason) in enumerate(decisions, start=1)
     ]
@@ -283,7 +287,9 @@ def app(tmp_path, monkeypatch):
     """The real app on RoF2 with one custom server, and nothing that leaves this computer."""
     folder = _eq(tmp_path)
     _install_settings(
-        tmp_path, monkeypatch, current_env="EMU",
+        tmp_path,
+        monkeypatch,
+        current_env="EMU",
         local_toml=(
             f"[DEFAULT]\nDOWNLOAD_FOLDER = '{tmp_path}'\n"
             f"[EMU]\nEQPATH = '{folder}'\n"

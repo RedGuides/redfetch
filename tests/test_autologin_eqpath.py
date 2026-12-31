@@ -1,4 +1,5 @@
 """redfetch recovers the EQ dir from MacroQuest autologin's login.db when EQPATH is unset."""
+
 import os
 import sqlite3
 from contextlib import closing
@@ -12,9 +13,7 @@ def _make_login_db(db_path: str, rows: list[tuple[str, str]]) -> None:
     """A minimal login.db with just the server_types table MQ reads the EQ path from."""
     with closing(sqlite3.connect(db_path)) as con:
         con.execute("CREATE TABLE server_types (type text primary key, eq_path text not null)")
-        con.executemany(
-            "INSERT INTO server_types (type, eq_path) VALUES (LOWER(?), ?)", rows
-        )
+        con.executemany("INSERT INTO server_types (type, eq_path) VALUES (LOWER(?), ?)", rows)
         con.commit()
 
 

@@ -22,8 +22,7 @@ BEGIN = "<!-- BEGIN GENERATED CLI REFERENCE -->"
 END = "<!-- END GENERATED CLI REFERENCE -->"
 
 INTRO = (
-    "Run `redfetch --help` for the current list, or `redfetch <COMMAND> --help` "
-    "for a command's options. It looks like:"
+    "Run `redfetch --help` for the current list, or `redfetch <COMMAND> --help` for a command's options. It looks like:"
 )
 
 # Rich console markup ([bold], [/green], [bold red], [/]) — stripped from help text.
@@ -34,11 +33,11 @@ def _markdown(text: str | None) -> str:
     """Rich emphasis -> Markdown (bold/italic), drop other tags; single line."""
     if not text:
         return ""
-    text = text.split("\f", 1)[0]        # drop typer long-help after form feed
-    text = text.split("\n\n", 1)[0]      # first paragraph only
-    text = re.sub(r"\[/?b(?:old)?\]", "**", text)   # [bold]/[b] -> **
+    text = text.split("\f", 1)[0]  # drop typer long-help after form feed
+    text = text.split("\n\n", 1)[0]  # first paragraph only
+    text = re.sub(r"\[/?b(?:old)?\]", "**", text)  # [bold]/[b] -> **
     text = re.sub(r"\[/?i(?:talic)?\]", "*", text)  # [italic]/[i] -> *
-    text = _MARKUP.sub("", text)                    # remaining tags (colors, [/])
+    text = _MARKUP.sub("", text)  # remaining tags (colors, [/])
     return " ".join(text.split())
 
 

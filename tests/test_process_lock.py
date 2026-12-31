@@ -1,6 +1,5 @@
 """Cross-process sync lock: a second redfetch process must skip cleanly, not collide."""
 
-
 from filelock import FileLock
 
 from redfetch import sync

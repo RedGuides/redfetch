@@ -129,9 +129,10 @@ def test_plan_allows_downloadable_special_resource():
     target = root_target("151", title="Downloadable Special")
     execution_plan = build_execution_plan(
         desired_set=desired_set_with_targets(target),
-        remote_snapshot=RemoteSnapshot(resources={"151": downloadable_remote("151", version_id=2001, title="Downloadable Special")}),
+        remote_snapshot=RemoteSnapshot(
+            resources={"151": downloadable_remote("151", version_id=2001, title="Downloadable Special")}
+        ),
         local_snapshot=LocalSnapshot(),
-
         settings_env="LIVE",
     )
 
@@ -146,7 +147,6 @@ def test_plan_blocks_special_resource_when_user_lacks_access():
         desired_set=desired_set_with_targets(target),
         remote_snapshot=RemoteSnapshot(resources={"151": blocked_remote("151", "access_denied")}),
         local_snapshot=LocalSnapshot(),
-
         settings_env="LIVE",
     )
 
@@ -184,7 +184,6 @@ def test_plan_blocks_stale_special_row_without_fresh_metadata():
         desired_set=desired_set_with_targets(target),
         remote_snapshot=RemoteSnapshot(resources={"151": blocked_remote("151", "no_files")}),
         local_snapshot=local_snapshot,
-
         settings_env="LIVE",
     )
 
@@ -209,7 +208,6 @@ def test_plan_blocks_dependency_when_parent_is_blocked():
                 "/151/": local_state("151", version_local=50),
             }
         ),
-
         settings_env="LIVE",
     )
 
@@ -334,24 +332,32 @@ OPTED_OUT = f"[LIVE.SPECIAL_RESOURCES.{VVMQ}]\nopt_in = false\n"
 
 def _entry(title, category_id, access_tier=None):
     return {
-        "title": title, "version_id": 7, "parent_category_id": category_id, "access_tier": access_tier,
+        "title": title,
+        "version_id": 7,
+        "parent_category_id": category_id,
+        "access_tier": access_tier,
         "current_files": [{"filename": "file.zip", "download_url": "https://example.com/file.zip"}],
     }
 
 
-MANIFEST = {"resources": {
-    VVMQ: _entry("Very Vanilla MQ", 11, "level2"),
-    LUA: _entry("Public Lua", 25),
-    MEMBER_LUA: _entry("Level 2 Lua", 25, "level2"),
-    MAPS: _entry("Brewall's Maps", 8),
-}}
+MANIFEST = {
+    "resources": {
+        VVMQ: _entry("Very Vanilla MQ", 11, "level2"),
+        LUA: _entry("Public Lua", 25),
+        MEMBER_LUA: _entry("Level 2 Lua", 25, "level2"),
+        MAPS: _entry("Brewall's Maps", 8),
+    }
+}
 
 
 def _plan(*, level=1, resource_ids=None, local=None):
     """Plans a run for someone who watches both luas."""
     info = SyncInfo(is_level_2=level == 2, watched={LUA, MEMBER_LUA})
     desired = discover_desired_set(
-        resource_ids=resource_ids, sync_info=info, manifest=MANIFEST, settings_env="LIVE",
+        resource_ids=resource_ids,
+        sync_info=info,
+        manifest=MANIFEST,
+        settings_env="LIVE",
     )
     return build_execution_plan(
         desired_set=desired,
@@ -374,13 +380,16 @@ def _installed(resource_id, version=7):
 WAITS, INSTALLS = ("block", "no_macroquest"), ("download", "not_installed")
 
 
-@pytest.mark.parametrize("level, has_exe, local_toml, expected", [
-    (1, False, "", WAITS),
-    (1, True, "", INSTALLS),
-    (2, False, "", INSTALLS),  # a first run: this one downloads Very Vanilla MQ
-    (2, False, OPTED_OUT, WAITS),
-    (2, True, OPTED_OUT, INSTALLS),
-])
+@pytest.mark.parametrize(
+    "level, has_exe, local_toml, expected",
+    [
+        (1, False, "", WAITS),
+        (1, True, "", INSTALLS),
+        (2, False, "", INSTALLS),  # a first run: this one downloads Very Vanilla MQ
+        (2, False, OPTED_OUT, WAITS),
+        (2, True, OPTED_OUT, INSTALLS),
+    ],
+)
 def test_a_public_lua_needs_macroquest(tmp_path, monkeypatch, level, has_exe, local_toml, expected):
     _install_settings(tmp_path, monkeypatch, local_toml, env="LIVE")
     if has_exe:
@@ -433,6 +442,7 @@ def test_a_missing_macroquest_is_reinstalled(tmp_path, has_exe, expected):
 
 # --- the plan summary ------------------------------------------------------------
 
+
 def _summary(capsys, local=None, resource_ids=None):
     sync._print_plan_summary(_plan(local=local, resource_ids=resource_ids), local or LocalSnapshot(), resource_ids)
     return capsys.readouterr().out
@@ -454,33 +464,42 @@ def test_a_single_download_prints_the_level_2_reason(capsys):
     assert "need level 2" not in out
 
 
-@pytest.mark.parametrize("local, expected", [
-    (_installed(VVMQ), "Very Vanilla MQ and 1 other won't update without level 2."),
-    # --force and reset zero every row, even one that was only ever blocked
-    (_installed(VVMQ, version=0), "2 resources need level 2, including Very Vanilla MQ."),
-    (_installed(VVMQ, version=None), "2 resources need level 2, including Very Vanilla MQ."),
-])
+@pytest.mark.parametrize(
+    "local, expected",
+    [
+        (_installed(VVMQ), "Very Vanilla MQ and 1 other won't update without level 2."),
+        # --force and reset zero every row, even one that was only ever blocked
+        (_installed(VVMQ, version=0), "2 resources need level 2, including Very Vanilla MQ."),
+        (_installed(VVMQ, version=None), "2 resources need level 2, including Very Vanilla MQ."),
+    ],
+)
 def test_a_lapsed_level_2_is_told_very_vanilla_wont_update(capsys, local, expected):
     assert expected in _summary(capsys, local)
 
 
-@pytest.mark.parametrize("ids, lapsed, expected", [
-    ({"1"}, False, "1 resource needs level 2."),
-    ({"1", "2"}, True, "2 resources need level 2."),  # opted out of Very Vanilla MQ
-    ({VVMQ}, False, "Very Vanilla MQ needs level 2."),
-    ({VVMQ}, True, "Very Vanilla MQ won't update without level 2."),
-    ({VVMQ, "1", "2"}, True, "Very Vanilla MQ and 2 others won't update without level 2."),
-])
+@pytest.mark.parametrize(
+    "ids, lapsed, expected",
+    [
+        ({"1"}, False, "1 resource needs level 2."),
+        ({"1", "2"}, True, "2 resources need level 2."),  # opted out of Very Vanilla MQ
+        ({VVMQ}, False, "Very Vanilla MQ needs level 2."),
+        ({VVMQ}, True, "Very Vanilla MQ won't update without level 2."),
+        ({VVMQ, "1", "2"}, True, "Very Vanilla MQ and 2 others won't update without level 2."),
+    ],
+)
 def test_the_level_2_line_reads_right_at_any_count(ids, lapsed, expected):
     assert sync._level_2_line(ids, _installed(VVMQ) if lapsed else LocalSnapshot()) == expected
 
 
-@pytest.mark.parametrize("level, local, held_back", [
-    (1, _installed(VVMQ), True),
-    (1, _installed(VVMQ, version=0), False),  # never installed, so nothing of theirs is out of date
-    (1, LocalSnapshot(), False),
-    (2, _installed(VVMQ), False),
-])
+@pytest.mark.parametrize(
+    "level, local, held_back",
+    [
+        (1, _installed(VVMQ), True),
+        (1, _installed(VVMQ, version=0), False),  # never installed, so nothing of theirs is out of date
+        (1, LocalSnapshot(), False),
+        (2, _installed(VVMQ), False),
+    ],
+)
 def test_only_a_lapsed_level_2_has_very_vanilla_held_back(level, local, held_back):
     """The TUI says so after an update, where it used to say everything had updated."""
     assert sync.vvmq_needs_level_2(_plan(level=level, local=local), local) is held_back
@@ -491,10 +510,13 @@ def test_only_a_lapsed_level_2_has_very_vanilla_held_back(level, local, held_bac
 BLOCKED, SKIPPED = ("block", "needs_level_2"), ("skip", "already_current")
 
 
-@pytest.mark.parametrize("decisions, nothing", [
-    ((BLOCKED, ("untrack", "not_desired")), True),
-    ((BLOCKED, ("download", "outdated")), False),
-])
+@pytest.mark.parametrize(
+    "decisions, nothing",
+    [
+        ((BLOCKED, ("untrack", "not_desired")), True),
+        ((BLOCKED, ("download", "outdated")), False),
+    ],
+)
 def test_a_plan_without_a_download_or_a_skip_has_nothing_installed(decisions, nothing):
     assert _plan_with(*decisions).nothing_installed() is nothing
 
@@ -502,7 +524,11 @@ def test_a_plan_without_a_download_or_a_skip_has_nothing_installed(decisions, no
 async def _sync(*decisions, executed=None, **kwargs):
     """Run a sync of a plan with these decisions, with nothing fetched and nothing recorded."""
     prepared = PreparedSync(
-        DesiredSet(mode="full"), RemoteSnapshot(), LocalSnapshot(), _plan_with(*decisions), SyncInfo(),
+        DesiredSet(mode="full"),
+        RemoteSnapshot(),
+        LocalSnapshot(),
+        _plan_with(*decisions),
+        SyncInfo(),
     )
     with (
         patch("redfetch.sync.prepare_sync", new=AsyncMock(return_value=prepared)),
@@ -512,10 +538,13 @@ async def _sync(*decisions, executed=None, **kwargs):
         return await sync.sync("db", headers={}, **kwargs)
 
 
-@pytest.mark.parametrize("decisions, last_line", [
-    ((BLOCKED,), sync.NOTHING_TO_UPDATE),
-    ((BLOCKED, SKIPPED), "All resources are up-to-date; no downloads were necessary."),
-])
+@pytest.mark.parametrize(
+    "decisions, last_line",
+    [
+        ((BLOCKED,), sync.NOTHING_TO_UPDATE),
+        ((BLOCKED, SKIPPED), "All resources are up-to-date; no downloads were necessary."),
+    ],
+)
 async def test_a_run_with_nothing_installed_says_what_to_do(capsys, decisions, last_line):
     """A level 1 member with no maps and nothing watched was told everything is up to date,
     when nothing of theirs was ever installed."""
@@ -530,16 +559,20 @@ DOWNLOAD = ("download", "outdated")
 
 async def test_lost_connection_reports_how_far_it_got(capsys):
     outcomes = {"/1/": "downloaded", "/2/": "error", "/3/": "error"}
-    executed = ExecutionResult(lost_connection=True, items={
-        key: ExecutionResultItem(target_key=key, resource_id=key.strip("/"), outcome=outcome, reason="outdated")
-        for key, outcome in outcomes.items()
-    })
+    executed = ExecutionResult(
+        lost_connection=True,
+        items={
+            key: ExecutionResultItem(target_key=key, resource_id=key.strip("/"), outcome=outcome, reason="outdated")
+            for key, outcome in outcomes.items()
+        },
+    )
 
     outcome = await _sync(DOWNLOAD, DOWNLOAD, DOWNLOAD, executed=executed)
 
     assert outcome.status == "no_connection"
     assert capsys.readouterr().out.splitlines()[-1] == (
-        "Lost connection to RedGuides. 1 of 3 updated. Try again when you're back online.")
+        "Lost connection to RedGuides. 1 of 3 updated. Try again when you're back online."
+    )
 
 
 async def test_the_total_counts_what_will_download():
@@ -555,8 +588,11 @@ async def test_only_a_download_reports_when_its_done():
     plan = _plan_with(BLOCKED, SKIPPED, DOWNLOAD)  # with no file to fetch, the download fails
     events = []
     result = await sync.sync_executor.execute_plan(
-        headers={}, desired_set=DesiredSet(mode="full"), remote_snapshot=RemoteSnapshot(),
-        execution_plan=plan, on_event=events.append,
+        headers={},
+        desired_set=DesiredSet(mode="full"),
+        remote_snapshot=RemoteSnapshot(),
+        execution_plan=plan,
+        on_event=events.append,
     )
 
     assert events == [("done", "3", "error")]

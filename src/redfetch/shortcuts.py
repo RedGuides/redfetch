@@ -1,4 +1,5 @@
 """Shared shortcut registry for the TUI and CLI, and what starts along with MacroQuest."""
+
 from __future__ import annotations
 
 # standard
@@ -41,6 +42,7 @@ def read_login_server(eqpath: str | None) -> str:
 # ---- resolvers -------------------------------------------------------------
 # Resolve paths lazily so --client can switch environments before launch.
 
+
 def _eq_dir() -> str | None:
     # On a multi-server env this is the active server's path — servers.py swaps it.
     return config.active_settings().get("EQPATH") or None
@@ -58,9 +60,7 @@ def _redfetch_config_dir() -> str | None:
 
 def _ensure_redfetch_config() -> None:
     """Ensure settings.local.toml exists."""
-    config.ensure_config_file_exists(
-        os.path.join(config.config_dir, "settings.local.toml")
-    )
+    config.ensure_config_file_exists(os.path.join(config.config_dir, "settings.local.toml"))
 
 
 def _seed_meshgen_ini() -> None:
@@ -84,7 +84,7 @@ def _seed_meshgen_ini() -> None:
             if not win32api.GetProfileVal("General", key, "", ini):
                 win32api.WriteProfileVal("General", key, value, ini)
 
-        _seed_if_empty("Output Path", vvmq)         # MQ folder = mesh output root
+        _seed_if_empty("Output Path", vvmq)  # MQ folder = mesh output root
         _seed_if_empty("EverQuest Path", _eq_dir())
     except (OSError, pywintypes.error):  # pywintypes.error is not an OSError
         pass  # unwritable config dir, etc. — MeshGenerator will just prompt as before
@@ -114,61 +114,84 @@ def _eqhost_tooltip() -> str:
 
 # ---- executables: `redfetch run <key>` -------------------------------------
 
+
 @dataclass(frozen=True)
 class Runnable:
     key: str
-    label: str                                  # TUI label
+    label: str  # TUI label
     executable: str
     resolve_dir: Callable[[], str | None]
     args: tuple[str, ...] = ()
     aliases: tuple[str, ...] = ()
     tooltip: str = ""
-    prepare: Callable[[], None] | None = None   # optional pre-launch hook
+    prepare: Callable[[], None] | None = None  # optional pre-launch hook
     startup: Callable[[], StartupResult] | None = None
     # Per-server entries can't name their exe up front
     resolve_executable: Callable[[], str] | None = None
-    visible: Callable[[], bool] | None = None   # entries that aren't for every client/server
-    new_console: bool = False                   # console apps need their own window
+    visible: Callable[[], bool] | None = None  # entries that aren't for every client/server
+    new_console: bool = False  # console apps need their own window
 
 
 RUNNABLES: tuple[Runnable, ...] = (
     Runnable(
-        "vvmq", "Very Vanilla MQ 🍦", "MacroQuest.exe", utils.get_vvmq_path,
+        "vvmq",
+        "Very Vanilla MQ 🍦",
+        "MacroQuest.exe",
+        utils.get_vvmq_path,
         aliases=("vv", "mq", "macroquest"),
         tooltip="The legendary add-on platform for EverQuest.",
         startup=lambda: start_vvmq(),
     ),
     Runnable(
-        "meshgenerator", "MeshGenerator 🌐", "MeshGenerator.exe", utils.get_vvmq_path,
+        "meshgenerator",
+        "MeshGenerator 🌐",
+        "MeshGenerator.exe",
+        utils.get_vvmq_path,
         aliases=("mesh", "meshgen"),
         tooltip="Generate your own EQ zone navmeshes for MQNav.",
         prepare=_seed_meshgen_ini,
     ),
     Runnable(
-        "eqbcs", "EQBCS 💬", "EQBCS.exe", utils.get_vvmq_path,
+        "eqbcs",
+        "EQBCS 💬",
+        "EQBCS.exe",
+        utils.get_vvmq_path,
         aliases=("bcs",),
         tooltip="The server for EQ Box Chat (MQ2EQBC).",
     ),
     Runnable(
-        "launchpad", "EQ LaunchPad 🐲", "LaunchPad.exe", _eq_dir,
+        "launchpad",
+        "EQ LaunchPad 🐲",
+        "LaunchPad.exe",
+        _eq_dir,
         aliases=("eqlp", "eq"),
         tooltip="The official launcher and updater for EverQuest.",
         visible=_launchpad_visible,
     ),
     Runnable(
-        "eqgame", "EQGame 🐲🩹", "eqgame.exe", _eq_dir, args=("patchme",),
+        "eqgame",
+        "EQGame 🐲🩹",
+        "eqgame.exe",
+        _eq_dir,
+        args=("patchme",),
         aliases=("eqclient",),
         tooltip="Run EverQuest *WITHOUT* updating. (aka PATCHME).",
     ),
     Runnable(
-        "patcher", "RoF2 patcher 🩹", "", _eq_dir,
+        "patcher",
+        "RoF2 patcher 🩹",
+        "",
+        _eq_dir,
         tooltip="Run the active RoF2 server's patcher.",
         resolve_executable=_patcher_exe,
         visible=_patcher_visible,
         new_console=True,
     ),
     Runnable(
-        "myseq", "MySEQ 📍", "MySEQ.exe", utils.get_myseq_path,
+        "myseq",
+        "MySEQ 📍",
+        "MySEQ.exe",
+        utils.get_myseq_path,
         aliases=("seq",),
         tooltip="A real-time map viewer for EverQuest.",
     ),
@@ -177,16 +200,17 @@ RUNNABLES: tuple[Runnable, ...] = (
 
 # ---- folders & files: `redfetch open <key>` --------------------------------
 
+
 @dataclass(frozen=True)
 class Openable:
     key: str
     label: str
     resolve_dir: Callable[[], str | None]
-    filename: str | None = None                 # None opens the folder
+    filename: str | None = None  # None opens the folder
     aliases: tuple[str, ...] = ()
     tooltip: str = ""
-    prepare: Callable[[], None] | None = None   # optional pre-open hook
-    css: str = "folder"                         # TUI class
+    prepare: Callable[[], None] | None = None  # optional pre-open hook
+    css: str = "folder"  # TUI class
     # Entries whose tooltip can only be written once the file has been read
     resolve_tooltip: Callable[[], str] | None = None
 
@@ -194,38 +218,67 @@ class Openable:
 OPENABLES: tuple[Openable, ...] = (
     # folders
     Openable(
-        "downloads", "Downloads 📦", utils.get_current_download_folder,
-        aliases=("dl",), tooltip="Open redfetch's downloads folder.",
+        "downloads",
+        "Downloads 📦",
+        utils.get_current_download_folder,
+        aliases=("dl",),
+        tooltip="Open redfetch's downloads folder.",
     ),
     Openable(
-        "vvmq", "Very Vanilla MQ 🍦", utils.get_vvmq_path,
-        aliases=("vv", "mq"), tooltip="Open the MacroQuest folder.",
+        "vvmq",
+        "Very Vanilla MQ 🍦",
+        utils.get_vvmq_path,
+        aliases=("vv", "mq"),
+        tooltip="Open the MacroQuest folder.",
     ),
     Openable(
-        "eq", "EverQuest 🐲", _eq_dir,
+        "eq",
+        "EverQuest 🐲",
+        _eq_dir,
         tooltip="Open the EverQuest folder.",
     ),
     Openable(
-        "myseq", "MySEQ 📍", utils.get_myseq_path,
-        aliases=("seq",), tooltip="Open the MySEQ folder.",
+        "myseq",
+        "MySEQ 📍",
+        utils.get_myseq_path,
+        aliases=("seq",),
+        tooltip="Open the MySEQ folder.",
     ),
     # files
     Openable(
-        "config", "settings.local.toml 📦", _redfetch_config_dir, "settings.local.toml",
-        aliases=("settings",), css="file", prepare=_ensure_redfetch_config,
+        "config",
+        "settings.local.toml 📦",
+        _redfetch_config_dir,
+        "settings.local.toml",
+        aliases=("settings",),
+        css="file",
+        prepare=_ensure_redfetch_config,
         tooltip="Open the redfetch config file.",
     ),
     Openable(
-        "mq-config", "MacroQuest.ini 🍦", _vvmq_config_dir, "MacroQuest.ini",
-        aliases=("mqini",), css="file", tooltip="Open VV MQ's config file.",
+        "mq-config",
+        "MacroQuest.ini 🍦",
+        _vvmq_config_dir,
+        "MacroQuest.ini",
+        aliases=("mqini",),
+        css="file",
+        tooltip="Open VV MQ's config file.",
     ),
     Openable(
-        "eq-config", "eqclient.ini 🐲", _eq_dir, "eqclient.ini",
-        css="file", tooltip="Open EverQuest's config file.",
+        "eq-config",
+        "eqclient.ini 🐲",
+        _eq_dir,
+        "eqclient.ini",
+        css="file",
+        tooltip="Open EverQuest's config file.",
     ),
     Openable(
-        "eqhost", "eqhost.txt 🐲", _eq_dir, EQHOST_FILENAME,
-        css="file", tooltip="Open EverQuest's eqhost.txt.",
+        "eqhost",
+        "eqhost.txt 🐲",
+        _eq_dir,
+        EQHOST_FILENAME,
+        css="file",
+        tooltip="Open EverQuest's eqhost.txt.",
         resolve_tooltip=_eqhost_tooltip,
     ),
 )
@@ -233,12 +286,8 @@ OPENABLES: tuple[Openable, ...] = (
 
 # ---- lookup ----------------------------------------------------------------
 
-_RUN_BY_NAME: dict[str, Runnable] = {
-    name: r for r in RUNNABLES for name in (r.key, *r.aliases)
-}
-_OPEN_BY_NAME: dict[str, Openable] = {
-    name: o for o in OPENABLES for name in (o.key, *o.aliases)
-}
+_RUN_BY_NAME: dict[str, Runnable] = {name: r for r in RUNNABLES for name in (r.key, *r.aliases)}
+_OPEN_BY_NAME: dict[str, Openable] = {name: o for o in OPENABLES for name in (o.key, *o.aliases)}
 
 
 def find_runnable(name: str) -> Runnable | None:
@@ -250,6 +299,7 @@ def find_openable(name: str) -> Openable | None:
 
 
 # ---- resolution (static fields, or per-server callables) -------------------
+
 
 def runnable_executable(r: Runnable) -> str:
     """The file to launch. "" when this client and server have none."""
@@ -268,6 +318,7 @@ def openable_tooltip(o: Openable) -> str:
 
 
 # ---- availability ----------------------------------------------------------
+
 
 def runnable_visible(r: Runnable) -> bool:
     """False for an entry that doesn't apply to the active client and server."""
@@ -289,6 +340,7 @@ def openable_available(o: Openable) -> bool:
 
 # ---- launch: just the program ----------------------------------------------
 
+
 def run(r: Runnable, extra: Sequence[str] | None = None) -> None:
     """Launch a registered executable."""
     executable = runnable_executable(r)
@@ -296,9 +348,7 @@ def run(r: Runnable, extra: Sequence[str] | None = None) -> None:
         raise ValueError(f"Your active client and server have no {r.key} to run.")
     if r.prepare:
         r.prepare()
-    processes.run_executable(
-        r.resolve_dir(), executable, [*r.args, *(extra or [])], new_console=r.new_console
-    )
+    processes.run_executable(r.resolve_dir(), executable, [*r.args, *(extra or [])], new_console=r.new_console)
 
 
 # ---- post-update launch: what starts along with MacroQuest -----------------
@@ -334,9 +384,10 @@ def get_post_update_targets(env: str | None = None) -> list[str]:
 @dataclass(frozen=True, slots=True)
 class LaunchCommand:
     """A resolved post-update launch."""
-    command: list[str] | str    # argv, or a Windows command line for custom targets
+
+    command: list[str] | str  # argv, or a Windows command line for custom targets
     cwd: str | None = None
-    new_console: bool = False   # console programs need their own window
+    new_console: bool = False  # console programs need their own window
 
     @property
     def program(self) -> str:
@@ -351,8 +402,9 @@ class LaunchCommand:
 @dataclass(frozen=True, slots=True)
 class FilteredLaunch:
     """A launch plan split by what's already running."""
+
     to_run: list[LaunchCommand]
-    skipped: list[str]          # paths of programs already running
+    skipped: list[str]  # paths of programs already running
 
 
 def _resolve_launch_target(target: str) -> LaunchCommand | None:
@@ -464,6 +516,7 @@ def start_vvmq(running: set[str] | None = None) -> StartupResult:
 
 
 # ---- open: folders & files ---------------------------------------------------
+
 
 def open_target(o: Openable) -> str:
     """Open a registered folder or file."""

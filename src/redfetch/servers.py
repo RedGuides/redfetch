@@ -1,4 +1,5 @@
 """Multi-server (emu) domain: active-server state, switching, and slug registry."""
+
 # standard
 import os
 import re
@@ -43,6 +44,7 @@ class ServerSwitchError(ValueError):
 @dataclass(frozen=True)
 class ServerContext:
     """One client's active server, uniform across every client."""
+
     label: str
     eqpath: str
     patcher_url: str = ""
@@ -61,8 +63,7 @@ def env_for_slug(slug: str) -> str | None:
     found = [env for env in config.MULTI_SERVER_ENVS if slug in list_servers(env)]
     if len(found) > 1:
         raise ValueError(
-            f"Server name '{slug}' is ambiguous — it exists under "
-            f"{' and '.join(config.ENVS[e] for e in found)}."
+            f"Server name '{slug}' is ambiguous — it exists under {' and '.join(config.ENVS[e] for e in found)}."
         )
     return found[0] if found else None
 
@@ -71,23 +72,20 @@ def validate_server_slug(slug: str, *, must_be_new: bool = False) -> str:
     if not slug or not isinstance(slug, str):
         raise ValueError("Server name can't be empty.")
     if not SERVER_SLUG_RE.fullmatch(slug):
-        raise ValueError(
-            f"Invalid server name '{slug}': use lowercase letters, digits, '-' or '_'."
-        )
+        raise ValueError(f"Invalid server name '{slug}': use lowercase letters, digits, '-' or '_'.")
     if config.env_token(slug) or slug in RESERVED_SERVER_TOKENS:
         raise ValueError(f"'{slug}' is a reserved name.")
     if must_be_new:
         for env in config.ENVS:
             if slug in list_servers(env):
-                raise ValueError(
-                    f"Server name '{slug}' is already in use on {config.ENVS[env]}."
-                )
+                raise ValueError(f"Server name '{slug}' is already in use on {config.ENVS[env]}.")
     return slug
 
 
 def require_web_url(value: str, what: str) -> None:
     """Raise unless `value` is a full http(s) link with a host."""
     import httpx
+
     try:
         parsed = httpx.URL(value)
     except httpx.InvalidURL:
@@ -110,9 +108,7 @@ def validate_patcher_pair(patcher_url: str | None, patcher_exe: str | None) -> t
     if patcher_url:
         require_web_url(patcher_url, "patcher link")
     if patcher_exe and not is_bare_file_name(patcher_exe):
-        raise ValueError(
-            f"Invalid patcher file name {patcher_exe!r}: it must be a bare Windows file name."
-        )
+        raise ValueError(f"Invalid patcher file name {patcher_exe!r}: it must be a bare Windows file name.")
     if patcher_url and not patcher_exe:
         raise ValueError("Add the patcher's file name too, like ThePatcher.exe.")
     return patcher_url, patcher_exe
@@ -123,11 +119,7 @@ def list_servers(env: str) -> dict[str, dict]:
     servers = config.settings.from_env(env).get("SERVERS") or {}
     if not isinstance(servers, dict):
         return {}
-    return {
-        str(slug): config._to_plain(table)
-        for slug, table in servers.items()
-        if isinstance(table, dict)
-    }
+    return {str(slug): config._to_plain(table) for slug, table in servers.items() if isinstance(table, dict)}
 
 
 def server_label(slug: str, env: str) -> str:
@@ -203,11 +195,7 @@ def _bundle_servers(env: str) -> dict[str, dict]:
     servers = config._base_settings().from_env(env).get("SERVERS") or {}
     if not isinstance(servers, dict):
         return {}
-    return {
-        str(slug): config._to_plain(table)
-        for slug, table in servers.items()
-        if isinstance(table, dict)
-    }
+    return {str(slug): config._to_plain(table) for slug, table in servers.items() if isinstance(table, dict)}
 
 
 def _slot_snapshot_path(slot):
@@ -285,10 +273,7 @@ def _snapshot_path(slug: str | None) -> tuple:
 
 
 def _maps_enabled(applied: dict) -> bool:
-    return any(
-        applied[("SPECIAL_RESOURCES", resource_id, "opt_in")]
-        for resource_id in config.MAPS_MAP.values()
-    )
+    return any(applied[("SPECIAL_RESOURCES", resource_id, "opt_in")] for resource_id in config.MAPS_MAP.values())
 
 
 def _clamp_maps_without_folder(values: dict) -> bool:
@@ -313,18 +298,13 @@ def _apply_switch(env: str, incoming_slug: str | None, incoming: dict) -> tuple[
     # A named outgoing server that's been deleted must not be recreated
     saved_back = None
     if outgoing is None or is_server_configured(outgoing, env):
-        saved_back = {
-            slot: _normalize_slot_value(slot, _read_env_slot(env_view, slot))
-            for slot in SERVER_SLOT_PATHS
-        }
+        saved_back = {slot: _normalize_slot_value(slot, _read_env_slot(env_view, slot)) for slot in SERVER_SLOT_PATHS}
         snapshot_root = _snapshot_path(outgoing)
         for slot, value in saved_back.items():
             snap_path = snapshot_root + _slot_snapshot_path(slot)
             config._descend_tables(env_table, snap_path[:-1])[snap_path[-1]] = value
     else:
-        notices.append(
-            f"'{outgoing}' is no longer configured. Its settings won't be saved back."
-        )
+        notices.append(f"'{outgoing}' is no longer configured. Its settings won't be saved back.")
 
     # Re-switching to the active server
     if outgoing == incoming_slug and saved_back is not None:
@@ -345,9 +325,7 @@ def switch_server(slug: str) -> list[str]:
         raise ServerSwitchError(f"Unknown server '{slug}'.")
     incoming = list_servers(env)[slug]
     if not str(incoming.get("eqpath") or "").strip():
-        raise ServerSwitchError(
-            f"Server '{slug}' has no EverQuest folder yet — configure it first."
-        )
+        raise ServerSwitchError(f"Server '{slug}' has no EverQuest folder yet — configure it first.")
     if not incoming.get("opt_in"):
         raise ServerSwitchError(f"Server '{slug}' isn't set up — configure it first.")
 
@@ -356,8 +334,7 @@ def switch_server(slug: str) -> list[str]:
     # Avoid writing maps to <drive>:\maps.
     if not applied[("EQPATH",)].strip() and _maps_enabled(applied):
         raise ServerSwitchError(
-            f"Server '{slug}' has no EverQuest folder but map downloads are enabled — "
-            "set its EQ folder first."
+            f"Server '{slug}' has no EverQuest folder but map downloads are enabled — set its EQ folder first."
         )
 
     config._descend_tables(doc, (env,))["ACTIVE_SERVER"] = slug
@@ -395,9 +372,17 @@ def generic_eqpath(env: str) -> str:
     return str(_generic_snapshot(env).get("eqpath") or "")
 
 
-def add_server(slug: str, *, env: str, eqpath: str, label: str | None = None,
-               patcher_url: str | None = None, patcher_exe: str | None = None,
-               guide: str | None = None, shortname: str | None = None) -> None:
+def add_server(
+    slug: str,
+    *,
+    env: str,
+    eqpath: str,
+    label: str | None = None,
+    patcher_url: str | None = None,
+    patcher_exe: str | None = None,
+    guide: str | None = None,
+    shortname: str | None = None,
+) -> None:
     """Configure a known server or create a custom one."""
     _require_init()
 

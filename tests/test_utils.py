@@ -1,4 +1,5 @@
 """The machine checks: the DX9 notice's one file, and which console redfetch.exe is in."""
+
 import sys
 
 import pytest

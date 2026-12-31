@@ -25,6 +25,7 @@ UI_ADDON_PREFIX = 15
 # Path resolution helpers
 # ---------------------------------------------------------------------------
 
+
 def is_special_resource(resource_id: str, settings_env: str) -> bool:
     """Check if a resource is configured in SPECIAL_RESOURCES for the given environment."""
     return str(resource_id) in config.settings.from_env(settings_env).SPECIAL_RESOURCES
@@ -37,7 +38,9 @@ def _get_dependency_details(parent_id: str, resource_id: str, settings_env: str)
     return dependencies.get(str(resource_id), {})
 
 
-def resolve_dependency_path(parent_target_path: str, parent_id: str, resource_id: str, settings_env: str) -> tuple[str, str | None]:
+def resolve_dependency_path(
+    parent_target_path: str, parent_id: str, resource_id: str, settings_env: str
+) -> tuple[str, str | None]:
     dependency_details = _get_dependency_details(parent_id, resource_id, settings_env)
     subfolder = dependency_details.get("subfolder", "") or ""
     resolved_path = os.path.join(parent_target_path, subfolder) if subfolder else parent_target_path
@@ -106,9 +109,11 @@ def _get_flatten(resource_id: str, parent_id: str | None, settings_env: str) -> 
 # Discovery logic
 # ---------------------------------------------------------------------------
 
+
 @dataclass
 class _RootSpec:
     """Tracks why a resource was selected for sync and its manifest payload."""
+
     sources: set[str] = field(default_factory=set)
     payload: dict | None = None
 
@@ -256,7 +261,10 @@ def _add_dependency_target(
     """Build an install target for a dependency, deriving its path from the parent target."""
     if parent_target.resolved_path:
         resolved_path, subfolder = resolve_dependency_path(
-            parent_target.resolved_path, parent_target.resource_id, resource_id, settings_env,
+            parent_target.resolved_path,
+            parent_target.resource_id,
+            resource_id,
+            settings_env,
         )
     else:
         resolved_path, subfolder = None, None

@@ -50,20 +50,21 @@ def _get_setting(key: str, default=None):
 
 # Only the username and expiry go in the disk cache. Tokens stay in the keyring.
 
+
 def set_username(username: str) -> None:
-    cache.shared().set('username', username)
+    cache.shared().set("username", username)
 
 
 def get_username_from_cache() -> str | None:
-    return cache.shared().get('username')
+    return cache.shared().get("username")
 
 
 def set_token_expiry(expires_at: str) -> None:
-    cache.shared().set('expires_at', expires_at)
+    cache.shared().set("expires_at", expires_at)
 
 
 def get_token_expiry() -> str | None:
-    return cache.shared().get('expires_at')
+    return cache.shared().get("expires_at")
 
 
 class OAuthCallbackHandler(BaseHTTPRequestHandler):
@@ -112,11 +113,9 @@ def first_authorization(client_id: str, client_secret: str | None, *, scope: str
     """
     # Step 1: Generate PKCE + state, then build the authorize URL
     state = secrets.token_urlsafe(32)
-    code_verifier = secrets.token_urlsafe(32) 
+    code_verifier = secrets.token_urlsafe(32)
     code_challenge = (
-        base64.urlsafe_b64encode(hashlib.sha256(code_verifier.encode("ascii")).digest())
-        .decode("ascii")
-        .rstrip("=")
+        base64.urlsafe_b64encode(hashlib.sha256(code_verifier.encode("ascii")).digest()).decode("ascii").rstrip("=")
     )
 
     params = {
@@ -189,7 +188,7 @@ def _cache_user_info(access_token: str | None) -> None:
 
 
 def authorize():
-    if os.environ.get('REDGUIDES_API_KEY'):
+    if os.environ.get("REDGUIDES_API_KEY"):
         return
 
     client_id = _get_setting("OAUTH_CLIENT_ID")
@@ -255,7 +254,7 @@ def store_tokens_in_keyring(data):
     """Store OAuth tokens securely in keyring; store non-secrets in disk cache."""
     keyring.set_password(KEYRING_SERVICE_NAME, "access_token", data["access_token"])
     keyring.set_password(KEYRING_SERVICE_NAME, "refresh_token", data["refresh_token"])
-    
+
     expires_at = time.time() + int(data.get("expires_in", 0) or 0)
     set_token_expiry(str(expires_at))
 
@@ -328,15 +327,13 @@ def logout():
 # API identity resolution
 # ---------------------------------------------------------------------------
 
+
 async def fetch_me(client: httpx.AsyncClient) -> dict | None:
     """Fetch current user info from /api/me."""
-    url = f'{BASE_URL}/api/me'
+    url = f"{BASE_URL}/api/me"
     try:
         data = await net.get_json(client, url)
-        return {
-            'user_id': str(data['me']['user_id']),
-            'username': data['me']['username']
-        }
+        return {"user_id": str(data["me"]["user_id"]), "username": data["me"]["username"]}
     except Exception as e:
         if net.trouble(e):
             raise  # An outage doesn't mean the credentials are invalid.
@@ -346,27 +343,27 @@ async def fetch_me(client: httpx.AsyncClient) -> dict | None:
 
 async def fetch_user_id_from_api(api_key):
     """Fetch user_id using the API key."""
-    async with httpx.AsyncClient(headers={'XF-Api-Key': api_key}, http2=True) as client:
+    async with httpx.AsyncClient(headers={"XF-Api-Key": api_key}, http2=True) as client:
         me = await fetch_me(client)
     if me:
-        return me['user_id']
+        return me["user_id"]
     return None
 
 
 async def fetch_username(api_key, cache=True):
     """Fetch username via API key; caches username."""
-    async with httpx.AsyncClient(headers={'XF-Api-Key': api_key}, http2=True) as client:
+    async with httpx.AsyncClient(headers={"XF-Api-Key": api_key}, http2=True) as client:
         me = await fetch_me(client)
     if me:
         if cache:
-            set_username(me['username'])
-        return me['username']
+            set_username(me["username"])
+        return me["username"]
     return "Unknown"
 
 
 def has_stored_credentials() -> bool:
     """Check for a saved login or API key without contacting RedGuides."""
-    if os.environ.get('REDGUIDES_API_KEY'):
+    if os.environ.get("REDGUIDES_API_KEY"):
         return True
     return bool(
         keyring.get_password(KEYRING_SERVICE_NAME, "access_token")
@@ -376,15 +373,15 @@ def has_stored_credentials() -> bool:
 
 async def get_api_headers():
     """Use REDGUIDES_API_KEY if set, otherwise use the saved OAuth login."""
-    api_key = os.environ.get('REDGUIDES_API_KEY')
+    api_key = os.environ.get("REDGUIDES_API_KEY")
     if api_key:
-        headers = {'XF-Api-Key': api_key}
-        user_id = os.environ.get('REDGUIDES_USER_ID')
+        headers = {"XF-Api-Key": api_key}
+        user_id = os.environ.get("REDGUIDES_USER_ID")
         if not user_id:
             user_id = await fetch_user_id_from_api(api_key)
             if not user_id:
                 raise RuntimeError("Couldn't get your RedGuides user ID with this API key.")
-        headers['XF-Api-User'] = str(user_id)
+        headers["XF-Api-User"] = str(user_id)
         return headers
 
     access_token = keyring.get_password(KEYRING_SERVICE_NAME, "access_token")
@@ -417,14 +414,12 @@ async def get_api_headers():
 
         raise RuntimeError("OAuth access token is expired and no refresh token is available. Please sign in again.")
 
-    raise RuntimeError(
-        "Sign in to RedGuides or set REDGUIDES_API_KEY (and optionally REDGUIDES_USER_ID)."
-    )
+    raise RuntimeError("Sign in to RedGuides or set REDGUIDES_API_KEY (and optionally REDGUIDES_USER_ID).")
 
 
 async def get_username():
     """Fetch the username from the environment variable, disk cache, or API."""
-    username = os.environ.get('REDFETCH_USERNAME')
+    username = os.environ.get("REDFETCH_USERNAME")
     if username:
         return username
 
@@ -432,7 +427,7 @@ async def get_username():
     if username:
         return username
 
-    api_key = os.environ.get('REDGUIDES_API_KEY')
+    api_key = os.environ.get("REDGUIDES_API_KEY")
     if api_key:
         username = await fetch_username(api_key)
         if username != "Unknown":
@@ -454,12 +449,12 @@ async def get_username():
 
 
 def initialize_keyring():
-    if os.environ.get('REDGUIDES_API_KEY'):
+    if os.environ.get("REDGUIDES_API_KEY"):
         return
-    
+
     try:
         # Check the keyring before asking the user to sign in.
-        keyring.get_password('test_service', 'test_user')
+        keyring.get_password("test_service", "test_user")
     except (NoKeyringError, ModuleNotFoundError):
         raise RuntimeError(
             "redfetch couldn't find a keyring to save your login.\n\n"

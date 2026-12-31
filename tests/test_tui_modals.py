@@ -1,4 +1,5 @@
 """The dialogs, on the real app. See test_tui_app.py."""
+
 import pytest
 from textual.screen import ModalScreen
 from textual.widgets import Button, Input, Label
@@ -11,8 +12,7 @@ from conftest import SIZE, _text, _until
 
 
 def _delete_dialog():
-    return tui_servers.ConfirmDeleteServerScreen(
-        "PEQ [TAKP]", known=False, is_active=False)
+    return tui_servers.ConfirmDeleteServerScreen("PEQ [TAKP]", known=False, is_active=False)
 
 
 async def test_each_dialog_button_gives_its_answer(app):
@@ -59,23 +59,31 @@ def _questions(monkeypatch):
     monkeypatch.setattr(tui_modals.processes, "get_eqgame_process_pids", lambda: [1])  # never closes
     folders = [
         detecteq.Candidate(
-            r"C:\Users\Public\Daybreak Game Company\Installed Games\EverQuest", detecteq.INSTALLED, False),
+            r"C:\Users\Public\Daybreak Game Company\Installed Games\EverQuest", detecteq.INSTALLED, False
+        ),
         detecteq.Candidate(r"D:\Games\EverQuest", detecteq.RUNNING, False),
     ]
     return [
-        tui_modals.RestartVVMQScreen, tui_modals.CloseEQScreen, tui_modals.MapsScreen,
-        tui_modals.SourceTypeScreen, tui_modals.UninstallScreen,
-        lambda: tui_modals.EQFolderScreen(
-            "Is one of these your RoF2 EverQuest folder?", folders, can_decline=True),
+        tui_modals.RestartVVMQScreen,
+        tui_modals.CloseEQScreen,
+        tui_modals.MapsScreen,
+        tui_modals.SourceTypeScreen,
+        tui_modals.UninstallScreen,
+        lambda: tui_modals.EQFolderScreen("Is one of these your RoF2 EverQuest folder?", folders, can_decline=True),
         lambda: tui_servers.RenameServerScreen("takp"),
         lambda: tui_servers.ConfirmDeleteServerScreen("Project Lazarus", known=True, is_active=True),
         lambda: tui_servers.ConfirmDeleteServerScreen("PEQ [TAKP]", known=False, is_active=True),
     ]
 
 
-@pytest.mark.parametrize("size, panel", [
-    ((40, 10), (0, 0, 40, 10)), ((64, 18), (0, 0, 64, 18)), ((120, 30), (28, 6, 64, 18)),
-])
+@pytest.mark.parametrize(
+    "size, panel",
+    [
+        ((40, 10), (0, 0, 40, 10)),
+        ((64, 18), (0, 0, 64, 18)),
+        ((120, 30), (28, 6, 64, 18)),
+    ],
+)
 async def test_a_question_takes_a_small_window_whole(app, monkeypatch, size, panel):
     """And in a bigger one it's a panel that size in the middle, its hint along the bottom.
     There's nothing to scroll to, even at 40x10: the sentence wraps, and the buttons close up

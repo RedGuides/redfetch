@@ -1,4 +1,5 @@
 """The Fetch tab."""
+
 # standard
 import sys
 from math import cos, pi
@@ -64,34 +65,31 @@ VVMQ = shortcuts.find_runnable("vvmq")
 
 # Text variants are ordered from widest to narrowest.
 PATCH = ("Very Vanilla MQ is down for the patch 💔", "VV MQ is down for the patch 💔")
-PATCH_DETAIL = Content.from_markup(
-    f"Check [@click=app.link('{net.BASE_URL}')]redguides.com[/] for news."
-)
+PATCH_DETAIL = Content.from_markup(f"Check [@click=app.link('{net.BASE_URL}')]redguides.com[/] for news.")
 # The Fetch card and update notifications share these messages.
 TROUBLE = {
     "no_connection": ("Can't reach RedGuides", "Check your connection."),
     "server_error": ("RedGuides is having trouble", "Try again in a few minutes."),
 }
 SETUP_DETAIL = (
-    Content.from_markup(
-        "Wait for the server setup on [@click=app.show_tab('servers')]Servers[/] to finish."),
+    Content.from_markup("Wait for the server setup on [@click=app.show_tab('servers')]Servers[/] to finish."),
     Content.from_markup("Wait for it to finish on [@click=app.show_tab('servers')]Servers[/]."),
 )
 INTERFACE_DETAIL = (
     Content("Update from redguides.com, or stop it with Ctrl+R."),
     Content("Stop it with Ctrl+R to update here."),
 )
-NO_FOLDER_DETAIL = Content.from_markup(
-    "It's in [@click=app.show_tab('settings')]Settings[/], under Folders."
-)
+NO_FOLDER_DETAIL = Content.from_markup("It's in [@click=app.show_tab('settings')]Settings[/], under Folders.")
 FAILED_DETAIL = Content.from_markup("Check the [@click=app.focus_search]log[/] for details.")
 NOTHING_DETAIL = (
     Content.from_markup(
         "Turn on maps in [@click=app.show_tab('settings')]Settings[/] or "
-        f"[@click=app.link('{utils.UI_CATEGORY_URL}')]watch a UI[/] on RedGuides."),
+        f"[@click=app.link('{utils.UI_CATEGORY_URL}')]watch a UI[/] on RedGuides."
+    ),
     Content.from_markup(
         "Turn on [@click=app.show_tab('settings')]maps[/], or "
-        f"[@click=app.link('{utils.UI_CATEGORY_URL}')]watch a UI[/]."),
+        f"[@click=app.link('{utils.UI_CATEGORY_URL}')]watch a UI[/]."
+    ),
 )
 # Level 1 sees this beside Ding, in place of a checkbox that has no MacroQuest to start.
 PITCH = ("🍦 Very Vanilla MQ comes with level 2", "VV MQ comes with level 2")
@@ -106,10 +104,10 @@ class CardState(NamedTuple):
     tooltip: str
     variant: str = "default"
     disabled: bool = True
-    tone: str = ""          # CSS class for the status line
-    press: str = "update"   # "update", "stop", "start" or "retry"
+    tone: str = ""  # CSS class for the status line
+    press: str = "update"  # "update", "stop", "start" or "retry"
     percent: str = ""
-    count: str = ""         # Rendered as Digits when space permits
+    count: str = ""  # Rendered as Digits when space permits
     progress: float | None = None  # 0 to 1, or None to hide the fill
 
 
@@ -164,8 +162,7 @@ class UpdateButton(Button):
         ink = Style.from_color((fill + fill.get_contrast_text()).rich_color, fill.rich_color)
         tip = round(self.progress * self.size.width)
         filled = line.crop(0, tip)
-        return Strip.join([
-            Strip(Segment.apply_style(filled, post_style=ink), filled.cell_length), line.crop(tip)])
+        return Strip.join([Strip(Segment.apply_style(filled, post_style=ink), filled.cell_length), line.crop(tip)])
 
 
 class FetchCard(VerticalGroup):
@@ -227,11 +224,26 @@ class FetchTab(ScrollableContainer):
         yield LogPanel(id="log_band")
 
     def on_mount(self) -> None:
-        for attr in ("mq_down", "trouble", "is_updating", "progress_total", "progress_done",
-                     "progress_title", "interface_running", "download_folder",
-                     "current_env", "active_server", "_offer_active", "update_count",
-                     "nothing_installed", "counting", "watched_flash",
-                     "provision_running", "fetch_layout", "is_level_2"):
+        for attr in (
+            "mq_down",
+            "trouble",
+            "is_updating",
+            "progress_total",
+            "progress_done",
+            "progress_title",
+            "interface_running",
+            "download_folder",
+            "current_env",
+            "active_server",
+            "_offer_active",
+            "update_count",
+            "nothing_installed",
+            "counting",
+            "watched_flash",
+            "provision_running",
+            "fetch_layout",
+            "is_level_2",
+        ):
             self.watch(self.app, attr, self._recompute, init=False)
         for attr in ("username", "is_level_2"):
             self.watch(self.app, attr, self._refresh_account, init=False)
@@ -279,17 +291,18 @@ class FetchTab(ScrollableContainer):
         else:
             greeting = "[$foreground italic]Hail, [$text-accent bold]$name![/][/]"
         unverified = app.is_level_2 is None
-        label.update(Content.from_markup(
-            f"{greeting} · $level" if unverified else greeting,
-            name=app.username, level=level_words(app)))
+        label.update(
+            Content.from_markup(
+                f"{greeting} · $level" if unverified else greeting, name=app.username, level=level_words(app)
+            )
+        )
 
     def _can_start(self) -> bool:
         return sys.platform == "win32" and shortcuts.runnable_available(VVMQ)
 
     def _progress_state(self) -> CardState:
         app = self.app
-        stop = dict(label="Stop 🛑", tooltip="Update in progress. Click to cancel.",
-                    disabled=False, press="stop")
+        stop = dict(label="Stop 🛑", tooltip="Update in progress. Click to cancel.", disabled=False, press="stop")
         if not app.progress_total:
             return CardState("Updating…", Content(""), progress=0, **stop)
         total, done = app.progress_total, app.progress_done
@@ -314,31 +327,45 @@ class FetchTab(ScrollableContainer):
             return CardState("Checking MQ status… 📞", Content(""), UPDATE_LABEL_OFF, "Checking MQ status.")
         if app.mq_down:
             return CardState(
-                first_fit(PATCH, room), PATCH_DETAIL, UPDATE_LABEL_OFF,
+                first_fit(PATCH, room),
+                PATCH_DETAIL,
+                UPDATE_LABEL_OFF,
                 "Very Vanilla MQ is down for patch day, check redguides.com for current status.",
                 tone="-warning",
             )
         if app.provision_running:
             # Setup is cancelled from the Servers tab.
             return CardState(
-                f"Setting up {app.provision_label}", first_fit(SETUP_DETAIL, room), UPDATE_LABEL_OFF,
+                f"Setting up {app.provision_label}",
+                first_fit(SETUP_DETAIL, room),
+                UPDATE_LABEL_OFF,
                 "Wait for the server setup to finish.",
             )
         if app.interface_running:
             return CardState(
-                "The RedGuides interface is running", first_fit(INTERFACE_DETAIL, room), UPDATE_LABEL_OFF,
+                "The RedGuides interface is running",
+                first_fit(INTERFACE_DETAIL, room),
+                UPDATE_LABEL_OFF,
                 "Update from redguides.com, or stop the interface first.",
             )
         if not app.download_folder:
             return CardState(
-                "Choose a download folder first", NO_FOLDER_DETAIL, UPDATE_LABEL_OFF,
+                "Choose a download folder first",
+                NO_FOLDER_DETAIL,
+                UPDATE_LABEL_OFF,
                 "Choose a download folder in Settings first.",
             )
         if app.trouble and app.update_count is None and not app.counting:
             sentence, detail = TROUBLE[app.trouble]
             return CardState(
-                sentence, Content(detail), "Try again 🔄", "Check MQ status and look for updates without downloading them.",
-                variant="primary", disabled=False, tone="-warning", press="retry",
+                sentence,
+                Content(detail),
+                "Try again 🔄",
+                "Check MQ status and look for updates without downloading them.",
+                variant="primary",
+                disabled=False,
+                tone="-warning",
+                press="retry",
             )
 
         ready = dict(label=UPDATE_LABEL, tooltip=UPDATE_TOOLTIP, variant="primary", disabled=False)
@@ -355,8 +382,13 @@ class FetchTab(ScrollableContainer):
             tone = "-success" if app.watched_flash == "success" else ""
             if self._can_start():
                 return CardState(
-                    "Everything is up to date", Content(""), "Start Very Vanilla MQ 🍦",
-                    shortcuts.runnable_tooltip(VVMQ), variant="success", disabled=False, tone=tone,
+                    "Everything is up to date",
+                    Content(""),
+                    "Start Very Vanilla MQ 🍦",
+                    shortcuts.runnable_tooltip(VVMQ),
+                    variant="success",
+                    disabled=False,
+                    tone=tone,
                     press="start",
                 )
             ready["variant"] = "default"

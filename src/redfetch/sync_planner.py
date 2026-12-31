@@ -25,7 +25,15 @@ from redfetch.sync_types import (
 )
 
 
-BLOCKING_STATUSES = {"access_denied", "needs_level_2", "needs_license", "no_files", "multiple_files", "not_found", "fetch_error"}
+BLOCKING_STATUSES = {
+    "access_denied",
+    "needs_level_2",
+    "needs_license",
+    "no_files",
+    "multiple_files",
+    "not_found",
+    "fetch_error",
+}
 
 
 def _desired_targets_in_order(desired_set: DesiredSet, first_key: str) -> list[DesiredInstallTarget]:
@@ -116,9 +124,7 @@ def _decide_action(
     """Decide whether a single target should be downloaded, skipped, or blocked, and why."""
     if target.target_key in cycle_block_keys:
         return "block", "dependency_cycle"
-    if target.parent_target_key and (
-        parent_action is None or parent_action.action in {"block", "untrack"}
-    ):
+    if target.parent_target_key and (parent_action is None or parent_action.action in {"block", "untrack"}):
         return "block", "parent_blocked"
     if remote_state is None:
         return "block", "fetch_error"

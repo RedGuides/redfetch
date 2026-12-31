@@ -40,10 +40,7 @@ def display_fatal_error(error: BaseException) -> None:
     error_details = _format_error_details(error)
     print(error_details, file=sys.stderr)
     if is_windows_pyapp():
-        _show_windows_error_dialog(
-            "Tip: Press Ctrl+C to copy this error report.\n\n"
-            f"{error_details}"
-        )
+        _show_windows_error_dialog(f"Tip: Press Ctrl+C to copy this error report.\n\n{error_details}")
 
 
 def exit_with_fatal_error(

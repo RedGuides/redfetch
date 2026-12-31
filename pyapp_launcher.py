@@ -1,7 +1,7 @@
 """PyApp entry point for redfetch.exe: run the app, and self-heal a broken install.
 
-PyApp treats half-installed environments as complete, so if something fails or 
-interrupts install, it stays broken unless someone opens a terminal and runs `self restore`. 
+PyApp treats half-installed environments as complete, so if something fails or
+interrupts install, it stays broken unless someone opens a terminal and runs `self restore`.
 This wrapper runs `self restore` automatically.
 
 Embedded via PYAPP_EXEC_SCRIPT. Stdlib-only, and must not import redfetch at module
@@ -13,6 +13,7 @@ import sys
 
 def _import_entrypoint():
     from redfetch.main import main
+
     return main
 
 
@@ -87,8 +88,7 @@ def main() -> int:
         code = _schedule_repair()
         if code is None:
             raise
-        print("redfetch needs to finish setting up; opening a repair window...",
-              file=sys.stderr)
+        print("redfetch needs to finish setting up; opening a repair window...", file=sys.stderr)
         return code
 
     sys.argv[0] = "redfetch"  # so typer's --help shows "redfetch", not this script's path

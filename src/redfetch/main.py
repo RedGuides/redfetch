@@ -45,7 +45,7 @@ from redfetch.sync_types import SyncOutcome
 
 app = typer.Typer(
     help="[bold red]redfetch[/bold red] - RedGuides resource management tool. Run without arguments to launch the [italic]Terminal User Interface[/italic].",
-    rich_markup_mode="rich"
+    rich_markup_mode="rich",
 )
 
 console = Console()
@@ -53,11 +53,11 @@ console = Console()
 
 # ===== CLI helpers =====
 
+
 class Env(str, Enum):
     LIVE = "LIVE"
     TEST = "TEST"
     EMU = "EMU"
-
 
 
 _CLIENT_COLORS = ("green", "yellow", "cyan", "magenta", "blue")
@@ -66,8 +66,7 @@ _CLIENT_COLORS = ("green", "yellow", "cyan", "magenta", "blue")
 def _client_choices(conjunction: str = "or") -> str:
     """Help-text list of clients from config.ENVS."""
     colored = [
-        f"[{_CLIENT_COLORS[i % len(_CLIENT_COLORS)]}]"
-        f"{token if label.casefold() == token.casefold() else label}[/]"
+        f"[{_CLIENT_COLORS[i % len(_CLIENT_COLORS)]}]{token if label.casefold() == token.casefold() else label}[/]"
         for i, (token, label) in enumerate(config.ENVS.items())
     ]
     return f"{', '.join(colored[:-1])}, {conjunction} {colored[-1]}"
@@ -83,8 +82,7 @@ def _parse_client(value: str) -> Env:
 
 
 def _client_option(help_text: str = "Use this client for this run only, without changing your active client"):
-    return typer.Option("--client", metavar="CLIENT", parser=_parse_client,
-                        help=f"{help_text} ({_client_choices()}).")
+    return typer.Option("--client", metavar="CLIENT", parser=_parse_client, help=f"{help_text} ({_client_choices()}).")
 
 
 _Client = Annotated[Env | None, _client_option()]
@@ -98,10 +96,18 @@ def _warn_old_client_flag(ctx: typer.Context, value: Env | None):
 
 
 # typer can't hide a single alias, so the old names get their own hidden option.
-_OldClientFlag = Annotated[Env | None, typer.Option(
-    "--server", "-s", hidden=True, parser=_parse_client, callback=_warn_old_client_flag,
-    metavar="CLIENT", help="(Deprecated) Use --client instead.",
-)]
+_OldClientFlag = Annotated[
+    Env | None,
+    typer.Option(
+        "--server",
+        "-s",
+        hidden=True,
+        parser=_parse_client,
+        callback=_warn_old_client_flag,
+        metavar="CLIENT",
+        help="(Deprecated) Use --client instead.",
+    ),
+]
 
 
 @contextmanager
@@ -137,7 +143,7 @@ def _apply_client_override(client: Env | None = None) -> None:
 def _initialize_auth():
     """Load settings, check for redfetch updates, and sign in."""
     config.initialize_config()
-    if os.environ.get('CI') != 'true':
+    if os.environ.get("CI") != "true":
         _ = meta.check_for_update()
     auth.initialize_keyring()
     auth.authorize()
@@ -184,10 +190,10 @@ class _CliPostUpdate:
         while processes.get_eqgame_process_pids():
             try:
                 Prompt.ask(
-                "[yellow]EverQuest is still running.[/yellow] Close it, then press "
-                "[bold]Enter[/bold] to restart MacroQuest, or [bold]Ctrl-C[/bold] to "
-                "skip (update applies next MacroQuest launch)"
-            )
+                    "[yellow]EverQuest is still running.[/yellow] Close it, then press "
+                    "[bold]Enter[/bold] to restart MacroQuest, or [bold]Ctrl-C[/bold] to "
+                    "skip (update applies next MacroQuest launch)"
+                )
             except (KeyboardInterrupt, EOFError):
                 return False
         return True
@@ -220,7 +226,8 @@ def _ask_eq_folder() -> None:
     try:
         choice = pick_option(
             f"[yellow]Is one of these your {config.ENVS[env]} EverQuest folder?[/yellow]",
-            [describe_folder(candidate) for candidate in candidates], "None of these",
+            [describe_folder(candidate) for candidate in candidates],
+            "None of these",
         )
     except (KeyboardInterrupt, EOFError):
         return  # not an answer, so it's asked again next time
@@ -256,9 +263,7 @@ async def update_command_async(db_name: str, db_path: str, force: bool) -> None:
     if force:
         with store.get_db_connection(db_name) as conn:
             cursor = conn.cursor()
-            console.print(
-                "Force download requested. All watched resources will be re-downloaded."
-            )
+            console.print("Force download requested. All watched resources will be re-downloaded.")
             store.reset_download_dates(cursor)
     await handle_download_watched_async(db_path, headers)
 
@@ -268,9 +273,7 @@ async def download_command_async(db_name: str, db_path: str, rid: str, force: bo
     if force:
         with store.get_db_connection(db_name) as conn:
             cursor = conn.cursor()
-            store.reset_versions_for_resource(
-                cursor, rid, servers.active_server_slug(config.settings.ENV)
-            )
+            store.reset_versions_for_resource(cursor, rid, servers.active_server_slug(config.settings.ENV))
     console.print(f"Downloading resource {rid}.")
     await sync.run_sync(db_path, headers, [rid])
 
@@ -283,7 +286,14 @@ async def download_command_async(db_name: str, db_path: str, rid: str, force: bo
 def update_command(
     force: Annotated[bool, typer.Option("--force", "-f", help="Force re-download of all watched resources.")] = False,
     client: _Client = None,
-    headless: Annotated[bool, typer.Option("--headless", hidden=True, help="MQ silent update: no prompts, no browser, no dialogs. writes update_status.json.")] = False,
+    headless: Annotated[
+        bool,
+        typer.Option(
+            "--headless",
+            hidden=True,
+            help="MQ silent update: no prompts, no browser, no dialogs. writes update_status.json.",
+        ),
+    ] = False,
     old_client_flag: _OldClientFlag = None,
 ):
     client = client or old_client_flag
@@ -309,6 +319,7 @@ def _exit_silently_on_error():
 @dataclass(frozen=True, slots=True)
 class _HeadlessSession:
     """What `check` and `update --headless` share once the env is settled."""
+
     env: str
     managed_path: str | None  # MQ matches this against its own root to ignore stray copies.
     auto_update: bool
@@ -317,7 +328,10 @@ class _HeadlessSession:
 
     def write_status(self, **fields) -> None:
         update_status.write_update_status(
-            env=self.env, managed_path=self.managed_path, auto_update=self.auto_update, **fields,
+            env=self.env,
+            managed_path=self.managed_path,
+            auto_update=self.auto_update,
+            **fields,
         )
 
 
@@ -328,7 +342,8 @@ def _headless_session(client: Env | None, *, require_auto_update: bool = False) 
     requested_env = client.value if client else None
     if not is_configured():
         update_status.write_update_status(
-            env=requested_env or config.DEFAULT_ENV, auth_state="not_configured",
+            env=requested_env or config.DEFAULT_ENV,
+            auth_state="not_configured",
         )
         raise typer.Exit(0)
 
@@ -343,7 +358,10 @@ def _headless_session(client: Env | None, *, require_auto_update: bool = False) 
     managed_path = utils.get_vvmq_path()
     if not auth.has_stored_credentials():
         update_status.write_update_status(
-            env=env, auth_state="needs_login", managed_path=managed_path, auto_update=auto_update,
+            env=env,
+            auth_state="needs_login",
+            managed_path=managed_path,
+            auto_update=auto_update,
         )
         raise typer.Exit(0)
 
@@ -369,15 +387,11 @@ def _headless_update(client: Env | None, force: bool) -> None:
         if outcome.execution_plan is None or outcome.execution_result is None:
             raise typer.Exit(1)  # busy or cancelled: nothing ran, nothing fresh
 
-        installed, remaining = update_status.split_items_by_outcome(
-            outcome.execution_plan, outcome.execution_result
-        )
+        installed, remaining = update_status.split_items_by_outcome(outcome.execution_plan, outcome.execution_result)
         vvmq_version = None
         if outcome.vvmq_updated:
             vvmq_id = utils.get_current_vvmq_id(session.env)
-            vvmq_version = next(
-                (item["version"] for item in installed if item["resource_id"] == vvmq_id), None
-            )
+            vvmq_version = next((item["version"] for item in installed if item["resource_id"] == vvmq_id), None)
         session.write_status(
             auth_state="ok",
             items=remaining,
@@ -413,8 +427,12 @@ def parse_resource_id_or_fail(value: str) -> str:
     rich_help_panel="📦 Resource Management",
 )
 def download(
-    id_or_url: Annotated[str, typer.Argument(metavar="ID_OR_URL", parser=parse_resource_id_or_fail, help="RedGuides resource ID or URL")],
-    force: Annotated[bool, typer.Option("--force", "-f", help="Force re-download by resetting this resource's download date.")] = False,
+    id_or_url: Annotated[
+        str, typer.Argument(metavar="ID_OR_URL", parser=parse_resource_id_or_fail, help="RedGuides resource ID or URL")
+    ],
+    force: Annotated[
+        bool, typer.Option("--force", "-f", help="Force re-download by resetting this resource's download date.")
+    ] = False,
     client: _Client = None,
     old_client_flag: _OldClientFlag = None,
 ):
@@ -459,6 +477,7 @@ def run_tui():
         _initialize_auth()
     sweep_stale_update_debris()
     from redfetch.tui import run_textual_ui
+
     run_textual_ui()
 
 
@@ -485,15 +504,16 @@ def _print_shortcut_table(entries, available, describe) -> None:
     rich_help_panel="🔧 System & Utilities",
 )
 def run_shortcut_command(
-    target: Annotated[str | None, typer.Argument(metavar="SHORTCUT", help="Shortcut to run: vvmq, eqbcs, eq, eqgame, etc.")] = None,
+    target: Annotated[
+        str | None, typer.Argument(metavar="SHORTCUT", help="Shortcut to run: vvmq, eqbcs, eq, eqgame, etc.")
+    ] = None,
     client: _Client = None,
     old_client_flag: _OldClientFlag = None,
 ):
     config.initialize_config()
     _apply_client_override(client or old_client_flag)
     if target is None:
-        _print_shortcut_table(shortcuts.RUNNABLES, shortcuts.runnable_available,
-                              shortcuts.runnable_tooltip)
+        _print_shortcut_table(shortcuts.RUNNABLES, shortcuts.runnable_available, shortcuts.runnable_tooltip)
         return
     runnable = shortcuts.find_runnable(target)
     if runnable is None:
@@ -524,15 +544,16 @@ def run_shortcut_command(
     rich_help_panel="🔧 System & Utilities",
 )
 def open_shortcut_command(
-    target: Annotated[str | None, typer.Argument(metavar="SHORTCUT", help="Folder/file to open: downloads, vvmq, eq, etc.")] = None,
+    target: Annotated[
+        str | None, typer.Argument(metavar="SHORTCUT", help="Folder/file to open: downloads, vvmq, eq, etc.")
+    ] = None,
     client: _Client = None,
     old_client_flag: _OldClientFlag = None,
 ):
     config.initialize_config()
     _apply_client_override(client or old_client_flag)
     if target is None:
-        _print_shortcut_table(shortcuts.OPENABLES, shortcuts.openable_available,
-                              shortcuts.openable_tooltip)
+        _print_shortcut_table(shortcuts.OPENABLES, shortcuts.openable_available, shortcuts.openable_tooltip)
         return
     openable = shortcuts.find_openable(target)
     if openable is None:
@@ -562,6 +583,7 @@ def web_command():
 async def web_command_async(db_name: str) -> None:
     headers = await auth.get_api_headers()
     from redfetch.listener import run_server_async
+
     await run_server_async(db_name, headers, config.CATEGORY_MAP)
 
 
@@ -603,10 +625,23 @@ def resources_reset_command():
     rich_help_panel="🍔 Configuration",
 )
 def config_command(
-    path: Annotated[str, typer.Argument(metavar="SETTING_PATH", help="Dot-separated setting path (e.g., SPECIAL_RESOURCES.1974.opt_in)")],
-    values: Annotated[list[str], typer.Argument(help="New value. List settings take multiple values (e.g. a.ini b.ini). Omit to print the current value.")] = [],
-    add_entries: Annotated[list[str], typer.Option("--add", metavar="ENTRY", help="Append an entry to a list setting (e.g. a protected file).")] = [],
-    remove_entries: Annotated[list[str], typer.Option("--remove", metavar="ENTRY", help="Remove an entry from a list setting.")] = [],
+    path: Annotated[
+        str,
+        typer.Argument(metavar="SETTING_PATH", help="Dot-separated setting path (e.g., SPECIAL_RESOURCES.1974.opt_in)"),
+    ],
+    values: Annotated[
+        list[str],
+        typer.Argument(
+            help="New value. List settings take multiple values (e.g. a.ini b.ini). Omit to print the current value."
+        ),
+    ] = [],
+    add_entries: Annotated[
+        list[str],
+        typer.Option("--add", metavar="ENTRY", help="Append an entry to a list setting (e.g. a protected file)."),
+    ] = [],
+    remove_entries: Annotated[
+        list[str], typer.Option("--remove", metavar="ENTRY", help="Remove an entry from a list setting.")
+    ] = [],
     client: Annotated[Env | None, _client_option("Client to apply the change in.")] = None,
     old_client_flag: _OldClientFlag = None,
 ):
@@ -614,7 +649,7 @@ def config_command(
     list_edits = bool(add_entries or remove_entries)
 
     config.initialize_config()
-    setting_path = path.split('.')
+    setting_path = path.split(".")
     env = client.value if client else None
 
     # Three modes, same order as the help text: read, set, edit a list.
@@ -636,10 +671,7 @@ def _print_setting(setting_path: list[str], settings_env: str) -> None:
     """Print the value in effect, as JSON unless it's a string."""
     value = config.read_setting(setting_path, env=settings_env)
     if value is config.MISSING:
-        console.print(
-            f"[yellow]{'.'.join(setting_path)} is not set for "
-            f"{config.ENVS[settings_env]}.[/yellow]"
-        )
+        console.print(f"[yellow]{'.'.join(setting_path)} is not set for {config.ENVS[settings_env]}.[/yellow]")
         raise typer.Exit(1)
     typer.echo(value if isinstance(value, str) else json.dumps(value))
 
@@ -672,28 +704,72 @@ def client_command(
     rich_help_panel="🍔 Configuration",
 )
 def server_command(
-    server: Annotated[str, typer.Argument(metavar="SERVER", help="A RoF2 server name (e.g. [cyan]lazarus[/cyan]), [cyan]none[/cyan], or [cyan]add[/cyan]")],
-    slug: Annotated[str | None, typer.Argument(metavar="NAME", help="With [cyan]add[/cyan]: the new server's name (e.g. [cyan]myserver[/cyan])")] = None,
-    eqpath: Annotated[Path | None, typer.Option("--eqpath", exists=True, file_okay=False, resolve_path=True, help="With [cyan]add[/cyan]: the server's EverQuest folder.")] = None,
-    label: Annotated[str | None, typer.Option("--label", help="With [cyan]add[/cyan]: display name for a custom server.")] = None,
-    patcher_url: Annotated[str | None, typer.Option("--patcher-url", help="With [cyan]add[/cyan]: download link for the server's patcher (zip or exe); needs --patcher-exe.")] = None,
-    patcher_exe: Annotated[str | None, typer.Option("--patcher-exe", help="With [cyan]add[/cyan]: patcher file name, e.g. ThePatcher.exe (inside the zip, if any).")] = None,
-    guide: Annotated[str | None, typer.Option("--guide", help="With [cyan]add[/cyan]: URL of a custom server's getting-started guide.")] = None,
-    shortname: Annotated[str | None, typer.Option("--shortname", help="With [cyan]add[/cyan]: a custom server's short name as EverQuest knows it.")] = None,
+    server: Annotated[
+        str,
+        typer.Argument(
+            metavar="SERVER",
+            help="A RoF2 server name (e.g. [cyan]lazarus[/cyan]), [cyan]none[/cyan], or [cyan]add[/cyan]",
+        ),
+    ],
+    slug: Annotated[
+        str | None,
+        typer.Argument(
+            metavar="NAME", help="With [cyan]add[/cyan]: the new server's name (e.g. [cyan]myserver[/cyan])"
+        ),
+    ] = None,
+    eqpath: Annotated[
+        Path | None,
+        typer.Option(
+            "--eqpath",
+            exists=True,
+            file_okay=False,
+            resolve_path=True,
+            help="With [cyan]add[/cyan]: the server's EverQuest folder.",
+        ),
+    ] = None,
+    label: Annotated[
+        str | None, typer.Option("--label", help="With [cyan]add[/cyan]: display name for a custom server.")
+    ] = None,
+    patcher_url: Annotated[
+        str | None,
+        typer.Option(
+            "--patcher-url",
+            help="With [cyan]add[/cyan]: download link for the server's patcher (zip or exe); needs --patcher-exe.",
+        ),
+    ] = None,
+    patcher_exe: Annotated[
+        str | None,
+        typer.Option(
+            "--patcher-exe",
+            help="With [cyan]add[/cyan]: patcher file name, e.g. ThePatcher.exe (inside the zip, if any).",
+        ),
+    ] = None,
+    guide: Annotated[
+        str | None,
+        typer.Option("--guide", help="With [cyan]add[/cyan]: URL of a custom server's getting-started guide."),
+    ] = None,
+    shortname: Annotated[
+        str | None,
+        typer.Option("--shortname", help="With [cyan]add[/cyan]: a custom server's short name as EverQuest knows it."),
+    ] = None,
 ):
     config.initialize_config()
 
     # Exit codes: 0 switched, 1 a guard blocked the switch, 2 bad input (typer usage error).
     value = server.strip()
-    add_details = {"eqpath": eqpath, "label": label, "patcher_url": patcher_url,
-                   "patcher_exe": patcher_exe, "guide": guide, "shortname": shortname}
+    add_details = {
+        "eqpath": eqpath,
+        "label": label,
+        "patcher_url": patcher_url,
+        "patcher_exe": patcher_exe,
+        "guide": guide,
+        "shortname": shortname,
+    }
     if value.lower() == "add":
         _server_add(slug, **add_details)
         return
     if slug is not None or any(add_details.values()):
-        raise typer.BadParameter(
-            "NAME and --eqpath/--label/--patcher-* only apply to 'redfetch server add'."
-        )
+        raise typer.BadParameter("NAME and --eqpath/--label/--patcher-* only apply to 'redfetch server add'.")
     token = config.env_token(value)
     if token:
         # a client token or label still switches the client, no nag.
@@ -755,18 +831,25 @@ def server_command(
     console.print(f"Server: {escape(servers.server_label(slug, server_env))}")
 
 
-def _server_add(slug: str | None, *, eqpath: Path | None, label: str | None,
-                patcher_url: str | None, patcher_exe: str | None,
-                guide: str | None, shortname: str | None) -> None:
+def _server_add(
+    slug: str | None,
+    *,
+    eqpath: Path | None,
+    label: str | None,
+    patcher_url: str | None,
+    patcher_exe: str | None,
+    guide: str | None,
+    shortname: str | None,
+) -> None:
     """Add a known or custom server; servers.add_server checks the other details."""
     if not slug or eqpath is None:
-        raise typer.BadParameter(
-            "Usage: redfetch server add <name> --eqpath <EverQuest folder>"
-        )
+        raise typer.BadParameter("Usage: redfetch server add <name> --eqpath <EverQuest folder>")
     slug = slug.strip().lower()
     with _usage_errors():
         # A known slug belongs to its bundled env; new customs go to the only emu env.
-        assert len(config.MULTI_SERVER_ENVS) == 1, "with more than one emu client, server add needs a --client to choose"
+        assert len(config.MULTI_SERVER_ENVS) == 1, (
+            "with more than one emu client, server add needs a --client to choose"
+        )
         server_env = servers.env_for_slug(slug) or config.MULTI_SERVER_ENVS[0]
         if servers.is_known_server(slug, server_env) and (label or guide or shortname):
             raise typer.BadParameter(
@@ -774,9 +857,16 @@ def _server_add(slug: str | None, *, eqpath: Path | None, label: str | None,
                 f"redfetch already has them for '{slug}'."
             )
         folder = _require_eq_folder(str(eqpath), server_env)
-        servers.add_server(slug, env=server_env, eqpath=folder, label=label,
-                           patcher_url=patcher_url, patcher_exe=patcher_exe,
-                           guide=guide, shortname=shortname)
+        servers.add_server(
+            slug,
+            env=server_env,
+            eqpath=folder,
+            label=label,
+            patcher_url=patcher_url,
+            patcher_exe=patcher_exe,
+            guide=guide,
+            shortname=shortname,
+        )
     console.print(f"Server '{slug}' added: {escape(folder)}")
     console.print(f"Switch to it with: redfetch server {slug}")
 
@@ -789,15 +879,16 @@ def _server_add(slug: str | None, *, eqpath: Path | None, label: str | None,
 def provision_command(
     server: Annotated[str, typer.Argument(metavar="SERVER", help="A RoF2 server name (e.g. [cyan]lazarus[/cyan])")],
     source: Annotated[str | None, typer.Option("--source", help="A clean RoF2 zip, iso, or folder.")] = None,
-    destination: Annotated[str | None, typer.Option("--destination", help="Where to create the new EverQuest folder.")] = None,
+    destination: Annotated[
+        str | None, typer.Option("--destination", help="Where to create the new EverQuest folder.")
+    ] = None,
 ):
     config.initialize_config()
 
     slug, server_env = _resolve_known_emu_server(server)
     if servers.is_server_configured(slug, server_env):
         console.print(
-            f"[red]'{slug}' already has an EverQuest folder. Reset it on the "
-            f"Servers tab to set it up again.[/red]"
+            f"[red]'{slug}' already has an EverQuest folder. Reset it on the Servers tab to set it up again.[/red]"
         )
         raise typer.Exit(1)
 
@@ -837,10 +928,16 @@ def provision_command(
                     too_late.set()
                 bar.update(task, description=escape(label), completed=fraction)
 
-            result = asyncio.run(provision.provision(
-                slug, env=server_env, source=chosen_source, destination=target,
-                progress=report, cancelled=stop.is_set,
-            ))
+            result = asyncio.run(
+                provision.provision(
+                    slug,
+                    env=server_env,
+                    source=chosen_source,
+                    destination=target,
+                    progress=report,
+                    cancelled=stop.is_set,
+                )
+            )
     except provision.ProvisionCancelled as exc:
         console.print(f"[yellow]{escape(str(exc))}[/yellow]")
         raise typer.Exit(1)
@@ -854,12 +951,8 @@ def provision_command(
                 f"[yellow]Setup stopped early. The new folder is in place, but '{slug}' "
                 "wasn't added. Add it with:[/yellow]"
             )
-            console.print(
-                f'redfetch server add {slug} --eqpath "{target}"', markup=False, soft_wrap=True
-            )
-            console.print(
-                "[yellow]Then check its patcher and 4GB memory setting on the Servers tab.[/yellow]"
-            )
+            console.print(f'redfetch server add {slug} --eqpath "{target}"', markup=False, soft_wrap=True)
+            console.print("[yellow]Then check its patcher and 4GB memory setting on the Servers tab.[/yellow]")
         raise
 
     for notice in result.notices:
@@ -909,9 +1002,7 @@ def _resolve_known_emu_server(server: str) -> tuple[str, str]:
             for slug_ in servers.list_servers(env)
             if servers.is_known_server(slug_, env)
         )
-        raise typer.BadParameter(
-            f"'{slug}' isn't a known RoF2 server. Valid servers: {', '.join(known)}."
-        )
+        raise typer.BadParameter(f"'{slug}' isn't a known RoF2 server. Valid servers: {', '.join(known)}.")
     return slug, server_env
 
 
@@ -1001,11 +1092,52 @@ def config_show_command(
 def publish_command(
     ctx: typer.Context,
     resource_id: Annotated[int, typer.Argument(metavar="RESOURCE_ID", help="Existing RedGuides resource ID")],
-    description: Annotated[Path | None, typer.Option("--description", "-d", metavar="README.md", help="Path to a description file (e.g. README.md) to become the overview description.", exists=True, file_okay=True, dir_okay=False, readable=True, resolve_path=True)] = None,
+    description: Annotated[
+        Path | None,
+        typer.Option(
+            "--description",
+            "-d",
+            metavar="README.md",
+            help="Path to a description file (e.g. README.md) to become the overview description.",
+            exists=True,
+            file_okay=True,
+            dir_okay=False,
+            readable=True,
+            resolve_path=True,
+        ),
+    ] = None,
     version: Annotated[str | None, typer.Option("--version", "-v", help="New version string (e.g., v1.0.1)")] = None,
-    message: Annotated[Path | None, typer.Option("--message", "-m", metavar="CHANGELOG.md | MESSAGE", help="Path to [italic]CHANGELOG.md[/italic] (keep a changelog), other message file, or a direct message string.", exists=False)] = None,
-    file: Annotated[Path | None, typer.Option("--file", "-f", metavar="FILE.zip", help="Path to your zipped release file", exists=True, file_okay=True, dir_okay=False, readable=True, resolve_path=True)] = None,
-    domain: Annotated[str | None, typer.Option("--domain", help="If description or message is a .md file with relative URLs, resolve them to this domain (e.g., https://raw.githubusercontent.com/your/repo/main/)")] = None,
+    message: Annotated[
+        Path | None,
+        typer.Option(
+            "--message",
+            "-m",
+            metavar="CHANGELOG.md | MESSAGE",
+            help="Path to [italic]CHANGELOG.md[/italic] (keep a changelog), other message file, or a direct message string.",
+            exists=False,
+        ),
+    ] = None,
+    file: Annotated[
+        Path | None,
+        typer.Option(
+            "--file",
+            "-f",
+            metavar="FILE.zip",
+            help="Path to your zipped release file",
+            exists=True,
+            file_okay=True,
+            dir_okay=False,
+            readable=True,
+            resolve_path=True,
+        ),
+    ] = None,
+    domain: Annotated[
+        str | None,
+        typer.Option(
+            "--domain",
+            help="If description or message is a .md file with relative URLs, resolve them to this domain (e.g., https://raw.githubusercontent.com/your/repo/main/)",
+        ),
+    ] = None,
 ):
     if ctx.info_name == "push":
         console.print("[yellow]Warning:[/yellow] 'push' is deprecated. Use 'redfetch publish' instead.")
@@ -1022,6 +1154,7 @@ def publish_command(
 def load_agent_docs() -> str:
     """Included notes for clankers."""
     from importlib.resources import files
+
     return files("redfetch").joinpath("agent_docs.md").read_text(encoding="utf-8")
 
 
@@ -1059,7 +1192,7 @@ def uninstall_command():
 )
 def auth_logout():
     config.initialize_config()
-    api_key = os.environ.get('REDGUIDES_API_KEY')
+    api_key = os.environ.get("REDGUIDES_API_KEY")
     if not api_key:
         auth.initialize_keyring()
         auth.logout()
@@ -1075,13 +1208,17 @@ def auth_logout():
 
 def legacy_callback_factory(new_command: str, invoke_func=None, **invoke_kwargs):
     """Factory to create deprecation callbacks that forward to new commands."""
+
     def callback(ctx: typer.Context, value):
         if ctx.resilient_parsing or not value:
             return value
-        console.print(f"[bold yellow blink]Warning:[/bold yellow blink] This flag is deprecated! Use 'redfetch {new_command}' instead.")
+        console.print(
+            f"[bold yellow blink]Warning:[/bold yellow blink] This flag is deprecated! Use 'redfetch {new_command}' instead."
+        )
         if invoke_func:
             ctx.invoke(invoke_func, **invoke_kwargs)
         raise typer.Exit()
+
     return callback
 
 
@@ -1098,47 +1235,84 @@ def legacy_switch_env_callback(ctx: typer.Context, value: Env | None):
 def root(
     ctx: typer.Context,
     # Legacy: --switch-env ENV
-    switch_env: Annotated[Env | None, typer.Option(
-        "--switch-env", is_eager=True, hidden=True, parser=_parse_client,
-        callback=legacy_switch_env_callback,
-        metavar="CLIENT", help="(Deprecated) Use 'client' subcommand instead.",
-    )] = None,
+    switch_env: Annotated[
+        Env | None,
+        typer.Option(
+            "--switch-env",
+            is_eager=True,
+            hidden=True,
+            parser=_parse_client,
+            callback=legacy_switch_env_callback,
+            metavar="CLIENT",
+            help="(Deprecated) Use 'client' subcommand instead.",
+        ),
+    ] = None,
     # Legacy: --download-watched
-    download_watched: Annotated[bool, typer.Option(
-        "--download-watched", is_eager=True, hidden=True,
-        callback=legacy_callback_factory("update", update_command),
-        help="(Deprecated) Use 'update' subcommand instead.",
-    )] = False,
+    download_watched: Annotated[
+        bool,
+        typer.Option(
+            "--download-watched",
+            is_eager=True,
+            hidden=True,
+            callback=legacy_callback_factory("update", update_command),
+            help="(Deprecated) Use 'update' subcommand instead.",
+        ),
+    ] = False,
     # Legacy: --force-download
-    force_download: Annotated[bool, typer.Option(
-        "--force-download", is_eager=True, hidden=True,
-        callback=legacy_callback_factory("update --force", update_command, force=True),
-        help="(Deprecated) Use 'update --force' instead.",
-    )] = False,
+    force_download: Annotated[
+        bool,
+        typer.Option(
+            "--force-download",
+            is_eager=True,
+            hidden=True,
+            callback=legacy_callback_factory("update --force", update_command, force=True),
+            help="(Deprecated) Use 'update --force' instead.",
+        ),
+    ] = False,
     # Legacy: --serve
-    serve: Annotated[bool, typer.Option(
-        "--serve", is_eager=True, hidden=True,
-        callback=legacy_callback_factory("web", web_command),
-        help="(Deprecated) Use 'web' subcommand instead.",
-    )] = False,
+    serve: Annotated[
+        bool,
+        typer.Option(
+            "--serve",
+            is_eager=True,
+            hidden=True,
+            callback=legacy_callback_factory("web", web_command),
+            help="(Deprecated) Use 'web' subcommand instead.",
+        ),
+    ] = False,
     # Legacy: --version
-    show_version: Annotated[bool, typer.Option(
-        "--version", is_eager=True, hidden=True,
-        callback=legacy_callback_factory("version", version_command),
-        help="(Deprecated) Use 'version' subcommand instead.",
-    )] = False,
+    show_version: Annotated[
+        bool,
+        typer.Option(
+            "--version",
+            is_eager=True,
+            hidden=True,
+            callback=legacy_callback_factory("version", version_command),
+            help="(Deprecated) Use 'version' subcommand instead.",
+        ),
+    ] = False,
     # Legacy: --logout
-    do_logout: Annotated[bool, typer.Option(
-        "--logout", is_eager=True, hidden=True,
-        callback=legacy_callback_factory("logout", auth_logout),
-        help="(Deprecated) Use 'logout' subcommand instead.",
-    )] = False,
+    do_logout: Annotated[
+        bool,
+        typer.Option(
+            "--logout",
+            is_eager=True,
+            hidden=True,
+            callback=legacy_callback_factory("logout", auth_logout),
+            help="(Deprecated) Use 'logout' subcommand instead.",
+        ),
+    ] = False,
     # Legacy: --uninstall
-    do_uninstall: Annotated[bool, typer.Option(
-        "--uninstall", is_eager=True, hidden=True,
-        callback=legacy_callback_factory("uninstall", uninstall_command),
-        help="(Deprecated) Use 'uninstall' subcommand instead.",
-    )] = False,
+    do_uninstall: Annotated[
+        bool,
+        typer.Option(
+            "--uninstall",
+            is_eager=True,
+            hidden=True,
+            callback=legacy_callback_factory("uninstall", uninstall_command),
+            help="(Deprecated) Use 'uninstall' subcommand instead.",
+        ),
+    ] = False,
 ):
     """redfetch - RedGuides resource management tool."""
     pass
@@ -1150,6 +1324,7 @@ def root(
 
 
 # ===== Entry point =====
+
 
 def _reconfigure_console_streams() -> None:
     """Keep emoji from crashing piped output on Windows. Not needed from Python 3.15, where UTF-8 is the default."""
@@ -1175,7 +1350,7 @@ def main():
         if len(sys.argv) == 1:
             run_tui()
             return
-        # `redfetch help` → show top-level help 
+        # `redfetch help` → show top-level help
         if len(sys.argv) == 2 and sys.argv[1] == "help":
             sys.argv[1] = "--help"
         app()
@@ -1187,8 +1362,10 @@ def main():
         if not exc.response.is_server_error:
             exit_with_fatal_error(exc)
         _exit_plainly(
-            "RedGuides is having trouble.", "Try again in a few minutes.",
-            f"{exc.response.status_code} {exc.response.reason_phrase}")
+            "RedGuides is having trouble.",
+            "Try again in a few minutes.",
+            f"{exc.response.status_code} {exc.response.reason_phrase}",
+        )
     except Exception as exc:
         exit_with_fatal_error(exc)
 

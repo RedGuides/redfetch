@@ -1,4 +1,5 @@
 """Provisioning a server folder from a clean RoF2 source: discovery, the copy, the chain."""
+
 import dataclasses
 import io
 import os
@@ -31,6 +32,7 @@ GAME_FILES = {member.removeprefix("clientfolder/"): data for member, data in FIX
 
 # --- fixtures ----------------------------------------------------------------
 
+
 def _zip(tmp_path, members=None, name="fixture.zip", dirs=()):
     path = tmp_path / name
     with zipfile.ZipFile(path, "w") as archive:
@@ -48,12 +50,14 @@ def _iso(tmp_path, members=None, name="fixture.iso", *, flavor="joliet", dirs=()
     """
     path = tmp_path / name
     image = pycdlib.PyCdlib()
-    image.new(**{
-        "joliet": {"joliet": 3},
-        "udf": {"udf": "2.60"},
-        "rr": {"interchange_level": 4, "rock_ridge": "1.09"},
-        "plain": {"interchange_level": 4},  # no richer namespace: raw 8.3-ish names
-    }[flavor])
+    image.new(
+        **{
+            "joliet": {"joliet": 3},
+            "udf": {"udf": "2.60"},
+            "rr": {"interchange_level": 4, "rock_ridge": "1.09"},
+            "plain": {"interchange_level": 4},  # no richer namespace: raw 8.3-ish names
+        }[flavor]
+    )
 
     def raw(parts):
         return "/" + "/".join(part.upper() for part in parts)
@@ -111,7 +115,8 @@ def _materialize(source, destination, **kwargs):
 
 async def _provision(tmp_path, destination=None, source=None):
     return await provision.provision(
-        "lazarus", env="EMU",
+        "lazarus",
+        env="EMU",
         source=str(_zip(tmp_path)) if source is None else source,
         destination=str(destination or tmp_path / "new"),
     )
@@ -140,6 +145,7 @@ eqpath = "{served.as_posix()}"
 
 
 # --- shape dispatch ----------------------------------------------------------
+
 
 def test_a_directory_is_a_tree_source(tmp_path):
     assert provision.classify_source(str(_tree(tmp_path))) is provision.SourceKind.TREE
@@ -174,6 +180,7 @@ def test_no_source_asks_for_one_without_saying_where(tmp_path):
 
 
 # --- EQ-root discovery -------------------------------------------------------
+
 
 def test_zip_discovery_finds_the_nested_root(tmp_path):
     plan = _plan(_zip(tmp_path))
@@ -230,10 +237,13 @@ def test_two_roots_name_the_top_level_when_eqgame_sits_there(tmp_path, make, top
 
 def test_zip_discovery_reads_backslash_members(tmp_path):
     """ZipFile doesn't normalize separators on read; discovery and the copy must agree."""
-    source = _zip(tmp_path, {
-        "clientfolder\\eqgame.exe": EQGAME,
-        "clientfolder\\uifiles\\window.xml": b"<XML/>",
-    })
+    source = _zip(
+        tmp_path,
+        {
+            "clientfolder\\eqgame.exe": EQGAME,
+            "clientfolder\\uifiles\\window.xml": b"<XML/>",
+        },
+    )
     plan = _plan(source)
     assert plan.root == PureWindowsPath("clientfolder")
     assert plan.file_count == 2
@@ -255,7 +265,7 @@ def test_an_unsupported_compression_method_is_refused_at_scan_time(tmp_path):
     source = _zip(tmp_path)
     raw = bytearray(source.read_bytes())
     pos = raw.find(b"PK\x01\x02")
-    raw[pos + 10:pos + 12] = (9).to_bytes(2, "little")  # Deflate64
+    raw[pos + 10 : pos + 12] = (9).to_bytes(2, "little")  # Deflate64
     source.write_bytes(bytes(raw))
     with pytest.raises(provision.ProvisionError, match="deflate64"):
         _plan(source)
@@ -291,16 +301,20 @@ def test_iso_discovery_ignores_files_outside_the_root(tmp_path):
     assert plan.file_count == len(FIXTURE)
 
 
-@pytest.mark.parametrize("raw, landed", [
-    ("eqgame.exe", "eqgame.exe"),
-    ("EQGAME.EXE;1", "EQGAME.EXE"),
-    ("README.;1", "README"),  # an extensionless file, which a raw 9660 disc gives a bare dot
-])
+@pytest.mark.parametrize(
+    "raw, landed",
+    [
+        ("eqgame.exe", "eqgame.exe"),
+        ("EQGAME.EXE;1", "EQGAME.EXE"),
+        ("README.;1", "README"),  # an extensionless file, which a raw 9660 disc gives a bare dot
+    ],
+)
 def test_on_disc_names_lose_their_version_and_empty_extension(raw, landed):
     assert provision._iso_name(raw) == landed
 
 
 # --- destination and role guards ---------------------------------------------
+
 
 def test_absent_and_empty_destinations_pass(tmp_path):
     source = _zip(tmp_path)
@@ -391,6 +405,7 @@ def test_an_archive_kept_in_a_servers_folder_is_still_a_clean_source(served_laza
 
 # --- free space --------------------------------------------------------------
 
+
 def test_free_space_refusal_carries_both_numbers(tmp_path, monkeypatch):
     plan = _plan(_zip(tmp_path))
     monkeypatch.setattr(provision.shutil, "disk_usage", lambda _path: _usage(free=100))
@@ -417,6 +432,7 @@ def test_free_space_probes_a_folder_that_exists(tmp_path, monkeypatch):
 
 # --- materializing -----------------------------------------------------------
 
+
 def test_zip_route_strips_the_prefix(tmp_path):
     destination = tmp_path / "new"
     _materialize(_zip(tmp_path), destination)
@@ -434,20 +450,26 @@ def test_zip_route_keeps_empty_directories(tmp_path):
 
 
 def test_zip_route_lands_backslash_members(tmp_path):
-    source = _zip(tmp_path, {
-        "clientfolder\\eqgame.exe": EQGAME,
-        "clientfolder\\uifiles\\window.xml": b"<XML/>",
-    })
+    source = _zip(
+        tmp_path,
+        {
+            "clientfolder\\eqgame.exe": EQGAME,
+            "clientfolder\\uifiles\\window.xml": b"<XML/>",
+        },
+    )
     destination = tmp_path / "new"
     _materialize(source, destination)
     assert (destination / "uifiles/window.xml").read_bytes() == b"<XML/>"
 
 
 def test_zip_route_refuses_a_traversal_member(tmp_path):
-    source = _zip(tmp_path, {
-        "clientfolder/eqgame.exe": EQGAME,
-        "clientfolder/../escaped.txt": b"outside",
-    })
+    source = _zip(
+        tmp_path,
+        {
+            "clientfolder/eqgame.exe": EQGAME,
+            "clientfolder/../escaped.txt": b"outside",
+        },
+    )
     destination = tmp_path / "new"
     with pytest.raises(provision.ProvisionError, match="outside the new folder"):
         _materialize(source, destination)
@@ -462,13 +484,13 @@ def test_the_copy_leaves_everything_outside_the_root_behind(tmp_path, make):
     Discovery measures only the root, so a copy that forgot to skip the strays would
     land them loose in the new folder — over real files, when the names collide.
     """
-    source = make(tmp_path, {**FIXTURE,
-                             "downloader/readme.txt": b"packaged by me",
-                             "downloader/tool/depot.dll": b"x"})
+    source = make(tmp_path, {**FIXTURE, "downloader/readme.txt": b"packaged by me", "downloader/tool/depot.dll": b"x"})
     destination = tmp_path / "new"
     _materialize(source, destination)
     assert sorted(p.name for p in destination.iterdir()) == [
-        "eqclient.ini", "eqgame.exe", "uifiles",
+        "eqclient.ini",
+        "eqgame.exe",
+        "uifiles",
     ]
 
 
@@ -499,8 +521,7 @@ def test_iso_route_strips_the_prefix(tmp_path):
 
 
 def test_iso_route_keeps_empty_directories_and_zero_byte_files(tmp_path):
-    source = _iso(tmp_path, {**FIXTURE, "clientfolder/empty.dat": b""},
-                  dirs=("clientfolder/logs/",))
+    source = _iso(tmp_path, {**FIXTURE, "clientfolder/empty.dat": b""}, dirs=("clientfolder/logs/",))
     destination = tmp_path / "new"
     _materialize(source, destination)
     assert (destination / "logs").is_dir()
@@ -592,7 +613,7 @@ def test_a_corrupt_member_leaves_nothing_behind(tmp_path):
     with zipfile.ZipFile(source) as archive:
         info = archive.getinfo("clientfolder/eqgame.exe")
     start = info.header_offset + 30 + len(info.filename)  # past the local file header
-    raw[start:start + 8] = b"\x00" * 8
+    raw[start : start + 8] = b"\x00" * 8
     source.write_bytes(bytes(raw))
 
     destination = tmp_path / "new"
@@ -604,8 +625,9 @@ def test_a_corrupt_member_leaves_nothing_behind(tmp_path):
 
 @pytest.mark.parametrize("make", [_zip, _iso], ids=["zip", "iso"])
 def test_cancelling_mid_copy_leaves_nothing_behind(tmp_path, make):
-    source = make(tmp_path, {f"clientfolder/file{i}.dat": b"x" * 4096 for i in range(8)}
-                  | {"clientfolder/eqgame.exe": EQGAME})
+    source = make(
+        tmp_path, {f"clientfolder/file{i}.dat": b"x" * 4096 for i in range(8)} | {"clientfolder/eqgame.exe": EQGAME}
+    )
     destination = tmp_path / "new"
     polls = []
 
@@ -621,8 +643,7 @@ def test_cancelling_mid_copy_leaves_nothing_behind(tmp_path, make):
 
 def test_progress_fractions_climb_to_one(tmp_path):
     seen = []
-    _materialize(_zip(tmp_path), tmp_path / "new",
-                 progress=lambda label, fraction: seen.append(fraction))
+    _materialize(_zip(tmp_path), tmp_path / "new", progress=lambda label, fraction: seen.append(fraction))
     fractions = [f for f in seen if f is not None]
     assert fractions == sorted(fractions)
     assert fractions[-1] == pytest.approx(1.0)
@@ -677,6 +698,7 @@ def test_a_rename_blocked_by_an_open_handle_is_retried(tmp_path, monkeypatch):
 
 # --- the finish chain --------------------------------------------------------
 
+
 @pytest.fixture
 def chain(monkeypatch):
     """Record the finish chain's steps in the order they run."""
@@ -693,7 +715,8 @@ def chain(monkeypatch):
 
     monkeypatch.setattr(servers, "list_servers", lambda env: {"lazarus": {}})
     monkeypatch.setattr(
-        servers, "server_context",
+        servers,
+        "server_context",
         lambda slug, env, *, eqpath: dataclasses.replace(ctx, eqpath=eqpath),
     )
     monkeypatch.setattr(patcher, "install", fake_install)
@@ -717,7 +740,9 @@ async def test_the_move_is_reported_so_callers_can_stop_offering_cancel(tmp_path
     """Past this point the chain registers regardless, so cancelling is off the table."""
     steps = []
     await provision.provision(
-        "lazarus", env="EMU", source=str(_zip(tmp_path)),
+        "lazarus",
+        env="EMU",
+        source=str(_zip(tmp_path)),
         destination=str(tmp_path / "new"),
         progress=lambda label, fraction: steps.append(label),
     )
@@ -741,9 +766,12 @@ async def test_a_custom_server_provisions_from_the_values_the_caller_collected(t
     monkeypatch.setattr(patcher, "install", fake_install)
 
     await provision.provision(
-        "thegrind", env="EMU", source=str(_zip(tmp_path)),
+        "thegrind",
+        env="EMU",
+        source=str(_zip(tmp_path)),
         destination=str(tmp_path / "new"),
-        label="The Grind", patcher_url="https://grind.example.test/p.zip",
+        label="The Grind",
+        patcher_url="https://grind.example.test/p.zip",
         patcher_exe="GrindPatcher.exe",
     )
 
@@ -785,7 +813,9 @@ async def test_provision_refuses_a_source_that_is_a_servers_folder(tmp_path, ser
     (served_lazarus / "eqgame.exe").write_bytes(EQGAME)
     with pytest.raises(provision.ProvisionError, match="isn't a clean copy"):
         await provision.provision(
-            "thegrind", env="EMU", source=str(served_lazarus),
+            "thegrind",
+            env="EMU",
+            source=str(served_lazarus),
             destination=str(tmp_path / "new"),
         )
     assert not (tmp_path / "new").exists()
@@ -818,7 +848,8 @@ async def test_a_failed_copy_registers_nothing(tmp_path, chain, monkeypatch):
 
 async def test_a_server_with_no_patcher_skips_that_step(tmp_path, chain, monkeypatch):
     monkeypatch.setattr(
-        servers, "server_context",
+        servers,
+        "server_context",
         lambda slug, env, *, eqpath: servers.ServerContext(label="Custom", eqpath=eqpath),
     )
     await _provision(tmp_path)
@@ -826,6 +857,7 @@ async def test_a_server_with_no_patcher_skips_that_step(tmp_path, chain, monkeyp
 
 
 # --- servers.server_context --------------------------------------------------
+
 
 def test_server_context_reads_the_bundle_at_a_chosen_folder(tmp_path, monkeypatch):
     _install_settings(tmp_path, monkeypatch)
@@ -843,6 +875,7 @@ def test_server_context_refuses_an_unknown_slug(tmp_path, monkeypatch):
 
 # --- the CLI runner ----------------------------------------------------------
 
+
 @pytest.fixture
 def cli(monkeypatch, tmp_path):
     """provision_command with its config reads and the chain itself stubbed out."""
@@ -853,9 +886,7 @@ def cli(monkeypatch, tmp_path):
     monkeypatch.setattr(servers, "is_server_configured", lambda slug, env: False)
     monkeypatch.setattr(provision, "clean_source", lambda: "")
     monkeypatch.setattr(provision, "set_clean_source", lambda path: calls.append(("remember", path)))
-    monkeypatch.setattr(
-        provision, "default_destination", lambda slug: str(tmp_path / f"EverQuest_{slug}")
-    )
+    monkeypatch.setattr(provision, "default_destination", lambda slug: str(tmp_path / f"EverQuest_{slug}"))
 
     async def fake_provision(slug, *, env, source, destination, progress=None, cancelled=None):
         calls.append(("provision", slug, env, source, destination))
@@ -914,7 +945,8 @@ def test_cli_stops_when_the_source_is_refused(cli, monkeypatch, capsys):
 def test_cli_leaves_an_already_remembered_source_alone(cli, tmp_path, monkeypatch):
     monkeypatch.setattr(provision, "clean_source", lambda: str(tmp_path / "remembered.zip"))
     main.provision_command(
-        server="lazarus", source=str(_zip(tmp_path, name="other.zip")),
+        server="lazarus",
+        source=str(_zip(tmp_path, name="other.zip")),
         destination=str(tmp_path / "new"),
     )
     assert not any(step == "remember" for step, *_rest in cli)
@@ -923,9 +955,7 @@ def test_cli_leaves_an_already_remembered_source_alone(cli, tmp_path, monkeypatc
 def test_cli_falls_back_to_the_remembered_source_and_default_folder(cli, tmp_path, monkeypatch):
     monkeypatch.setattr(provision, "clean_source", lambda: "remembered.zip")
     main.provision_command(server="lazarus", source=None, destination=None)
-    assert cli[-1] == (
-        "provision", "lazarus", "EMU", "remembered.zip", str(tmp_path / "EverQuest_lazarus")
-    )
+    assert cli[-1] == ("provision", "lazarus", "EMU", "remembered.zip", str(tmp_path / "EverQuest_lazarus"))
 
 
 def test_cli_prints_the_switch_hint_and_any_notices(cli, tmp_path, monkeypatch, capsys):
@@ -954,8 +984,8 @@ def test_cli_styles_a_cancel_as_a_notice(cli, monkeypatch, capsys):
 
 def test_cli_says_when_ctrl_c_comes_too_late_to_cancel(cli, monkeypatch, capsys):
     """Only the copy can be cancelled; "Canceling…" after it would promise what won't happen."""
-    async def interrupted_while_finishing(slug, *, env, source, destination,
-                                          progress=None, cancelled=None):
+
+    async def interrupted_while_finishing(slug, *, env, source, destination, progress=None, cancelled=None):
         progress(provision.FINISHING_LABEL, None)
         signal.raise_signal(signal.SIGINT)
         return provision.ProvisionResult(Path(destination), ())
@@ -970,8 +1000,7 @@ def test_cli_says_when_ctrl_c_comes_too_late_to_cancel(cli, monkeypatch, capsys)
 
 
 def test_cli_still_cancels_when_ctrl_c_comes_during_the_copy(cli, monkeypatch, capsys):
-    async def cancelled_while_copying(slug, *, env, source, destination,
-                                      progress=None, cancelled=None):
+    async def cancelled_while_copying(slug, *, env, source, destination, progress=None, cancelled=None):
         progress("Copying", 0.5)
         signal.raise_signal(signal.SIGINT)
         assert cancelled()
@@ -985,11 +1014,10 @@ def test_cli_still_cancels_when_ctrl_c_comes_during_the_copy(cli, monkeypatch, c
     assert "Canceling" in printed and "Too late" not in printed
 
 
-def test_cli_names_the_folder_a_second_ctrl_c_leaves_without_its_server(
-        cli, tmp_path, monkeypatch, capsys):
+def test_cli_names_the_folder_a_second_ctrl_c_leaves_without_its_server(cli, tmp_path, monkeypatch, capsys):
     """Going by the folder itself: it can land before the finishing step is reported."""
-    async def stopped_as_the_folder_landed(slug, *, env, source, destination,
-                                           progress=None, cancelled=None):
+
+    async def stopped_as_the_folder_landed(slug, *, env, source, destination, progress=None, cancelled=None):
         _tree(tmp_path, GAME_FILES, name="new")
         signal.raise_signal(signal.SIGINT)
         signal.raise_signal(signal.SIGINT)
@@ -1003,8 +1031,7 @@ def test_cli_names_the_folder_a_second_ctrl_c_leaves_without_its_server(
 
 
 def test_cli_gives_no_add_hint_when_stopped_during_the_copy(cli, monkeypatch, capsys):
-    async def stopped_while_copying(slug, *, env, source, destination,
-                                    progress=None, cancelled=None):
+    async def stopped_while_copying(slug, *, env, source, destination, progress=None, cancelled=None):
         progress("Copying", 0.5)
         signal.raise_signal(signal.SIGINT)
         signal.raise_signal(signal.SIGINT)
