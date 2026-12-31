@@ -1,0 +1,7 @@
+# Formatting-only commits that git blame should skip. GitHub does this by itself.
+# Locally: git config blame.ignoreRevsFile .git-blame-ignore-revs
+
+# ruff: format everything
+8eb4bbcb9bb430cf2437e6be67fe5d853df98375
+# ruff: sort imports, drop the import heading comments
+2eb73f00f97636b84bd8409e2341a3b266a61c30
