@@ -3,6 +3,7 @@
 Defaults ship in settings.toml [DEFAULT] so delta-pruning and `config show`
 can see them.
 """
+
 import pytest
 
 from conftest import _install_settings
@@ -47,7 +48,4 @@ def test_navmesh_manifest_resolves_everywhere(tmp_path, monkeypatch, env):
 def test_emu_manifest_differs_from_live(tmp_path, monkeypatch):
     """EMU must not point at live mqmesh — its geometry is wrong for RoF2 zones."""
     settings = _install_settings(tmp_path, monkeypatch)
-    assert (
-        settings.from_env("EMU").get("NAVMESH_MANIFEST")
-        != settings.from_env("LIVE").get("NAVMESH_MANIFEST")
-    )
+    assert settings.from_env("EMU").get("NAVMESH_MANIFEST") != settings.from_env("LIVE").get("NAVMESH_MANIFEST")

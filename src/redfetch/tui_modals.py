@@ -1,15 +1,10 @@
 """App-driven modal screens."""
-# standard
+
 import asyncio
 import os
 import time
 from pathlib import Path
 
-# third-party
-from textual_fspicker import SelectDirectory
-from textual_fspicker.parts import DirectoryNavigation
-
-# textual framework
 from textual import on
 from textual.app import ComposeResult
 from textual.await_complete import AwaitComplete
@@ -18,13 +13,10 @@ from textual.content import Content
 from textual.screen import ModalScreen, ScreenResultType
 from textual.widgets import Button, Input, Label, Link, OptionList
 from textual.widgets.option_list import Option
+from textual_fspicker import SelectDirectory
+from textual_fspicker.parts import DirectoryNavigation
 
-# local
-from redfetch import config
-from redfetch import detecteq
-from redfetch import post_update
-from redfetch import processes
-from redfetch import utils
+from redfetch import config, detecteq, post_update, processes, utils
 
 
 class _TuiPostUpdate:
@@ -128,8 +120,7 @@ class MapsScreen(QuestionScreen[str | None]):
             yield Label(" and it installs too.")
         with Answers(classes="-trio"):
             for label, value in config.MAPS_CHOICES:
-                yield Button(label, variant="primary", id=f"maps_{value}",
-                             action=f"screen.dismiss('{value}')")
+                yield Button(label, variant="primary", id=f"maps_{value}", action=f"screen.dismiss('{value}')")
             yield Button("No thanks", id="maps_none", classes="-across", action="screen.dismiss")
 
 
@@ -144,8 +135,7 @@ class SourceTypeScreen(QuestionScreen[str | None]):
         yield Label("A file is a zip or an iso.", id="question_about")
         with Answers(classes="-pair"):
             yield Button("File", variant="primary", id="source_file", action="screen.dismiss('file')")
-            yield Button("Folder", variant="primary", id="source_folder",
-                         action="screen.dismiss('folder')")
+            yield Button("Folder", variant="primary", id="source_folder", action="screen.dismiss('folder')")
             yield Button("Cancel", id="source_cancel", classes="-across", action="screen.dismiss")
 
 
@@ -157,8 +147,7 @@ class EQFolderScreen(QuestionScreen[str | None]):
     HINT = "Enter picks the highlighted folder"
     DECLINED = "declined"
 
-    def __init__(self, question: str, candidates: list[detecteq.Candidate], *,
-                 can_decline: bool = False) -> None:
+    def __init__(self, question: str, candidates: list[detecteq.Candidate], *, can_decline: bool = False) -> None:
         super().__init__()
         self._question = question
         self._candidates = candidates
@@ -167,15 +156,15 @@ class EQFolderScreen(QuestionScreen[str | None]):
     def compose_question(self) -> ComposeResult:
         yield Label(self._question, id="question_title")
         yield OptionList(
-            *(Option(Content.assemble(candidate.path, "\n", (f"  {candidate.source}", "dim")),
-                     id=candidate.path)
-              for candidate in self._candidates),
+            *(
+                Option(Content.assemble(candidate.path, "\n", (f"  {candidate.source}", "dim")), id=candidate.path)
+                for candidate in self._candidates
+            ),
             compact=True,
         )
         with Answers():
             if self._can_decline:
-                yield Button("None of these", id="eq_folder_none",
-                             action=f"screen.dismiss('{self.DECLINED}')")
+                yield Button("None of these", id="eq_folder_none", action=f"screen.dismiss('{self.DECLINED}')")
             else:
                 yield Button("Cancel", id="eq_folder_cancel", action="screen.dismiss")
 
@@ -212,7 +201,5 @@ class UninstallScreen(QuestionScreen[bool]):
         yield Label("I noticed you pressed the uninstall button.", id="question_title", classes="-error")
         yield Label("Was that on purpose?", id="question_about")
         with Answers():
-            yield Button("Yes, uninstall redfetch", variant="error", id="yes_uninstall",
-                         action="screen.dismiss(True)")
-            yield Button("No, I often click things for no reason.", id="no_uninstall",
-                         action="screen.dismiss(False)")
+            yield Button("Yes, uninstall redfetch", variant="error", id="yes_uninstall", action="screen.dismiss(True)")
+            yield Button("No, I often click things for no reason.", id="no_uninstall", action="screen.dismiss(False)")

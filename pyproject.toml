@@ -95,6 +95,10 @@ check-docs = "python tests/cli_reference.py --check"
 preview = "python tests/preview.py {args}"
 preview-level1 = "python tests/preview.py --level1 {args}"
 
+[tool.hatch.envs.lint]
+detached = true
+dependencies = ["ruff>=0.17,<0.18"]
+
 [tool.hatch.envs.hatch-test]
 extra-dependencies = [
   "pytest-asyncio~=1.5",
@@ -105,3 +109,20 @@ extra-dependencies = [
 [tool.pytest.ini_options]
 asyncio_mode = "auto"
 asyncio_default_fixture_loop_scope = "function"
+
+[tool.ruff]
+line-length = 120
+src = ["src", "tests"]
+
+[tool.ruff.lint]
+select = ["A", "B", "E", "F", "I"]
+
+[tool.ruff.lint.flake8-builtins]
+# Textual widgets take id= and help=
+ignorelist = ["id", "help"]
+
+[tool.ruff.lint.per-file-ignores]
+# the first-run dialogue keeps one line per string
+"src/redfetch/config_firstrun.py" = ["E501"]
+# a lambda handed to _until() runs before its loop moves on
+"tests/*" = ["B023"]

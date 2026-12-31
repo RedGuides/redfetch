@@ -1,5 +1,5 @@
 """Download a server's own patcher program."""
-# standard
+
 import asyncio
 import glob
 import os
@@ -10,14 +10,10 @@ from pathlib import Path
 from urllib.parse import urlsplit
 from zipfile import BadZipFile, ZipFile
 
-# third-party
 import httpx
 
-# local
-from redfetch import download
-from redfetch import net
+from redfetch import download, net
 from redfetch.servers import ServerContext, is_bare_file_name
-
 
 # Work dirs live in the EQ folder, so they need a name we can recognize as ours.
 TEMP_PREFIX = ".redfetch-patcher-"
@@ -37,9 +33,7 @@ def patcher_path(ctx: ServerContext) -> Path:
     if not ctx.eqpath.strip():
         raise PatcherError(f"{ctx.label} has no EverQuest folder set.")
     if not is_bare_file_name(ctx.patcher_exe):  # a hand-edited settings file can hold anything
-        raise PatcherError(
-            f"The {ctx.label} patcher file name {ctx.patcher_exe!r} isn't a bare file name."
-        )
+        raise PatcherError(f"The {ctx.label} patcher file name {ctx.patcher_exe!r} isn't a bare file name.")
     return Path(ctx.eqpath) / ctx.patcher_exe
 
 
@@ -125,8 +119,7 @@ def _http_status_message(ctx: ServerContext, exc: httpx.HTTPStatusError) -> str:
     if status != 403 or exc.response.headers.get("server") != "cloudflare":
         return f"The {ctx.label} website returned an error ({status})."
     message = (
-        f"The {ctx.label} website is blocking your connection "
-        "(their bot protection flags some IPs — VPNs especially)."
+        f"The {ctx.label} website is blocking your connection (their bot protection flags some IPs — VPNs especially)."
     )
     if ctx.guide:
         message += f" See their setup guide: {ctx.guide}"
@@ -141,9 +134,7 @@ def _payload_root(ctx: ServerContext, payload: Path, exe_name: str) -> Path:
     found = next((p for p in payload.rglob(glob.escape(exe_name)) if p.is_file()), None)
     if found is None:
         # Verified before anything moves, so a wrong archive installs nothing at all.
-        raise PatcherError(
-            f"The {ctx.label} download didn't contain {exe_name}, so nothing was installed."
-        )
+        raise PatcherError(f"The {ctx.label} download didn't contain {exe_name}, so nothing was installed.")
     return found.parent
 
 
@@ -171,9 +162,7 @@ def _move_payload_into_place(payload: Path, eqpath: Path, exe_name: str) -> None
         destination = eqpath / source.name
         if destination.exists() and (destination.is_dir() or source.is_dir()):
             # Replacing a whole folder isn't ours to decide, and os.replace can't anyway.
-            raise PatcherError(
-                f"Can't install {source.name!r}: something with that name is already in {eqpath}."
-            )
+            raise PatcherError(f"Can't install {source.name!r}: something with that name is already in {eqpath}.")
         try:
             source.replace(destination)
         except OSError as exc:

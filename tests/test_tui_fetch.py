@@ -1,4 +1,5 @@
 """The Fetch tab, on the real app. See test_tui_app.py."""
+
 import asyncio
 import sys
 from pathlib import Path
@@ -10,11 +11,8 @@ from rich.cells import cell_len
 from textual.color import Color
 from textual.widgets import Button, Checkbox, Footer, Input, Select, Switch, TabbedContent
 
-from redfetch import config
-from redfetch import tui
-from redfetch import tui_fetch
-
-from conftest import SIZE, UPDATED, _card, _sync_returns, _tabs, _text, _until
+from conftest import SIZE, UPDATED, _card, _settle, _sync_returns, _tabs, _text, _until
+from redfetch import config, tui, tui_fetch
 
 NAMES = ("Very Vanilla MQ Live", "rgmercs", "Brewall's EverQuest Maps")
 
@@ -35,7 +33,7 @@ async def test_the_card_fits_its_window(app, size):
             rows.insert(0, "#account_label")
         for count in (3, 12):
             app.update_count = count
-            await pilot.pause()
+            await _settle(pilot)
             assert _card(app)[0] == f"{count} updates ready for RoF2"
             for row in rows:
                 widget = app.query_one(row)
@@ -53,17 +51,20 @@ async def test_the_card_fits_its_window(app, size):
             assert card.region.bottom == app.query_one(Footer).region.y
 
 
-@pytest.mark.parametrize("size, layout, tabs", [
-    ((64, 18), "card", "Fetch|Log|Shortcuts|Servers|Settings"),
-    ((64, 40), "stack", "Fetch|Log|Servers|Settings"),
-    ((142, 13), "flat", "Fetch|Log|Servers|Settings"),
-    ((118, 18), "low", "Fetch|Log|Servers|Settings"),
-    ((200, 20), "low", "Fetch|Log|Servers|Settings"),
-    ((94, 25), "columns", "Fetch|Log|Servers|Settings"),
-    ((120, 30), "columns", "Fetch|Log|Servers|Settings"),
-    ((160, 45), "full", "Fetch|Servers|Settings"),
-    ((100, 58), "full", "Fetch|Servers|Settings"),
-])
+@pytest.mark.parametrize(
+    "size, layout, tabs",
+    [
+        ((64, 18), "card", "Fetch|Log|Shortcuts|Servers|Settings"),
+        ((64, 40), "stack", "Fetch|Log|Servers|Settings"),
+        ((142, 13), "flat", "Fetch|Log|Servers|Settings"),
+        ((118, 18), "low", "Fetch|Log|Servers|Settings"),
+        ((200, 20), "low", "Fetch|Log|Servers|Settings"),
+        ((94, 25), "columns", "Fetch|Log|Servers|Settings"),
+        ((120, 30), "columns", "Fetch|Log|Servers|Settings"),
+        ((160, 45), "full", "Fetch|Servers|Settings"),
+        ((100, 58), "full", "Fetch|Servers|Settings"),
+    ],
+)
 async def test_a_bigger_window_adds_to_fetch(app, size, layout, tabs):
     """The count drawn big, the box for one resource and the shortcuts, with nothing cut off
     and nothing to scroll. Under the card the shortcuts are in two columns. Beside it they are
@@ -128,8 +129,12 @@ async def test_resizing_moves_things_without_rebuilding_them(app, monkeypatch):
     hold = asyncio.Event()
 
     async def run(self, resource_ids=None):
-        for event in (("total", 3, None), ("start", "1", NAMES[0]), ("done", "1", "downloaded"),
-                      ("start", "2", NAMES[1])):
+        for event in (
+            ("total", 3, None),
+            ("start", "1", NAMES[0]),
+            ("done", "1", "downloaded"),
+            ("start", "2", NAMES[1]),
+        ):
             self._show_sync_progress(event)
         print("needle")
         await hold.wait()
@@ -167,8 +172,7 @@ async def test_resizing_moves_things_without_rebuilding_them(app, monkeypatch):
             assert app.query_one("#update_watched") is button
 
             assert any(worker.group == "update_group" and worker.is_running for worker in app.workers)
-            assert _card(app) == (
-                f"Updating {done + 1} of 3", named, f"{100 * done // 3}%", "Stop 🛑")
+            assert _card(app) == (f"Updating {done + 1} of 3", named, f"{100 * done // 3}%", "Stop 🛑")
             assert filled(button) == round(button.size.width * done / 3)
             assert all("needle" in log.lines for log in logs)
             assert bool(app.query_one("#log_band").region) is (layout == "full")
@@ -238,8 +242,7 @@ async def test_changing_what_there_is_to_fetch_forgets_the_count(app, tmp_path, 
         await pilot.pause()
         app.query_one(TabbedContent).active = "settings"
         await pilot.pause()
-        changes = [app.query_one(f"#{switch}", Switch).toggle
-                   for switch in ("navmesh", "ui_downloads", "staff_picks")]
+        changes = [app.query_one(f"#{switch}", Switch).toggle for switch in ("navmesh", "ui_downloads", "staff_picks")]
         changes.append(lambda: setattr(app.query_one("#eq_maps", Select), "value", "all"))
         changes.append(app.action_reset_downloads)
         changes.append(update_one)  # it may have been one of those waiting
@@ -333,8 +336,7 @@ async def test_the_glow_never_flips_the_buttons_text(app, theme):
 
 def _cells(strip):
     """A rendered line as one (character, style) for each cell."""
-    return [(char, segment.style) for segment in strip for char in segment.text
-            for _ in range(cell_len(char))]
+    return [(char, segment.style) for segment in strip for char in segment.text for _ in range(cell_len(char))]
 
 
 async def test_the_button_fills_as_the_update_goes(app, monkeypatch):
@@ -380,6 +382,7 @@ async def test_the_card_names_each_download_as_it_finishes(app):
     """Six download at once, and a seventh starts when the first of them finishes. The line
     under the count ticks off the one that just finished, or crosses off one that failed.
     With one left, it says which one the update is waiting on. Nav meshes have no names."""
+
     def after(*events):
         for event in events:
             app._show_sync_progress(event)
@@ -417,31 +420,49 @@ async def test_fetch_names_the_server_being_set_up(app, monkeypatch, label, name
     monkeypatch.setattr(tui.provision, "provision", provision)
     async with app.run_test(size=SIZE) as pilot:
         await pilot.pause()
-        app.provision_server({
-            "slug": "takp", "label": label, "source": "D:/rof2.zip", "destination": "D:/EQ",
-            "patcher_url": "", "patcher_exe": ""})
+        app.provision_server(
+            {
+                "slug": "takp",
+                "label": label,
+                "source": "D:/rof2.zip",
+                "destination": "D:/EQ",
+                "patcher_url": "",
+                "patcher_exe": "",
+            }
+        )
         await _until(pilot, lambda: app.provision_running)
         await pilot.pause()
-        assert _card(app)[:2] == (
-            f"Setting up {named}", "Wait for the server setup on Servers to finish.")
+        assert _card(app)[:2] == (f"Setting up {named}", "Wait for the server setup on Servers to finish.")
         assert app.query_one("#update_watched", Button).disabled
         ready.set()
         await _until(pilot, lambda: not app.provision_running)
 
 
-@pytest.mark.parametrize("size, patch, interface, nothing, setup", [
-    ((40, 10), "VV MQ is down for the patch 💔", "Stop it with Ctrl+R to update here.",
-     "Turn on maps, or watch a UI.", "Wait for it to finish on Servers."),
-    ((64, 18), "Very Vanilla MQ is down for the patch 💔",
-     "Update from redguides.com, or stop it with Ctrl+R.",
-     "Turn on maps in Settings or watch a UI on RedGuides.",
-     "Wait for the server setup on Servers to finish."),
-])
+@pytest.mark.parametrize(
+    "size, patch, interface, nothing, setup",
+    [
+        (
+            (40, 10),
+            "VV MQ is down for the patch 💔",
+            "Stop it with Ctrl+R to update here.",
+            "Turn on maps, or watch a UI.",
+            "Wait for it to finish on Servers.",
+        ),
+        (
+            (64, 18),
+            "Very Vanilla MQ is down for the patch 💔",
+            "Update from redguides.com, or stop it with Ctrl+R.",
+            "Turn on maps in Settings or watch a UI on RedGuides.",
+            "Wait for the server setup on Servers to finish.",
+        ),
+    ],
+)
 async def test_a_narrow_card_says_it_in_fewer_words(app, size, patch, interface, nothing, setup):
     """Four lines were drawn at 64 wide and are longer than the 36 cells the card has at 40.
     Cut short, two of them lost the link they end on."""
     async with app.run_test(size=size) as pilot:
         await pilot.pause()
+
         async def card(**state):
             for attr, value in state.items():
                 setattr(app, attr, value)
@@ -454,8 +475,7 @@ async def test_a_narrow_card_says_it_in_fewer_words(app, size, patch, interface,
 
         assert (await card(mq_down=True))[0] == patch
         assert await card(trouble="no_connection") == ("Can't reach RedGuides", "Check your connection.")
-        assert await card(trouble="server_error") == (
-            "RedGuides is having trouble", "Try again in a few minutes.")
+        assert await card(trouble="server_error") == ("RedGuides is having trouble", "Try again in a few minutes.")
         assert (await card(interface_running=True))[1] == interface
         app.update_count = 0
         assert (await card(nothing_installed=True))[1] == nothing

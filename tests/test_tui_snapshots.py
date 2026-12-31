@@ -10,6 +10,7 @@ The other TUI tests say what the app does; these only say what it draws. So ever
 is of the same made-up PC wherever the tests run: Windows, RoF2 with two servers set
 up, the preview's account and downloads, the same folders, and nothing that moves.
 """
+
 from pathlib import Path
 from types import SimpleNamespace
 from typing import NamedTuple
@@ -18,16 +19,17 @@ import pytest
 from textual.widgets import Button, Input, OptionList, TabbedContent
 
 import preview
-from redfetch import config
-from redfetch import detecteq
-from redfetch import tui
-from redfetch import tui_fetch
-from redfetch import tui_modals
-from redfetch import tui_servers
-from redfetch import tui_settings
-from redfetch import tui_widgets
-
-from conftest import EMU_HOST, _client_folder, _install_macroquest, _install_settings, _pe_bytes, _until
+from conftest import (
+    EMU_HOST,
+    _client_folder,
+    _install_macroquest,
+    _install_settings,
+    _listen,
+    _pe_bytes,
+    _settle,
+    _until,
+)
+from redfetch import config, detecteq, tui, tui_fetch, tui_modals, tui_servers, tui_settings, tui_widgets
 
 HOME = "C:\\Users\\Redbot"  # what the shots call the test's temporary folder
 
@@ -41,7 +43,9 @@ def _pc(tmp_path, monkeypatch):
     grind = _client_folder(tmp_path, "EverQuest_thegrind", EMU_HOST)
     (tmp_path / "RoF2.zip").write_bytes(b"PK")
     _install_settings(
-        tmp_path, monkeypatch, current_env="EMU",
+        tmp_path,
+        monkeypatch,
+        current_env="EMU",
         local_toml=(
             f"[DEFAULT]\nDOWNLOAD_FOLDER = '{tmp_path / 'Downloads'}'\n"
             f"[EMU]\nCLEAN_SOURCE = '{tmp_path / 'RoF2.zip'}'\nAUTO_RUN_VVMQ = 'always'\n"
@@ -77,11 +81,14 @@ def _app(tmp_path, monkeypatch, level_2):
     # A path is cut to fit its row, so the temporary folder is shown under one name and length.
     path_tail = tui_widgets.path_tail
     monkeypatch.setattr(
-        tui_widgets, "path_tail",
-        lambda path, width: path_tail(path.replace(str(tmp_path), HOME).replace("/", "\\"), width))
+        tui_widgets,
+        "path_tail",
+        lambda path, width: path_tail(path.replace(str(tmp_path), HOME).replace("/", "\\"), width),
+    )
 
     app = tui.Redfetch()
     app.animation_level = "none"
+    _listen(app)
     return app
 
 
@@ -91,6 +98,7 @@ def _app(tmp_path, monkeypatch, level_2):
 def tab(name):
     def show(app):
         app.query_one(TabbedContent).active = name
+
     return show
 
 
@@ -99,12 +107,14 @@ def press(selector):
         button = app.screen.query_one(selector, Button)
         button.active_effect_duration = 0  # a pressed button flashes, which the shot might catch
         button.press()
+
     return pressed
 
 
 def focus(selector):
     def focused(app):
         app.screen.query_one(selector).focus()
+
     return focused
 
 
@@ -112,12 +122,14 @@ def highlight(slug):
     def highlighted(app):
         servers = app.query_one("#server_list", OptionList)
         servers.highlighted = servers.get_option_index(slug)
+
     return highlighted
 
 
 def ask(question):
     def asked(app):
         app.push_screen(question())
+
     return asked
 
 
@@ -155,8 +167,7 @@ def setting_up(app):
 
 
 FOUND = [
-    detecteq.Candidate(
-        r"C:\Users\Public\Daybreak Game Company\Installed Games\EverQuest", detecteq.INSTALLED, False),
+    detecteq.Candidate(r"C:\Users\Public\Daybreak Game Company\Installed Games\EverQuest", detecteq.INSTALLED, False),
     detecteq.Candidate(r"D:\Games\EverQuest", detecteq.RUNNING, False),
 ]
 QUESTIONS = {
@@ -165,7 +176,8 @@ QUESTIONS = {
     "maps": tui_modals.MapsScreen,
     "rof2-copy": tui_modals.SourceTypeScreen,
     "everquest-folder": lambda: tui_modals.EQFolderScreen(
-        "Is one of these your RoF2 EverQuest folder?", FOUND, can_decline=True),
+        "Is one of these your RoF2 EverQuest folder?", FOUND, can_decline=True
+    ),
     "uninstall": tui_modals.UninstallScreen,
     "rename": lambda: tui_servers.RenameServerScreen("thegrind"),
     "reset": lambda: tui_servers.ConfirmDeleteServerScreen("Project Lazarus", known=True, is_active=True),
@@ -220,11 +232,12 @@ def test_look(shot, snap_compare, tmp_path, monkeypatch):
         await _until(pilot, lambda: app.update_count is not None)
         for step in shot.steps:
             step(app)
-            await pilot.pause()
+            await _settle(pilot)
         for box in app.screen.query(Input):
             box.cursor_blink = False
         if shot.hover:
             app.screen.query_one(shot.hover).tooltip = None  # or it might pop up in the shot
             await pilot.hover(shot.hover)
+        await _settle(pilot)
 
     assert snap_compare(app, terminal_size=shot.size, run_before=settle)

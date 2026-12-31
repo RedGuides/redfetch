@@ -1,9 +1,8 @@
 """The Servers tab and its rename and remove dialogs."""
-# standard
+
 from typing import NamedTuple
 from urllib.parse import urlsplit
 
-# textual framework
 from textual import events, on
 from textual.app import ComposeResult
 from textual.containers import HorizontalGroup, VerticalGroup, VerticalScroll
@@ -12,19 +11,19 @@ from textual.message import Message
 from textual.widgets import Button, Input, Label, OptionList, ProgressBar
 from textual.widgets.option_list import Option
 
-# local
-from redfetch import config
-from redfetch import detecteq
-from redfetch import laa
-from redfetch import patcher
-from redfetch import provision
-from redfetch import servers
-from redfetch import shortcuts
-from redfetch import utils
+from redfetch import config, detecteq, laa, patcher, provision, servers, shortcuts, utils
 from redfetch.tui_modals import Answers, FolderPicker, QuestionScreen
 from redfetch.tui_server_setup import CUSTOM_SERVER_ID, ServerSetup
 from redfetch.tui_widgets import (
-    BARE_SETUP_ID, BUSY_MESSAGE, SNUG, Check, FolderValue, HintLine, Notice, Setting, StatusValue,
+    BARE_SETUP_ID,
+    BUSY_MESSAGE,
+    SNUG,
+    Check,
+    FolderValue,
+    HintLine,
+    Notice,
+    Setting,
+    StatusValue,
     folder_setting,
 )
 
@@ -41,10 +40,20 @@ class Look(NamedTuple):
 
 # Pass names as markup variables so brackets stay literal.
 LOOKS = {
-    "active": Look("[$text-success]●[/] $label", "playing", "● Playing here",
-                   "$text-success on $success-muted", "This is the active server."),
-    "ready": Look("○ $label", "$todo to do", "$todo to do",
-                  "$text-warning on $warning-muted", "Enter switches to the highlighted server."),
+    "active": Look(
+        "[$text-success]●[/] $label",
+        "playing",
+        "● Playing here",
+        "$text-success on $success-muted",
+        "This is the active server.",
+    ),
+    "ready": Look(
+        "○ $label",
+        "$todo to do",
+        "$todo to do",
+        "$text-warning on $warning-muted",
+        "Enter switches to the highlighted server.",
+    ),
     "no_folder": Look("○ $label", "not set up"),
     "setting_up": Look("○ $label", "setting up", "Setting up"),
     "available": Look("[$text-muted]＋[/] $label"),
@@ -110,7 +119,8 @@ def patcher_button(context: servers.ServerContext, installed: bool, app) -> RowB
         wordings = ("Not installed",)
     return RowButton(
         f"Download the {context.label} patcher into its EverQuest folder.",
-        installed or not downloadable or app.server_files_busy, wordings,
+        installed or not downloadable or app.server_files_busy,
+        wordings,
     )
 
 
@@ -123,7 +133,8 @@ def run_patcher_button(app, playing: bool) -> RowButton:
 def eqhost_button() -> RowButton:
     found = shortcuts.openable_available(EQHOST_SHORTCUT)
     wordings = (
-        ("Which login server EverQuest uses", "Login server") if found
+        ("Which login server EverQuest uses", "Login server")
+        if found
         else ("Not in this EverQuest folder", "Not found")
     )
     return RowButton(shortcuts.openable_tooltip(EQHOST_SHORTCUT), not found, wordings)
@@ -138,10 +149,7 @@ def laa_button(context: servers.ServerContext, memory: laa.LaaStatus, app) -> Ro
     }[memory.state]
     if app.laa_enable_running and app.server_files_eqpath == context.eqpath:
         wordings = ("Turning it on…",)
-    tooltip = (
-        f"Let {context.label}'s eqgame.exe use up to 4GB of memory. "
-        f"The original is kept as {laa.BACKUP_NAME}."
-    )
+    tooltip = f"Let {context.label}'s eqgame.exe use up to 4GB of memory. The original is kept as {laa.BACKUP_NAME}."
     off = app.server_files_busy or memory.state is not laa.LaaState.OFF
     return RowButton(tooltip, off, wordings)
 
@@ -175,8 +183,7 @@ def ready_row(slug: str, label: str, eqpath: str, env: str) -> ServerRow:
     return row._replace(todo=checks.count(False))
 
 
-def server_rows(env: str, eq_path: str, setting_up: str,
-                label: str) -> tuple[list[ServerRow], list[ServerRow]]:
+def server_rows(env: str, eq_path: str, setting_up: str, label: str) -> tuple[list[ServerRow], list[ServerRow]]:
     """Group the client's servers into configured and available entries.
 
     The bare setup comes first. Include in-progress setups before they're saved.
@@ -250,8 +257,7 @@ def panel_about(row: ServerRow, checks: Checks, making: bool) -> str:
 class ServerList(OptionList):
     rows: dict[str, ServerRow] = {}
 
-    def show(self, yours: list[ServerRow], addable: list[ServerRow], opening: str, *,
-             stay: bool) -> None:
+    def show(self, yours: list[ServerRow], addable: list[ServerRow], opening: str, *, stay: bool) -> None:
         """Rebuild the list, falling back to `opening` if the selection can't be kept."""
         previous = self.highlighted_option.id if stay else None
         self.rows = {row.slug: row for row in (*yours, *addable)}
@@ -303,8 +309,11 @@ class ServersTab(VerticalScroll):
 
     def compose(self) -> ComposeResult:
         yield Notice(
-            "DirectX 9 wasn't detected, which EverQuest needs.", "Get it from Microsoft",
-            utils.DX9_INSTALLER_URL, utils.dismiss_dx9_notice, id="dx9_notice",
+            "DirectX 9 wasn't detected, which EverQuest needs.",
+            "Get it from Microsoft",
+            utils.DX9_INSTALLER_URL,
+            utils.dismiss_dx9_notice,
+            id="dx9_notice",
         )
         with HorizontalGroup(id="servers_body"):
             with VerticalGroup(id="server_browser"):
@@ -321,7 +330,10 @@ class ServersTab(VerticalScroll):
                 yield ServerSetup()
                 with VerticalGroup(id="server_rows"):
                     yield folder_setting(
-                        "EverQuest folder", "server_eq_path", row=Check, short="EverQuest",
+                        "EverQuest folder",
+                        "server_eq_path",
+                        row=Check,
+                        short="EverQuest",
                         about="This server's folder, the one with eqgame.exe.",
                         tooltip="This server's EverQuest folder, the one with eqgame.exe.",
                     )
@@ -330,28 +342,41 @@ class ServersTab(VerticalScroll):
                     run = Button("Run 🩹", id="server_run_patcher", compact=True)
                     run.hint = PATCHER_SHORTCUT.tooltip
                     yield Check(
-                        "Patcher", StatusValue(id="patcher_status"), get, run,
-                        id="patcher_row", classes="-status",
+                        "Patcher",
+                        StatusValue(id="patcher_status"),
+                        get,
+                        run,
+                        id="patcher_row",
+                        classes="-status",
                     )
                     allow = Button("Allow", id="server_laa", variant="warning", compact=True)
                     allow.hint = "Let eqgame.exe use up to 4GB of memory."
                     yield Check(
-                        "4GB memory", StatusValue(id="laa_status"), allow,
-                        id="laa_row", classes="-status",
+                        "4GB memory",
+                        StatusValue(id="laa_status"),
+                        allow,
+                        id="laa_row",
+                        classes="-status",
                     )
                     yield Check(
-                        "eqhost.txt", StatusValue(id="eqhost_status"),
+                        "eqhost.txt",
+                        StatusValue(id="eqhost_status"),
                         Button("Open", id="server_eqhost", compact=True),
-                        id="eqhost_row", classes="-status",
+                        id="eqhost_row",
+                        classes="-status",
                     )
                     yield Check(
-                        "Setup guide", StatusValue(id="guide_status"),
+                        "Setup guide",
+                        StatusValue(id="guide_status"),
                         Button("↗ Open", id="server_guide", compact=True),
-                        id="guide_row", classes="-status",
+                        id="guide_row",
+                        classes="-status",
                     )
                 with ServerFoot():
                     yield Button(
-                        "Rename", id="server_rename", compact=True,
+                        "Rename",
+                        id="server_rename",
+                        compact=True,
                         tooltip="Give this server another short name.",
                     )
                     remove = Button("Remove", id="server_delete", compact=True)
@@ -362,7 +387,9 @@ class ServersTab(VerticalScroll):
                         # markup=False: the labels quote server names and paths.
                         yield Label("", id="provision_status", markup=False)
                         yield ProgressBar(
-                            total=1.0, show_percentage=False, show_eta=False,
+                            total=1.0,
+                            show_percentage=False,
+                            show_eta=False,
                             id="provision_progress",
                         )
                         yield Button("Cancel", id="provision_cancel", compact=True)
@@ -370,9 +397,17 @@ class ServersTab(VerticalScroll):
         yield HintLine()
 
     def on_mount(self) -> None:
-        for attr in ("is_updating", "interface_running", "current_env", "active_server",
-                     "eq_path", "provision_running", "provision_cancellable",
-                     "patcher_install_running", "laa_enable_running"):
+        for attr in (
+            "is_updating",
+            "interface_running",
+            "current_env",
+            "active_server",
+            "eq_path",
+            "provision_running",
+            "provision_cancellable",
+            "patcher_install_running",
+            "laa_enable_running",
+        ):
             self.watch(self.app, attr, self._recompute, init=False)
         self._recompute()
 
@@ -450,8 +485,7 @@ class ServersTab(VerticalScroll):
         add.label = "‹ Your servers" if self._adding else "＋ Add"
         add.refresh(layout=True)  # Resize the button to fit the new label.
         add.tooltip = (
-            "Back to the servers you've set up." if self._adding
-            else "Set up a known RoF2 server, or add your own."
+            "Back to the servers you've set up." if self._adding else "Set up a known RoF2 server, or add your own."
         )
         context = row_context(row, env)
         playing, offered = row.state == "active", row.state in NOT_SET_UP
@@ -477,7 +511,7 @@ class ServersTab(VerticalScroll):
         description.update(about)
         description.set_class(not about, "-empty")
 
-        for name, done in zip(("server_eq_path", "patcher", "laa"), checks):
+        for name, done in zip(("server_eq_path", "patcher", "laa"), checks, strict=True):
             self.query_one(f"#{name}_row", Check).done = done
         self.query("#server_eq_path_row, #laa_row").set(display=not offered)
         self.query_one("#patcher_row").display = not offered and checks.patcher is not None
@@ -513,7 +547,8 @@ class ServersTab(VerticalScroll):
         delete.variant = "default" if known else "error"
         delete.tooltip = (
             "Forget this server's settings. Nothing on disk is deleted."
-            if known else "Remove this server from settings. Nothing on disk is deleted."
+            if known
+            else "Remove this server from settings. Nothing on disk is deleted."
         )
         app.hints_changed_signal.publish(None)
 
@@ -653,6 +688,7 @@ class ServersTab(VerticalScroll):
         label = servers.server_label(slug, env)
         known = servers.is_known_server(slug, env)
         is_active = servers.get_active_server(env) == slug
+
         def done(confirmed: bool | None) -> None:
             if not confirmed or self._busy():
                 return
@@ -661,17 +697,15 @@ class ServersTab(VerticalScroll):
             except ValueError as exc:
                 self.app.notify(str(exc), severity="error", markup=False)
                 return
-            message = (
-                f"{label} reset; it's back under Add a server."
-                if known else f"{label} removed."
-            )
+            message = f"{label} reset; it's back under Add a server." if known else f"{label} removed."
             if is_active:
                 message += f" Now on {config.BARE_SERVER_LABEL}."
             self.app.notify(message, markup=False)
             self.app.load_env_state()
 
         self.app.push_screen(
-            ConfirmDeleteServerScreen(label, known=known, is_active=is_active), done,
+            ConfirmDeleteServerScreen(label, known=known, is_active=is_active),
+            done,
         )
 
 

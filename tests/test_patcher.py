@@ -1,4 +1,5 @@
 """Patcher bootstrap: exe-name validation, the download routes, and failure shapes."""
+
 import inspect
 import io
 import os
@@ -9,13 +10,13 @@ import pytest
 
 from redfetch import download, net, patcher, servers
 
-
 URL_ZIP = "https://laz.example.test/lazarus-patcher-windows.zip"
 URL_EXE = "https://laz.example.test/patcher.exe"
 EXE = "LazarusPatcherCLI.exe"
 
 
 # --- fixtures ----------------------------------------------------------------
+
 
 def _ctx(tmp_path, *, url=URL_ZIP, exe=EXE, guide="https://laz.example.test/guide", eqpath=None):
     return servers.ServerContext(
@@ -44,7 +45,7 @@ def _zip_with_a_corrupt_member() -> bytes:
     with zipfile.ZipFile(io.BytesIO(bytes(raw))) as archive:
         info = archive.getinfo(EXE)
     start = info.header_offset + 30 + len(EXE)  # past the local file header
-    raw[start:start + 8] = b"\x00" * 8
+    raw[start : start + 8] = b"\x00" * 8
     return bytes(raw)
 
 
@@ -74,6 +75,7 @@ def _work_dirs(tmp_path):
 
 # --- exe name validation --------------------------------------------------------
 
+
 async def test_a_stored_name_that_isnt_bare_is_refused_at_install(tmp_path, monkeypatch):
     """A hand-edited settings file skips the add-server checks, so install checks again."""
     requests = _serve(monkeypatch, lambda r: httpx.Response(200))
@@ -83,6 +85,7 @@ async def test_a_stored_name_that_isnt_bare_is_refused_at_install(tmp_path, monk
 
 
 # --- gates ---------------------------------------------------------------------
+
 
 def test_has_download_needs_both_url_and_exe(tmp_path):
     assert patcher.has_download(_ctx(tmp_path)) is True
@@ -119,6 +122,7 @@ async def test_install_rejects_a_missing_eq_folder(tmp_path, monkeypatch):
 
 
 # --- the zip route ---------------------------------------------------------------
+
 
 async def test_zip_installs_payload_into_the_eq_folder(tmp_path, monkeypatch):
     payload = _zip_bytes({EXE: b"MZ-patcher", "readme.txt": b"hello"})
@@ -260,9 +264,7 @@ async def test_install_overwrites_leftovers_from_a_partial_move(tmp_path, monkey
 
 async def test_zip_with_a_nested_folder_installs_it(tmp_path, monkeypatch):
     """Custom servers may ship a structured archive; both bundled ones are flat."""
-    _serve(monkeypatch, lambda r: httpx.Response(
-        200, content=_zip_bytes({EXE: b"MZ", "resources/data.txt": b"x"})
-    ))
+    _serve(monkeypatch, lambda r: httpx.Response(200, content=_zip_bytes({EXE: b"MZ", "resources/data.txt": b"x"})))
 
     await _install(_ctx(tmp_path))
 
@@ -298,6 +300,7 @@ async def test_a_wrapped_exe_with_brackets_in_its_name_is_found(tmp_path, monkey
 
 async def test_an_unwritable_eq_folder_is_reported(tmp_path, monkeypatch):
     """install() promises a PatcherError for every failure — mkdtemp included."""
+
     def refuse(*args, **kwargs):
         raise PermissionError(13, "access is denied")
 
@@ -315,15 +318,14 @@ def test_the_unpack_thread_owns_its_work_dir(tmp_path):
     (work_dir / "payload").mkdir(parents=True)
 
     with pytest.raises(patcher.PatcherError):
-        patcher._unpack_and_clean(
-            _ctx(tmp_path), work_dir / "missing.zip", work_dir, tmp_path / EXE
-        )
+        patcher._unpack_and_clean(_ctx(tmp_path), work_dir / "missing.zip", work_dir, tmp_path / EXE)
 
     assert not work_dir.exists()
 
 
 async def test_a_download_that_reports_failure_is_surfaced(tmp_path, monkeypatch):
     """download_file_async returns False (not raises) for a locked target or bad md5."""
+
     async def reports_failure(client, url, path, expected_md5=None):
         return False
 
@@ -385,6 +387,7 @@ async def test_stale_work_dirs_are_swept_and_nothing_else(tmp_path, monkeypatch)
 
 # --- the bare-exe route -----------------------------------------------------------
 
+
 async def test_bare_exe_url_downloads_straight_to_the_folder(tmp_path, monkeypatch):
     requests = _serve(monkeypatch, lambda r: httpx.Response(200, content=b"MZ-direct"))
 
@@ -423,6 +426,7 @@ def test_zip_route_is_chosen_from_the_url_path(url, expect_zip):
 
 
 # --- failure messages ---------------------------------------------------------------
+
 
 async def test_403_blames_the_server_and_links_its_guide(tmp_path, monkeypatch):
     requests = _serve(

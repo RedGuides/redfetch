@@ -1,32 +1,27 @@
 """The Settings tab."""
-# standard
+
 import sys
 from pathlib import Path
 
-# third-party
 from rich.cells import cell_len
-
-# textual framework
 from textual import events, on, work
 from textual.app import ComposeResult
 from textual.containers import HorizontalGroup, VerticalGroup, VerticalScroll
 from textual.content import Content
 from textual.widgets import Button, Checkbox, Label, Link, Select, Switch
 
-# local
-from redfetch import config
-from redfetch import desktop_shortcut
-from redfetch import navmesh
-from redfetch import net
-from redfetch import provision
-from redfetch import servers
-from redfetch import shortcuts
-from redfetch import utils
+from redfetch import config, desktop_shortcut, navmesh, net, provision, servers, shortcuts, utils
 from redfetch.tui_modals import FolderPicker
 from redfetch.tui_widgets import (
-    CHECKBOX_CELLS, SNUG, FolderValue, HintLine, Setting, folder_setting, level_words, pick_clean_source,
+    CHECKBOX_CELLS,
+    SNUG,
+    FolderValue,
+    HintLine,
+    Setting,
+    folder_setting,
+    level_words,
+    pick_clean_source,
 )
-
 
 # Switch ID -> (config key, label)
 SWITCH_SETTINGS = {
@@ -74,22 +69,15 @@ LOCKED = (
 )
 # id, link text, name in the command palette, URL, tooltip
 ACCOUNT_LINKS = (
-    ("btn_watched", "Watched 👀", "Watched resources", utils.WATCHED_URL,
-     "Manage the resources you're watching."),
-    ("btn_licensed", "Licenses 🎫", "Licensed resources",
-     f"{net.BASE_URL}/resources/market-place-user/licenses", "Manage your purchased resources."),
-    ("btn_account", "Membership 🧾", "Membership", f"{net.BASE_URL}/amember-sso/?to=member",
-     "Manage your RedGuides level 2 subscription."),
+    ("btn_watched", "Watched 👀", "Watched resources", utils.WATCHED_URL, "Manage the resources you're watching."),
+    ("btn_licensed", "Licenses 🎫", "Licensed resources", utils.LICENSES_URL, "Manage your purchased resources."),
+    ("btn_account", "Membership 🧾", "Membership", utils.MEMBER_URL, "Manage your RedGuides level 2 subscription."),
 )
 
 
 def get_staff_pick_ids_for_env(env: str) -> list[str]:
     specials = config.settings.from_env(env).SPECIAL_RESOURCES
-    return [
-        rid
-        for rid, details in specials.items()
-        if isinstance(details, dict) and details.get("staff_pick", False)
-    ]
+    return [rid for rid, details in specials.items() if isinstance(details, dict) and details.get("staff_pick", False)]
 
 
 def staff_picks_enabled(env: str) -> bool:
@@ -133,7 +121,9 @@ class SettingsTab(VerticalScroll):
             detect.hint = "Look for EverQuest on this PC."
             buttons.append(detect)
         return folder_setting(
-            "EverQuest", "eq_path", *buttons,
+            "EverQuest",
+            "eq_path",
+            *buttons,
             tooltip="The EverQuest folder, the one with eqgame.exe.",
         )
 
@@ -171,21 +161,22 @@ class SettingsTab(VerticalScroll):
             if not server_scoped:
                 yield self._eq_folder()
             yield folder_setting(
-                "Very Vanilla MQ", "vvmq_path",
+                "Very Vanilla MQ",
+                "vvmq_path",
                 Button(
-                    "Default", id="default_vvmq_path", compact=True,
+                    "Default",
+                    id="default_vvmq_path",
+                    compact=True,
                     tooltip="Go back to the default. Nothing is moved or deleted.",
                 ),
                 short="VV MQ",
                 about="Your MacroQuest folder",
-                tooltip=(
-                    "The default should be fine, but if you already have a MQ "
-                    "install you can select that here."
-                ),
+                tooltip="The default should be fine, but if you already have a MQ install you can select that here.",
                 help=VVMQ_HELP,
             )
             yield folder_setting(
-                "Downloads", "dl_path",
+                "Downloads",
+                "dl_path",
                 about="Holds Very Vanilla MQ, MySEQ and other software",
                 tooltip=(
                     "The base download folder, which by default will contain "
@@ -193,9 +184,13 @@ class SettingsTab(VerticalScroll):
                 ),
             )
             yield folder_setting(
-                "RoF2 copy", "clean_source",
+                "RoF2 copy",
+                "clean_source",
                 about="Your clean copy of EverQuest RoF2",
-                tooltip="Your clean copy of EverQuest RoF2: a zip, an iso, a DVD drive or a folder that no server has patched.",
+                tooltip=(
+                    "Your clean copy of EverQuest RoF2: a zip, an iso, a DVD drive or a folder "
+                    "that no server has patched."
+                ),
                 help=CLEAN_SOURCE_HELP,
             )
         with VerticalGroup(classes="settings_section") as section:
@@ -222,10 +217,7 @@ class SettingsTab(VerticalScroll):
                 Switch(id="myseq", value=myseq_enabled(env)),
                 id="myseq_row",
                 about="A real-time map viewer",
-                tooltip=(
-                    "Adds MySEQ to your 'special resources', with maps and offsets "
-                    "for your selected client."
-                ),
+                tooltip="Adds MySEQ to your 'special resources', with maps and offsets for your selected client.",
             )
             yield Setting(
                 "Staff picks",
@@ -261,10 +253,7 @@ class SettingsTab(VerticalScroll):
                 "Download cache",
                 Button("Clear", id="reset_downloads", compact=True, action="app.reset_downloads"),
                 about="Clearing it re-downloads everything next update",
-                tooltip=(
-                    "This clears a record of what has been downloaded. "
-                    "(it doesn't delete any actual downloads.)"
-                ),
+                tooltip="This clears a record of what has been downloaded. (it doesn't delete any actual downloads.)",
                 help=RESET_HELP,
             )
             yield Setting(
@@ -284,9 +273,17 @@ class SettingsTab(VerticalScroll):
         yield HintLine()
 
     def on_mount(self) -> None:
-        for attr in ("current_env", "active_server", "download_folder", "eq_path",
-                     "is_updating", "interface_running", "provision_running",
-                     "username", "is_level_2"):
+        for attr in (
+            "current_env",
+            "active_server",
+            "download_folder",
+            "eq_path",
+            "is_updating",
+            "interface_running",
+            "provision_running",
+            "username",
+            "is_level_2",
+        ):
             self.watch(self.app, attr, self._recompute, init=False)
         self._recompute()
 
@@ -338,8 +335,7 @@ class SettingsTab(VerticalScroll):
         self.query(".settings_section").exclude("#account_settings").set(disabled=bool(locked))
 
         if server_scoped:
-            self.query_one("#server_settings").border_title = Content(
-                servers.server_label(app.active_server, env))
+            self.query_one("#server_settings").border_title = Content(servers.server_label(app.active_server, env))
 
         self.query_one("#eq_path", FolderValue).path = env_settings.EQPATH or ""
         self.query_one("#vvmq_path", FolderValue).path = utils.get_vvmq_path()
@@ -426,7 +422,7 @@ class SettingsTab(VerticalScroll):
     def handle_myseq_changed(self, event: Switch.Changed) -> None:
         env = self.app.current_env
         myseq_id = utils.get_current_myseq_id()
-        config.update_setting(['SPECIAL_RESOURCES', myseq_id, 'opt_in'], event.value, env=env)
+        config.update_setting(["SPECIAL_RESOURCES", myseq_id, "opt_in"], event.value, env=env)
         self.app.forget_update_count()
         state = "enabled" if event.value else "disabled"
         self.app.notify(f"MySEQ for {config.ENVS[env]} is now {state}")
@@ -438,7 +434,7 @@ class SettingsTab(VerticalScroll):
         current_specials = config.settings.from_env(env).SPECIAL_RESOURCES
         for rid in get_staff_pick_ids_for_env(env):
             if current_specials[rid].get("opt_in", False) != event.value:
-                config.update_setting(['SPECIAL_RESOURCES', rid, 'opt_in'], event.value, env=env)
+                config.update_setting(["SPECIAL_RESOURCES", rid, "opt_in"], event.value, env=env)
 
         self.app.forget_update_count()
         state = "enabled" if event.value else "disabled"

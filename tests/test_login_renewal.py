@@ -6,17 +6,19 @@ import httpx
 import pytest
 from rich.text import Text
 
+from conftest import _redfetch
 from redfetch import auth, main, tui
 
-from conftest import _redfetch
 
-
-@pytest.mark.parametrize("browser_result", [
-    True,
-    False,
-    OSError("Exec format error"),
-    ValueError("No closing quotation"),
-])
+@pytest.mark.parametrize(
+    "browser_result",
+    [
+        True,
+        False,
+        OSError("Exec format error"),
+        ValueError("No closing quotation"),
+    ],
+)
 def test_manual_sign_in_link(capsys, browser_result):
     with (
         patch.object(auth.webbrowser, "open", side_effect=[browser_result]) as launch,
@@ -76,6 +78,7 @@ def _answers(status):
     def app():
         request = httpx.Request("GET", "https://www.redguides.com/community/resources-manifest")
         httpx.Response(status, request=request).raise_for_status()
+
     return app
 
 

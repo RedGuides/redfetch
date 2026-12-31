@@ -1,12 +1,13 @@
 """Tests for environment selection via --client."""
+
 import json
 from types import SimpleNamespace
 
 import pytest
 import typer
 
-from redfetch.main import Env, _apply_client_override
 from redfetch import config, main, update_status
+from redfetch.main import Env, _apply_client_override
 
 
 @pytest.fixture
@@ -22,7 +23,8 @@ def fake_config(monkeypatch):
 
     monkeypatch.setattr(config, "select_environment_in_memory", fake_select)
     monkeypatch.setattr(
-        config, "switch_environment",
+        config,
+        "switch_environment",
         lambda *a, **k: pytest.fail("--client must not persist the environment"),
     )
     return fake, selected
@@ -74,9 +76,7 @@ def test_saving_a_setting_keeps_the_client_picked_for_this_run(tmp_path, monkeyp
 
 
 def _read_status(tmp_path):
-    return json.loads(
-        (tmp_path / update_status.UPDATE_STATUS_FILENAME).read_text(encoding="utf-8")
-    )
+    return json.loads((tmp_path / update_status.UPDATE_STATUS_FILENAME).read_text(encoding="utf-8"))
 
 
 def _fake_settings(env="LIVE"):
@@ -84,15 +84,11 @@ def _fake_settings(env="LIVE"):
     calls = {"setenv": [], "validated": 0}
     settings = SimpleNamespace(ENV=env)
     settings.setenv = lambda new_env: (calls["setenv"].append(new_env), setattr(settings, "ENV", new_env))
-    settings.validators = SimpleNamespace(
-        validate=lambda: calls.__setitem__("validated", calls["validated"] + 1)
-    )
+    settings.validators = SimpleNamespace(validate=lambda: calls.__setitem__("validated", calls["validated"] + 1))
     # Nothing persisted -> reads see the settings.toml [DEFAULT] values
     # (e.g. AUTO_UPDATE on), mirrored here.
     bundled_defaults = {"AUTO_UPDATE": True}
-    settings.from_env = lambda _env: SimpleNamespace(
-        get=lambda key, default=None: bundled_defaults.get(key, default)
-    )
+    settings.from_env = lambda _env: SimpleNamespace(get=lambda key, default=None: bundled_defaults.get(key, default))
     return settings, calls
 
 
@@ -101,7 +97,8 @@ def test_select_environment_in_memory_does_not_persist(monkeypatch):
     settings, calls = _fake_settings("LIVE")
     monkeypatch.setattr(config, "settings", settings)
     monkeypatch.setattr(
-        config, "write_env_to_file",
+        config,
+        "write_env_to_file",
         lambda *a, **k: pytest.fail("select_environment_in_memory must not persist to .env"),
     )
 
@@ -154,7 +151,8 @@ def test_check_command_not_configured_writes_verdict(monkeypatch, tmp_path):
     monkeypatch.setattr(config, "DEFAULT_CONFIG_DIR", str(tmp_path))
     monkeypatch.setattr("redfetch.config_firstrun.is_configured", lambda *a, **k: False)
     monkeypatch.setattr(
-        config, "initialize_config",
+        config,
+        "initialize_config",
         lambda: pytest.fail("not-configured path must not initialize config"),
     )
 

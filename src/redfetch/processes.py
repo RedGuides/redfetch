@@ -1,7 +1,5 @@
 """Helpers for managing external processes."""
-from __future__ import annotations
 
-# standard
 import configparser
 import os
 import subprocess
@@ -11,7 +9,6 @@ import webbrowser
 from collections.abc import Sequence
 from pathlib import Path
 
-# third-party
 import psutil
 
 IS_WINDOWS = sys.platform == "win32"
@@ -90,7 +87,6 @@ def _spawned_loader_name(mq_folder: str) -> str | None:
         os.path.join(mq_folder, "config", "MacroQuest.ini"),
         os.path.join(mq_folder, "MacroQuest.ini"),
     ):
-
         parser = configparser.ConfigParser(interpolation=None, strict=False)
         try:
             parser.read(ini_path, encoding="utf-8")
@@ -133,7 +129,7 @@ def macroquest_session_running(mq_folder: str, running: set[str] | None = None) 
     return False
 
 
-_GRACEFUL_CLOSE_SEC = 3          # WM_CLOSE grace before forcing windowed apps (the loader)
+_GRACEFUL_CLOSE_SEC = 3  # WM_CLOSE grace before forcing windowed apps (the loader)
 _RESTART_LEFTOVER_GRACE_SEC = 2  # slow exits: re-check once before declaring a restart stuck
 
 # A surviving EQBCS never trips MQ's "exit the alternate loader" dialog
@@ -183,9 +179,7 @@ def _terminate_processes(procs: list[tuple[int, str]]) -> None:
 
     graceful = _post_wm_close(set(names))
     if graceful:
-        _, unclosed = psutil.wait_procs(
-            [p for p in targets if p.pid in graceful], timeout=_GRACEFUL_CLOSE_SEC
-        )
+        _, unclosed = psutil.wait_procs([p for p in targets if p.pid in graceful], timeout=_GRACEFUL_CLOSE_SEC)
         force = [p for p in targets if p.pid not in graceful] + list(unclosed)
     else:
         force = targets
@@ -220,10 +214,8 @@ def terminate_folder_processes(folder_path: str) -> None:
 def _restart_leftovers(mq_folder: str) -> list[tuple[int, str]]:
     """Processes that would block a clean relaunch: an in-folder loader copy or the
     RunFromTemp copy still alive."""
-    return (
-        _excluding(are_executables_running_in_folder(mq_folder), _LEFTOVER_IGNORE)
-        + _spawned_loader_processes(mq_folder)
-    )
+    in_folder = _excluding(are_executables_running_in_folder(mq_folder), _LEFTOVER_IGNORE)
+    return in_folder + _spawned_loader_processes(mq_folder)
 
 
 def restart_macroquest(mq_folder: str) -> None:
@@ -247,8 +239,9 @@ def restart_macroquest(mq_folder: str) -> None:
     run_executable(mq_folder, "MacroQuest.exe")
 
 
-def run_executable(folder_path: str, executable_name: str, args: Sequence[str] | None = None,
-                   *, new_console: bool = False) -> bool:
+def run_executable(
+    folder_path: str, executable_name: str, args: Sequence[str] | None = None, *, new_console: bool = False
+) -> bool:
     """Launch ``executable_name`` located in ``folder_path``. ``new_console`` is for console programs."""
     if not IS_WINDOWS:
         raise RuntimeError("Running executables is only supported on Windows.")
@@ -269,8 +262,7 @@ def run_executable(folder_path: str, executable_name: str, args: Sequence[str] |
     return True
 
 
-def run_command(command: str | Sequence[str], cwd: str | None = None,
-                *, new_console: bool = False) -> bool:
+def run_command(command: str | Sequence[str], cwd: str | None = None, *, new_console: bool = False) -> bool:
     """Launch a command that may be resolved through PATH. ``new_console`` is for console programs."""
     if isinstance(command, str):
         if not command.strip():
@@ -327,4 +319,3 @@ def open_file(folder: str, filename: str) -> str:
     except Exception:
         webbrowser.open(Path(full_path).as_uri())
         return "in your browser"
-

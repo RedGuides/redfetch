@@ -1,8 +1,7 @@
 """Server setup form."""
-# standard
+
 from pathlib import Path
 
-# textual framework
 from textual import events, on, work
 from textual.app import ComposeResult
 from textual.containers import HorizontalGroup, VerticalGroup
@@ -10,14 +9,9 @@ from textual.message import Message
 from textual.reactive import reactive
 from textual.widgets import Button, Input, Label
 
-# local
-from redfetch import detecteq
-from redfetch import patcher
-from redfetch import provision
-from redfetch import servers
+from redfetch import detecteq, patcher, provision, servers
 from redfetch.tui_modals import FolderPicker
 from redfetch.tui_widgets import BUSY_MESSAGE, Check, FolderValue, StatusValue, pick_clean_source
-
 
 CUSTOM_SERVER_ID = "__custom__"
 
@@ -38,9 +32,12 @@ class Choice(Check):
     def __init__(self, name: str, key: str, *, typed: bool = False) -> None:
         box = (Input(compact=True, select_on_focus=False),) if typed else ()
         super().__init__(
-            name, FolderValue("Not chosen", id=key), *box,
+            name,
+            FolderValue("Not chosen", id=key),
+            *box,
             Button("Choose", id=f"{key}_change", variant="warning", compact=True),
-            id=f"{key}_row", classes="-filling",
+            id=f"{key}_row",
+            classes="-filling",
         )
 
     def watch_value(self, value: str) -> None:
@@ -124,14 +121,26 @@ class ServerSetup(VerticalGroup):
         yield Choice("RoF2 copy", "setup_source")
         yield Choice("New folder", "setup_destination", typed=True)
         yield Check(
-            "Patcher", StatusValue(id="setup_patcher_status"),
+            "Patcher",
+            StatusValue(id="setup_patcher_status"),
             Button("Add", id="setup_patcher_add", compact=True),
-            id="setup_patcher_row", classes="-status",
+            id="setup_patcher_row",
+            classes="-status",
         )
-        yield Check("Patcher link", box("setup_patcher_url", "Download link (optional)"),
-                    short="Link", id="setup_patcher_url_row", classes="-filling")
-        yield Check("Patcher file", box("setup_patcher_exe", "e.g. ThePatcher.exe"),
-                    short="File", id="setup_patcher_exe_row", classes="-filling")
+        yield Check(
+            "Patcher link",
+            box("setup_patcher_url", "Download link (optional)"),
+            short="Link",
+            id="setup_patcher_url_row",
+            classes="-filling",
+        )
+        yield Check(
+            "Patcher file",
+            box("setup_patcher_exe", "e.g. ThePatcher.exe"),
+            short="File",
+            id="setup_patcher_exe_row",
+            classes="-filling",
+        )
         # markup=False: errors quote paths and typed text.
         yield Check("", Label("", id="setup_error", markup=False), id="setup_error_row", classes="-status")
         with HorizontalGroup(id="server_choices"):
@@ -259,8 +268,12 @@ class ServerSetup(VerticalGroup):
         except ValueError as exc:
             self._show_error(str(exc), self.query_one("#setup_patcher_exe_row", Check))
             return None
-        return {"slug": self.query_one("#setup_slug_row", Choice).value, "label": self.label,
-                "patcher_url": patcher_url, "patcher_exe": patcher_exe}
+        return {
+            "slug": self.query_one("#setup_slug_row", Choice).value,
+            "label": self.label,
+            "patcher_url": patcher_url,
+            "patcher_exe": patcher_exe,
+        }
 
     def watch_making(self, making: bool) -> None:
         self._clear_error()
@@ -323,8 +336,7 @@ class ServerSetup(VerticalGroup):
                 return
             self.post_message(self.Ready({**details, "eqpath": str(path)}, switch_after=not self.custom))
 
-        self.app.push_screen(
-            FolderPicker(location=Path.home(), title=f"{name}'s EverQuest folder"), callback=picked)
+        self.app.push_screen(FolderPicker(location=Path.home(), title=f"{name}'s EverQuest folder"), callback=picked)
 
     @on(Button.Pressed, "#server_make_folder")
     def handle_make_folder_pressed(self, event: Button.Pressed) -> None:
@@ -361,4 +373,5 @@ class ServerSetup(VerticalGroup):
             self._show_error(str(exc), destination_row)
             return
         self.app.provision_server(
-            {**details, "source": source, "destination": destination}, switch_after=not self.custom)
+            {**details, "source": source, "destination": destination}, switch_after=not self.custom
+        )

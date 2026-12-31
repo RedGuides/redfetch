@@ -1,8 +1,5 @@
 """Post-update launch/restart policy for completed sync runs."""
 
-from __future__ import annotations
-
-# standard
 import asyncio
 import os
 import sys
@@ -10,11 +7,7 @@ from dataclasses import dataclass
 from enum import Enum, auto
 from typing import Literal, Protocol
 
-# local
-from redfetch import config
-from redfetch import processes
-from redfetch import shortcuts
-from redfetch import utils
+from redfetch import config, processes, shortcuts, utils
 from redfetch.sync_types import SyncOutcome
 
 
@@ -29,6 +22,7 @@ ColdStartChoice = Literal["yes", "no", "always", "never"]
 
 class PostUpdateSurface(Protocol):
     """UI callbacks used by the post-update workflow."""
+
     def notify(self, message: str, *, error: bool = False) -> None: ...
     async def confirm_restart(self) -> bool: ...
     async def ask_cold_start(self) -> ColdStartChoice: ...

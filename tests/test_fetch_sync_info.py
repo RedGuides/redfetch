@@ -31,19 +31,21 @@ async def test_single_page():
     assert info is not None
     assert info.is_level_2 is True
     assert info.is_moderator is False
-    assert info.watched == {"2", "184", "1902"}          # ints coerced to str ids
+    assert info.watched == {"2", "184", "1902"}  # ints coerced to str ids
     assert info.licensed_ids == {"1902"}
-    assert info.licenses == [lic]                          # raw rows preserved for UX
+    assert info.licenses == [lic]  # raw rows preserved for UX
     assert mock.call_count == 1
 
 
 async def test_pages_until_has_more_false_and_accumulates():
     lic_a = {"resource_id": 640, "end_date": 0, "subscription": False}
     lic_b = {"resource_id": 1902, "end_date": 1767225600, "subscription": True}
-    info, mock = await _run([
-        _page([2, 184], [lic_a], has_more=True),
-        _page([1902], [lic_b], has_more=False),
-    ])
+    info, mock = await _run(
+        [
+            _page([2, 184], [lic_a], has_more=True),
+            _page([1902], [lic_b], has_more=False),
+        ]
+    )
 
     assert info.watched == {"2", "184", "1902"}
     assert info.licensed_ids == {"640", "1902"}

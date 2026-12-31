@@ -1,5 +1,5 @@
 """Read and set an exe's Large Address Aware flag, the one that lifts its 2GB cap."""
-# standard
+
 import os
 import shutil
 from contextlib import suppress
@@ -7,13 +7,9 @@ from dataclasses import dataclass
 from enum import Enum, auto
 from pathlib import Path
 
-# third-party
 import pefile
 
-# local
-from redfetch import detecteq
-from redfetch import processes
-
+from redfetch import detecteq, processes
 
 EQGAME_EXE = "eqgame.exe"
 BACKUP_NAME = "eqgame.exe.bak"
@@ -27,8 +23,8 @@ class LaaError(Exception):
 
 
 class LaaState(Enum):
-    HIDDEN = auto()     # no folder chosen yet
-    BLOCKED = auto()    # no eqgame.exe, or one that isn't readable
+    HIDDEN = auto()  # no folder chosen yet
+    BLOCKED = auto()  # no eqgame.exe, or one that isn't readable
     ON = auto()
     OFF = auto()
 
@@ -36,6 +32,7 @@ class LaaState(Enum):
 @dataclass(frozen=True, slots=True)
 class LaaStatus:
     """What the 4GB button says."""
+
     state: LaaState
     problem: str = ""
 
@@ -60,9 +57,7 @@ def status(eqpath: str) -> LaaStatus:
     if not str(eqpath).strip():
         return LaaStatus(LaaState.HIDDEN)
     if not detecteq.is_valid_eq_dir(eqpath):
-        return LaaStatus(
-            LaaState.BLOCKED, problem=f"No {EQGAME_EXE} in {eqpath}, so there's no flag to set."
-        )
+        return LaaStatus(LaaState.BLOCKED, problem=f"No {EQGAME_EXE} in {eqpath}, so there's no flag to set.")
     try:
         flagged = read_flag(os.path.join(eqpath, EQGAME_EXE))
     except LaaError as exc:

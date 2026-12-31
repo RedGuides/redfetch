@@ -92,8 +92,8 @@ def test_swap_failure_still_applies_remaining_files(tmp_path, monkeypatch):
         with pytest.raises(OSError):
             download.extract_with_structure(zf, str(dest), [])
 
-    assert (dest / "a.txt").read_bytes() == b"old-a"   # held-open file keeps old bytes
-    assert (dest / "b.txt").read_bytes() == b"new-b"   # everything swappable still applied
+    assert (dest / "a.txt").read_bytes() == b"old-a"  # held-open file keeps old bytes
+    assert (dest / "b.txt").read_bytes() == b"new-b"  # everything swappable still applied
 
 
 def test_skip_if_identical_leaves_file_untouched(tmp_path):
@@ -349,8 +349,7 @@ def test_sweep_recurses_and_removes_sidecars(tmp_path):
     (tmp_path / "plugins").mkdir()
     keep = tmp_path / "keep.dll"
     keep.write_bytes(b"x")
-    for stale in (tmp_path / "old.dll.rfold", tmp_path / "gen1.dll.rfold1",
-                  tmp_path / "plugins" / "new.dll.rfnew"):
+    for stale in (tmp_path / "old.dll.rfold", tmp_path / "gen1.dll.rfold1", tmp_path / "plugins" / "new.dll.rfnew"):
         stale.write_bytes(b"x")
         _make_stale(stale)
 
@@ -396,21 +395,24 @@ UI, LUA = "uifiles", "lua"
 STOCK = {"EQUI.xml": b"stock"}
 
 
-@pytest.mark.parametrize("name, expected", [
-    ("cannon/EQUI.xml", (UI, "cannon/EQUI.xml")),
-    ("cannon/", (UI, "cannon")),
-    ("./cannon/sub/a.tga", (UI, "cannon/sub/a.tga")),
-    ("MacroQuest/Lua/x/init.lua", (LUA, "x/init.lua")),
-    ("README.txt", None),
-    ("default/EQUI.xml", None),
-    ("Default/EQUI.xml", None),
-    ("x/../default/EQUI.xml", None),
-    ("../uifiles/README.txt", None),
-    ("/default/EQUI.xml", None),
-    ("macroquest/", None),
-    ("macroquest/lua", None),
-    ("macroquest/lua/../config/x.ini", None),
-])
+@pytest.mark.parametrize(
+    "name, expected",
+    [
+        ("cannon/EQUI.xml", (UI, "cannon/EQUI.xml")),
+        ("cannon/", (UI, "cannon")),
+        ("./cannon/sub/a.tga", (UI, "cannon/sub/a.tga")),
+        ("MacroQuest/Lua/x/init.lua", (LUA, "x/init.lua")),
+        ("README.txt", None),
+        ("default/EQUI.xml", None),
+        ("Default/EQUI.xml", None),
+        ("x/../default/EQUI.xml", None),
+        ("../uifiles/README.txt", None),
+        ("/default/EQUI.xml", None),
+        ("macroquest/", None),
+        ("macroquest/lua", None),
+        ("macroquest/lua/../config/x.ini", None),
+    ],
+)
 def test_ui_route(name, expected):
     assert download._ui_route(name, UI, LUA) == expected
 
@@ -450,8 +452,14 @@ async def test_ui_download_splits_skin_and_script(uifiles, monkeypatch, capsys):
     eq = uifiles.parent
 
     assert await download.download_install_target_async(
-        client=None, resource_id="3386", download_url="http://x", filename="res.zip", file_hash=None,
-        folder_path=str(uifiles), protected_files=[], ui_lua_path=str(eq / "lua"),
+        client=None,
+        resource_id="3386",
+        download_url="http://x",
+        filename="res.zip",
+        file_hash=None,
+        folder_path=str(uifiles),
+        protected_files=[],
+        ui_lua_path=str(eq / "lua"),
     )
 
     assert sorted(p.name for p in uifiles.iterdir()) == ["Freq_di28889", "default"]
@@ -462,15 +470,18 @@ async def test_ui_download_splits_skin_and_script(uifiles, monkeypatch, capsys):
 
 
 def test_ui_zip_skips_default_and_loose_files(uifiles, capsys):
-    _extract_ui(uifiles, {
-        "default/": b"",
-        "default/EQUI.xml": b"broken",
-        "default/sub/a.tga": b"broken",
-        "../uifiles/default/EQUI.xml": b"broken",
-        "README.txt": b"readme",
-        "LICENSE": b"license",
-        "cannon/EQUI.xml": b"cannon",
-    })
+    _extract_ui(
+        uifiles,
+        {
+            "default/": b"",
+            "default/EQUI.xml": b"broken",
+            "default/sub/a.tga": b"broken",
+            "../uifiles/default/EQUI.xml": b"broken",
+            "README.txt": b"readme",
+            "LICENSE": b"license",
+            "cannon/EQUI.xml": b"cannon",
+        },
+    )
 
     assert _default(uifiles) == STOCK
     assert sorted(p.name for p in uifiles.iterdir()) == ["cannon", "default"]
@@ -492,6 +503,7 @@ def test_ui_zip_cannot_reach_default_through_a_link(uifiles):
     for link in (uifiles / "linked", uifiles / "cannon" / "nested"):
         if sys.platform == "win32":
             import _winapi
+
             _winapi.CreateJunction(str(uifiles / "default"), str(link))  # needs no privilege, unlike a symlink
         else:
             link.symlink_to(uifiles / "default")
@@ -519,6 +531,8 @@ def test_plain_zip_keeps_default_and_loose_files(tmp_path, capsys):
         download.extract_with_structure(zf, str(dest), [])
 
     assert sorted(p.relative_to(dest).as_posix() for p in dest.rglob("*.txt")) == [
-        "README.txt", "default/a.txt", "macroquest/b.txt",
+        "README.txt",
+        "default/a.txt",
+        "macroquest/b.txt",
     ]
     assert "Skipped" not in capsys.readouterr().out

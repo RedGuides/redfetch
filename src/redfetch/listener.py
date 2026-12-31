@@ -8,10 +8,7 @@ from typing import Any
 
 from aiohttp import web
 
-from redfetch import config
-from redfetch import servers
-from redfetch import store
-from redfetch import sync
+from redfetch import config, servers, store, sync
 from redfetch.sync_types import SyncOutcome, reason_message
 
 log = logging.getLogger(__name__)
@@ -109,7 +106,8 @@ async def handle_download(request: web.Request) -> web.Response:
         if outcome.status == "busy":
             return web.json_response(
                 {"success": False, "message": "Another update is already in progress; please retry shortly."},
-                status=503, headers={"Retry-After": "5"},
+                status=503,
+                headers={"Retry-After": "5"},
             )
         return web.json_response({"success": False, "message": _failure_message(outcome)}, status=500)
     except Exception as e:
@@ -126,17 +124,14 @@ async def handle_download_watched(request: web.Request) -> web.Response:
         db_path = store.get_db_path(db_name)
         outcome = await sync.run_sync(db_path, headers)
         if outcome.success:
-            return web.json_response(
-                {"success": True, "message": "All watched resources downloaded successfully."}
-            )
+            return web.json_response({"success": True, "message": "All watched resources downloaded successfully."})
         if outcome.status == "busy":
             return web.json_response(
                 {"success": False, "message": "Another update is already in progress; please retry shortly."},
-                status=503, headers={"Retry-After": "5"},
+                status=503,
+                headers={"Retry-After": "5"},
             )
-        return web.json_response(
-            {"success": False, "message": "Download of one or more resources failed."}, status=500
-        )
+        return web.json_response({"success": False, "message": "Download of one or more resources failed."}, status=500)
     except Exception as e:
         log.error("Error during download of watched resources: %s", e, exc_info=True)
         return web.json_response({"success": False, "message": f"Download failed: {e}"}, status=500)
@@ -186,7 +181,7 @@ async def handle_category_map(request: web.Request) -> web.Response:
 
 async def handle_special_resource_ids(request: web.Request) -> web.Response:
     special_resources = config.active_settings().SPECIAL_RESOURCES
-    return web.json_response([int(rid) for rid, d in special_resources.items() if d.get('opt_in', False)])
+    return web.json_response([int(rid) for rid, d in special_resources.items() if d.get("opt_in", False)])
 
 
 async def create_app(
@@ -235,4 +230,3 @@ async def run_server_async(
     finally:
         await runner.cleanup()
         log.info("Server stopped.")
-

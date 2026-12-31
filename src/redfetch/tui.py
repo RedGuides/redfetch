@@ -1,4 +1,3 @@
-# standard
 import asyncio
 import os
 import sys
@@ -8,41 +7,39 @@ from collections.abc import Callable, Iterable
 from functools import partial
 from pathlib import Path
 
-# third-party
 import httpx
 from dynaconf import ValidationError
-
-# textual framework
 from textual import work
 from textual.app import App, ComposeResult, SystemCommand
 from textual.binding import Binding
 from textual.command import Hit, Hits, Provider
 from textual.content import Content
-from textual.widgets import Footer, Button, ContentSwitcher, Input, Label, Select, TabbedContent, TabPane
 from textual.reactive import reactive
-from textual.worker import WorkerState, WorkerFailed, get_current_worker
 from textual.screen import Screen
 from textual.signal import Signal
 from textual.widget import Widget
+from textual.widgets import Button, ContentSwitcher, Footer, Input, Label, Select, TabbedContent, TabPane
+from textual.worker import WorkerFailed, WorkerState, get_current_worker
 
-# local
-from redfetch import detecteq
-from redfetch import store
-from redfetch import api
-from redfetch import auth
-from redfetch import config
-from redfetch import net
-from redfetch import patcher
-from redfetch import post_update
-from redfetch import provision
-from redfetch import utils
-from redfetch import meta
-from redfetch import servers
-from redfetch import sync
-from redfetch import shortcuts
-from redfetch import laa
-from redfetch.sync_types import ExecutionPlan, SyncEvent, SyncOutcome
+from redfetch import (
+    api,
+    auth,
+    config,
+    detecteq,
+    laa,
+    meta,
+    net,
+    patcher,
+    post_update,
+    provision,
+    servers,
+    shortcuts,
+    store,
+    sync,
+    utils,
+)
 from redfetch.runtime_errors import display_fatal_error
+from redfetch.sync_types import ExecutionPlan, SyncEvent, SyncOutcome
 from redfetch.tui_fetch import TROUBLE, FetchTab, can_update, fetch_layout
 from redfetch.tui_log import LogPanel, PrintCapturingLog
 from redfetch.tui_modals import EQFolderScreen, MapsScreen, UninstallScreen, _TuiPostUpdate
@@ -56,7 +53,10 @@ from redfetch.tui_widgets import BARE_SETUP_ID, BUSY_MESSAGE, ClientHeader, Item
 
 MEDIUM, WIDE = 64, 108
 FOOTER_MIN_WIDTHS = {
-    "start_interface": MEDIUM, "stop_interface": MEDIUM, "cycle_theme": MEDIUM, "focus_search": 100,
+    "start_interface": MEDIUM,
+    "stop_interface": MEDIUM,
+    "cycle_theme": MEDIUM,
+    "focus_search": 100,
     "back": 68,
 }
 MAX_LOGGED_NAMES = 10
@@ -77,7 +77,8 @@ def _startup_update_summary(execution_plan: ExecutionPlan) -> tuple[int, str]:
     if count > MAX_LOGGED_NAMES:
         listed.append(f"and {count - MAX_LOGGED_NAMES} more")
     return count, "\n".join(
-        [f"{count} resource{s} will {verb} if you press the big button:", *(f"  {name}" for name in listed)])
+        [f"{count} resource{s} will {verb} if you press the big button:", *(f"  {name}" for name in listed)]
+    )
 
 
 class AppTabs(TabbedContent):
@@ -127,7 +128,8 @@ class RedfetchCommands(Provider):
                 return  # No hit for a partial URL or a discussion thread.
             # An ID is an exact match even when it also matches a title like "Upgrade to level 2".
             yield Hit(
-                matcher.match(query), f"Update resource {resource_id}",
+                matcher.match(query),
+                f"Update resource {resource_id}",
                 partial(app.handle_update_resource_id, resource_id),
                 help=f"Update just this resource for {config.ENVS[app.current_env]}",
             )
@@ -138,8 +140,12 @@ class RedfetchCommands(Provider):
                 title = f"Switch to {label}"
                 if slug != select.value and (score := matcher.match(title)):
                     # Server names like PEQ [TAKP] are text, not markup.
-                    yield Hit(score, Content(title), partial(app.handle_server_selected, slug),
-                              help="Change the active RoF2 server")
+                    yield Hit(
+                        score,
+                        Content(title),
+                        partial(app.handle_server_selected, slug),
+                        help="Change the active RoF2 server",
+                    )
 
         requested_verb = query.partition(" ")[0].lower()
         for entry in (*shortcuts.RUNNABLES, *shortcuts.OPENABLES):
@@ -154,8 +160,11 @@ class RedfetchCommands(Provider):
             if not score:
                 continue
             if isinstance(entry, shortcuts.Runnable):
-                if (sys.platform != "win32" or not shortcuts.runnable_visible(entry)
-                        or not shortcuts.runnable_available(entry)):
+                if (
+                    sys.platform != "win32"
+                    or not shortcuts.runnable_visible(entry)
+                    or not shortcuts.runnable_available(entry)
+                ):
                     continue
                 callback = partial(app.run_target, entry)
             else:
@@ -212,8 +221,18 @@ class Redfetch(App):
     BINDINGS = [
         ("ctrl+q", "quit", "Quit"),
         ("ctrl+s", "cycle_env", "Client"),
-        Binding("ctrl+r", "start_interface", "RG.com interface", tooltip="Download resources while you browse redguides.com."),
-        Binding("ctrl+r", "stop_interface", "Stop interface", tooltip="Other buttons are disabled until you stop the interface."),
+        Binding(
+            "ctrl+r",
+            "start_interface",
+            "RG.com interface",
+            tooltip="Download resources while you browse redguides.com.",
+        ),
+        Binding(
+            "ctrl+r",
+            "stop_interface",
+            "Stop interface",
+            tooltip="Other buttons are disabled until you stop the interface.",
+        ),
         ("ctrl+f", "focus_search", "Search log"),
         ("ctrl+t", "cycle_theme", "Theme"),
         ("escape", "back", "Back"),
@@ -248,8 +267,11 @@ class Redfetch(App):
             with TabPane("Settings", id="settings"):
                 yield SettingsTab(id="settings_scroll")
         yield Notice(
-            "redfetch looks better in Windows Terminal", "Show me how",
-            utils.WINDOWS_TERMINAL_GUIDE_URL, utils.dismiss_terminal_offer, id="terminal_notice",
+            "redfetch looks better in Windows Terminal",
+            "Show me how",
+            utils.WINDOWS_TERMINAL_GUIDE_URL,
+            utils.dismiss_terminal_offer,
+            id="terminal_notice",
         )
         yield ClientHeader()
         yield RoomyFooter()
@@ -264,10 +286,7 @@ class Redfetch(App):
         ]
         if servers.is_multi_server(env):
             active = self.active_server
-            lines.append(
-                "Server: "
-                + (servers.server_label(active, env) if active else config.BARE_SERVER_LABEL)
-            )
+            lines.append("Server: " + (servers.server_label(active, env) if active else config.BARE_SERVER_LABEL))
         for log in self.query(PrintCapturingLog):
             log.write("".join(f"{line}\n" for line in lines))
 
@@ -292,8 +311,10 @@ class Redfetch(App):
     @property
     def can_cancel_update(self) -> bool:
         # Clearing the cache also sets is_updating, but isn't a cancellable download.
-        return self.is_updating and not self._offer_active and any(
-            w.group == self.UPDATE_GROUP and w.is_running and not w.is_cancelled for w in self.workers
+        return (
+            self.is_updating
+            and not self._offer_active
+            and any(w.group == self.UPDATE_GROUP and w.is_running and not w.is_cancelled for w in self.workers)
         )
 
     def _handle_exception(self, error: Exception) -> None:
@@ -320,34 +341,43 @@ class Redfetch(App):
             yield SystemCommand("Update", "Update all watched & special resources", self.handle_update_watched)
             if not self.counting:
                 yield SystemCommand(
-                    "Check for updates", "Refresh the update count without downloading",
+                    "Check for updates",
+                    "Refresh the update count without downloading",
                     partial(self.load_startup_status, refresh=True),
                 )
             if self.query_one("#fetch_single").display:
                 yield SystemCommand(
-                    "Update one resource", "Update the ID or URL entered on Fetch",
-                    self.handle_update_resource_id, discover=False,
+                    "Update one resource",
+                    "Update the ID or URL entered on Fetch",
+                    self.handle_update_resource_id,
+                    discover=False,
                 )
         if not self.settings_busy:
             for env, label in config.ENVS.items():
                 if env != self.current_env:
                     yield SystemCommand(
-                        f"Switch to {label}", "Change the game client",
-                        partial(self.switch_client, env), discover=False,
+                        f"Switch to {label}",
+                        "Change the game client",
+                        partial(self.switch_client, env),
+                        discover=False,
                     )
             if sys.platform == "win32":
                 yield SystemCommand(
-                    "Detect EverQuest folder", "Find EverQuest on this PC",
-                    self.action_detect_eq_folder, discover=False,
+                    "Detect EverQuest folder",
+                    "Find EverQuest on this PC",
+                    self.action_detect_eq_folder,
+                    discover=False,
                 )
         if self.interface_running:
             yield SystemCommand(
-                "Stop RedGuides interface", "Stop downloading from redguides.com",
+                "Stop RedGuides interface",
+                "Stop downloading from redguides.com",
                 self.action_stop_interface,
             )
         elif not self.provision_running:
             yield SystemCommand(
-                "Start RedGuides interface", "Download resources while you browse redguides.com",
+                "Start RedGuides interface",
+                "Download resources while you browse redguides.com",
                 self.action_start_interface,
             )
         for _, _, name, url, about in ACCOUNT_LINKS:
@@ -398,7 +428,7 @@ class Redfetch(App):
         """Save theme preference when it changes."""
         if theme != config.settings.THEME:
             try:
-                config.update_setting(['THEME'], theme)
+                config.update_setting(["THEME"], theme)
             except Exception as e:
                 self.notify(f"Failed to save theme preference: {e}", severity="error", markup=False)
 
@@ -461,8 +491,7 @@ class Redfetch(App):
             return False
         if action == "stop_interface" and not self.interface_running:
             return False
-        if action == "back" and not (
-                self.making_server_folder and self.query_one(TabbedContent).active == "servers"):
+        if action == "back" and not (self.making_server_folder and self.query_one(TabbedContent).active == "servers"):
             return False
         return True
 
@@ -477,7 +506,7 @@ class Redfetch(App):
 
     def set_dl_path(self, path: str) -> None:
         try:
-            config.update_setting(['DOWNLOAD_FOLDER'], path, env=self.current_env)
+            config.update_setting(["DOWNLOAD_FOLDER"], path, env=self.current_env)
         except ValidationError as e:
             self.notify(f"Invalid download folder: {e}", severity="error", markup=False)
             return
@@ -486,7 +515,8 @@ class Redfetch(App):
         self.notify("Download folder updated")
         if detecteq.is_valid_eq_dir(path):
             self.notify(
-                "Heads up: eqgame.exe is in this folder, so it looks like your EverQuest folder. That's a bad place for downloads.",
+                "Heads up: eqgame.exe is in this folder, so it looks like your EverQuest folder. "
+                "That's a bad place for downloads.",
                 severity="warning",
             )
         self._notify_next_sync()
@@ -501,7 +531,7 @@ class Redfetch(App):
             )
             return
         try:
-            config.update_setting(['EQPATH'], folder, env=self.current_env)
+            config.update_setting(["EQPATH"], folder, env=self.current_env)
         except ValidationError as e:
             self.notify(f"Invalid EverQuest folder: {e}", severity="error", markup=False)
             return
@@ -529,16 +559,16 @@ class Redfetch(App):
         """Set the Very Vanilla MQ folder. An empty path restores the default."""
         vvmq_id = utils.get_current_vvmq_id()
         try:
-            config.update_setting(['SPECIAL_RESOURCES', vvmq_id, 'custom_path'], path, env=self.current_env)
+            config.update_setting(["SPECIAL_RESOURCES", vvmq_id, "custom_path"], path, env=self.current_env)
         except ValidationError as e:
             self.notify(f"Invalid Very Vanilla MQ folder: {e}", severity="error", markup=False)
             return
         self.forget_update_count()
-        self.notify(
-            "Very Vanilla MQ folder updated" if path else "Very Vanilla MQ folder back to the default")
+        self.notify("Very Vanilla MQ folder updated" if path else "Very Vanilla MQ folder back to the default")
         if detecteq.is_valid_eq_dir(path):
             self.notify(
-                "Heads up: eqgame.exe is in this folder, so it looks like your EverQuest folder. MacroQuest shouldn't live inside EverQuest.",
+                "Heads up: eqgame.exe is in this folder, so it looks like your EverQuest folder. "
+                "MacroQuest shouldn't live inside EverQuest.",
                 severity="warning",
             )
         self._notify_next_sync()
@@ -550,9 +580,13 @@ class Redfetch(App):
         candidates = await asyncio.to_thread(detecteq.search, env)
         if not candidates:
             return
-        answer = await self.push_screen_wait(EQFolderScreen(
-            f"Is one of these your {config.ENVS[env]} EverQuest folder?", candidates, can_decline=True,
-        ))
+        answer = await self.push_screen_wait(
+            EQFolderScreen(
+                f"Is one of these your {config.ENVS[env]} EverQuest folder?",
+                candidates,
+                can_decline=True,
+            )
+        )
         if answer == EQFolderScreen.DECLINED:
             detecteq.decline(env, candidates)
         elif answer:
@@ -601,11 +635,10 @@ class Redfetch(App):
 
     def auto_run_vvmq(self) -> str:
         """Whether Very Vanilla MQ starts after an update: "ask", "always" or "never"."""
-        return config.normalize_tristate(
-            config.settings.from_env(self.current_env).get('AUTO_RUN_VVMQ'))
+        return config.normalize_tristate(config.settings.from_env(self.current_env).get("AUTO_RUN_VVMQ"))
 
     def handle_toggle_auto_run_vvmq(self, start: bool) -> None:
-        config.update_setting(['AUTO_RUN_VVMQ'], "always" if start else "never", env=self.current_env)
+        config.update_setting(["AUTO_RUN_VVMQ"], "always" if start else "never", env=self.current_env)
         will = "will" if start else "won't"
         self.notify(f"Very Vanilla MQ {will} start after updates.")
 
@@ -726,10 +759,7 @@ class Redfetch(App):
             print(f"Error in _enable_laa_worker: {exc}")
             self.notify("Couldn't update eqgame.exe.", severity="error")
         else:
-            self.notify(
-                f"eqgame.exe can now use up to 4GB of memory. "
-                f"The original is kept as {laa.BACKUP_NAME}."
-            )
+            self.notify(f"eqgame.exe can now use up to 4GB of memory. The original is kept as {laa.BACKUP_NAME}.")
         finally:
             self.laa_enable_running = False
 
@@ -777,7 +807,8 @@ class Redfetch(App):
             self.notify(
                 f"{payload['destination']} was created, but adding the server failed: "
                 f'{exc} Add it with "{ServerSetup.USE_FOLDER_LABEL}".',
-                severity="error", markup=False,
+                severity="error",
+                markup=False,
             )
             return
         else:
@@ -831,6 +862,7 @@ class Redfetch(App):
         if sys.platform != "win32":
             return True
         import win32clipboard  # pywin32; Windows-only
+
         try:
             win32clipboard.OpenClipboard()
             try:
@@ -857,6 +889,7 @@ class Redfetch(App):
 
     def _flash_log_buttons(self, selector: str) -> None:
         """Show brief success feedback on both log panels."""
+
         def show(variant: str) -> None:
             for button in self.query(selector).results(Button):
                 button.variant = variant
@@ -1010,13 +1043,16 @@ class Redfetch(App):
             headers = await auth.get_api_headers()
             if resource_ids:
                 reset_success = await asyncio.to_thread(
-                    store.reset_download_dates_for_resources, db_name, resource_ids,
+                    store.reset_download_dates_for_resources,
+                    db_name,
+                    resource_ids,
                     servers.active_server_slug(self.current_env),
                 )
                 if not reset_success:
                     return SyncOutcome(success=False)
             result = await sync.run_sync(
-                db_path, headers,
+                db_path,
+                headers,
                 resource_ids=resource_ids,
                 on_event=self._show_sync_progress,
             )
@@ -1137,6 +1173,7 @@ class Redfetch(App):
     @work(group="interface_group")
     async def _redguides_interface_worker(self) -> None:
         from redfetch.listener import run_server_async
+
         try:
             db_name = store.db_name(self.current_env)
             await asyncio.to_thread(store.initialize_db, db_name)

@@ -1,7 +1,5 @@
 """Regression tests for plan mismatches in the staged sync pipeline."""
 
-from __future__ import annotations
-
 import os
 import sqlite3
 from pathlib import Path
@@ -131,7 +129,6 @@ def test_initialize_schema_preserves_distinct_nested_install_targets(tmp_path):
     assert keys == ["/151/1865/", "/303/151/1865/"]
 
 
-
 async def test_record_download_success_persists_planner_resolved_path(tmp_path):
     db_path = _db_path(tmp_path)
     with sqlite3.connect(db_path) as conn:
@@ -224,7 +221,10 @@ async def test_failed_relocation_stays_planned_for_retry(tmp_path):
         explicit_root=False,
     )
     await store.record_download_success(
-        db_path, target=desired, action=seeded, remote_state=remote_state,
+        db_path,
+        target=desired,
+        action=seeded,
+        remote_state=remote_state,
     )
     local_snapshot = await store.load_local_snapshot(db_path)
 
@@ -236,9 +236,16 @@ async def test_failed_relocation_stays_planned_for_retry(tmp_path):
     )
     assert plan.actions["/153/"].reason == "install_context_changed"  # precondition
 
-    result = ExecutionResult(items={"/153/": ExecutionResultItem(
-        target_key="/153/", resource_id="153", outcome="error", reason="install_context_changed",
-    )})
+    result = ExecutionResult(
+        items={
+            "/153/": ExecutionResultItem(
+                target_key="/153/",
+                resource_id="153",
+                outcome="error",
+                reason="install_context_changed",
+            )
+        }
+    )
     await store.record_installed_state(
         db_path,
         desired_set=desired_set,
@@ -295,57 +302,61 @@ def test_planner_blocks_all_targets_participating_in_cycle():
     assert execution_plan.actions["/151/1865/151/"].action == "block"
     assert execution_plan.actions["/151/1865/151/"].reason == "dependency_cycle"
 
+
 def test_root_and_dependency_same_resource_id_but_only_dependency_is_outdated():
     root_a = _root_target("153")
     root_b = _root_target("151")
     child_b = _dependency_target("153", root_b)
-    local_snapshot = LocalSnapshot(install_targets={
-        "/153/": LocalInstallState(
-            target_key="/153/",
-            resource_id="153",
-            root_resource_id="153",
-            target_kind="root",
-            version_local=10,
-            resolved_path="C:/downloads/153",
-        ),
-        "/151/153/": LocalInstallState(
-            target_key="/151/153/",
-            resource_id="153",
-            parent_id="151",
-            parent_target_key="/151/",
-            root_resource_id="151",
-            target_kind="dependency",
-            version_local=7,
-            resolved_path="C:/downloads/151/153",
-        ),
-    })
+    local_snapshot = LocalSnapshot(
+        install_targets={
+            "/153/": LocalInstallState(
+                target_key="/153/",
+                resource_id="153",
+                root_resource_id="153",
+                target_kind="root",
+                version_local=10,
+                resolved_path="C:/downloads/153",
+            ),
+            "/151/153/": LocalInstallState(
+                target_key="/151/153/",
+                resource_id="153",
+                parent_id="151",
+                parent_target_key="/151/",
+                root_resource_id="151",
+                target_kind="dependency",
+                version_local=7,
+                resolved_path="C:/downloads/151/153",
+            ),
+        }
+    )
     remote_snapshot = RemoteSnapshot(
-    resources={
-    "153": RemoteResourceState(
-        resource_id="153",
-        title="Resource 153",
-        category_id=8,
-        version_id=10,
-        status="downloadable",
-        artifact=RemoteArtifact(
-            filename="153.zip",
-            download_url="https://example.com/153.zip",
-            file_hash="d41d8cd98f00b204e9800998ecf8427e",
-        ),
-    ),
-    "151": RemoteResourceState(
-        resource_id="151",
-        title="Resource 151",
-        category_id=8,
-        version_id=10,
-        status="downloadable",
-        artifact=RemoteArtifact(
-            filename="151.zip",
-            download_url="https://example.com/151.zip",
-            file_hash="d41d8cd98f00b204e9800998ecf8427e",
-        ),
-    ),
-    })
+        resources={
+            "153": RemoteResourceState(
+                resource_id="153",
+                title="Resource 153",
+                category_id=8,
+                version_id=10,
+                status="downloadable",
+                artifact=RemoteArtifact(
+                    filename="153.zip",
+                    download_url="https://example.com/153.zip",
+                    file_hash="d41d8cd98f00b204e9800998ecf8427e",
+                ),
+            ),
+            "151": RemoteResourceState(
+                resource_id="151",
+                title="Resource 151",
+                category_id=8,
+                version_id=10,
+                status="downloadable",
+                artifact=RemoteArtifact(
+                    filename="151.zip",
+                    download_url="https://example.com/151.zip",
+                    file_hash="d41d8cd98f00b204e9800998ecf8427e",
+                ),
+            ),
+        }
+    )
     execution_plan = planner.build_execution_plan(
         desired_set=_desired_set(root_a, root_b, child_b),
         remote_snapshot=remote_snapshot,
@@ -356,6 +367,7 @@ def test_root_and_dependency_same_resource_id_but_only_dependency_is_outdated():
     assert execution_plan.actions["/153/"].reason == "already_current"
     assert execution_plan.actions["/151/153/"].action == "download"
     assert execution_plan.actions["/151/153/"].reason == "outdated"
+
 
 def test_reset_download_date_for_resource_does_not_reset_unrelated_dependency_occurrences(tmp_path):
     db_path = _db_path(tmp_path)
@@ -418,10 +430,11 @@ def test_staff_pick_without_default_path_gets_category_subfolder(monkeypatch):
         PROTECTED_FILES_BY_RESOURCE={},
     )
 
-    with patch("redfetch.config.settings", mock_settings), \
-         patch("redfetch.config.VANILLA_MAP", {1974: "LIVE"}), \
-         patch("redfetch.config.CATEGORY_MAP", {8: "macros", 11: "plugins", 25: "lua"}):
-
+    with (
+        patch("redfetch.config.settings", mock_settings),
+        patch("redfetch.config.VANILLA_MAP", {1974: "LIVE"}),
+        patch("redfetch.config.CATEGORY_MAP", {8: "macros", 11: "plugins", 25: "lua"}),
+    ):
         # Discovery: staff pick added from config only (no API payload)
         desired_set = DesiredSet(mode="full")
         target = _add_root_target(
@@ -433,8 +446,7 @@ def test_staff_pick_without_default_path_gets_category_subfolder(monkeypatch):
         )
 
         assert target.resolved_path is None, (
-            f"Discovery should defer path resolution for staff picks without "
-            f"default_path, got {target.resolved_path}"
+            f"Discovery should defer path resolution for staff picks without default_path, got {target.resolved_path}"
         )
 
         # Planner resolves using remote state's category_id
@@ -500,10 +512,12 @@ def test_targeted_sync_blocks_resource_with_unknown_category():
         install_targets={"/3112/": target},
     )
 
-    with patch("redfetch.config.settings", mock_settings), \
-         patch("redfetch.sync_planner.config.settings", mock_settings), \
-         patch("redfetch.config.CATEGORY_MAP", {8: "macros", 11: "plugins", 25: "lua"}), \
-         patch("redfetch.sync_planner.config.CATEGORY_MAP", {8: "macros", 11: "plugins", 25: "lua"}):
+    with (
+        patch("redfetch.config.settings", mock_settings),
+        patch("redfetch.sync_planner.config.settings", mock_settings),
+        patch("redfetch.config.CATEGORY_MAP", {8: "macros", 11: "plugins", 25: "lua"}),
+        patch("redfetch.sync_planner.config.CATEGORY_MAP", {8: "macros", 11: "plugins", 25: "lua"}),
+    ):
         plan = planner.build_execution_plan(
             desired_set=desired_set,
             remote_snapshot=RemoteSnapshot(
@@ -516,9 +530,7 @@ def test_targeted_sync_blocks_resource_with_unknown_category():
         )
 
     action = plan.actions["/3112/"]
-    assert action.action == "block", (
-        f"Expected block for non-MQ category, got {action.action}"
-    )
+    assert action.action == "block", f"Expected block for non-MQ category, got {action.action}"
     assert action.reason == "unknown_category"
 
 
@@ -560,10 +572,12 @@ def test_special_resource_with_unknown_category_still_downloads():
         install_targets={"/3112/": target},
     )
 
-    with patch("redfetch.config.settings", mock_settings), \
-         patch("redfetch.sync_planner.config.settings", mock_settings), \
-         patch("redfetch.config.CATEGORY_MAP", {8: "macros", 11: "plugins", 25: "lua"}), \
-         patch("redfetch.sync_planner.config.CATEGORY_MAP", {8: "macros", 11: "plugins", 25: "lua"}):
+    with (
+        patch("redfetch.config.settings", mock_settings),
+        patch("redfetch.sync_planner.config.settings", mock_settings),
+        patch("redfetch.config.CATEGORY_MAP", {8: "macros", 11: "plugins", 25: "lua"}),
+        patch("redfetch.sync_planner.config.CATEGORY_MAP", {8: "macros", 11: "plugins", 25: "lua"}),
+    ):
         plan = planner.build_execution_plan(
             desired_set=desired_set,
             remote_snapshot=RemoteSnapshot(
@@ -584,6 +598,7 @@ def test_special_resource_with_unknown_category_still_downloads():
 
 
 # --- C12: per-server db keying -----------------------------------------------
+
 
 def _special_target(resource_id: str, path: str) -> DesiredInstallTarget:
     return DesiredInstallTarget(
@@ -627,8 +642,10 @@ async def _run_sync_round(db_path, desired_set, remote_snapshot, server_slug):
                 server_slug=server_slug,
             )
         items[key] = ExecutionResultItem(
-            target_key=key, resource_id=action.resource_id,
-            outcome=_OUTCOME_BY_ACTION[action.action], reason=action.reason,
+            target_key=key,
+            resource_id=action.resource_id,
+            outcome=_OUTCOME_BY_ACTION[action.action],
+            reason=action.reason,
         )
     await store.record_installed_state(
         db_path,
@@ -650,10 +667,12 @@ async def test_server_switch_round_trip_skips_shared_maps_redownload(tmp_path):
         store.initialize_schema(conn.cursor())
         conn.commit()
 
-    remote = RemoteSnapshot(resources={
-        "153": _downloadable_state("153"),
-        "60": _downloadable_state("60"),
-    })
+    remote = RemoteSnapshot(
+        resources={
+            "153": _downloadable_state("153"),
+            "60": _downloadable_state("60"),
+        }
+    )
     vvmq = "C:/emu/VanillaMQ_EMU"
 
     def desired(maps_path):
@@ -695,9 +714,7 @@ async def test_legacy_env_level_maps_row_serves_then_promotes(tmp_path):
         conn.commit()
 
     remote = RemoteSnapshot(resources={"153": _downloadable_state("153")})
-    plan = await _run_sync_round(
-        db_path, _desired_set(_special_target("153", "C:/eq_a/maps")), remote, "servera"
-    )
+    plan = await _run_sync_round(db_path, _desired_set(_special_target("153", "C:/eq_a/maps")), remote, "servera")
     assert plan.actions["/153/"].action == "skip"
     assert plan.actions["/153/"].reason == "already_current"
 
@@ -722,10 +739,17 @@ async def test_blocked_target_keeps_existing_row_untouched(tmp_path):
         conn.commit()
 
     desired = _desired_set(_special_target("153", "C:/eq_a/maps"))
-    blocked = RemoteSnapshot(resources={"153": RemoteResourceState(
-        resource_id="153", title="Resource 153", category_id=8,
-        version_id=1234, status="needs_level_2",
-    )})
+    blocked = RemoteSnapshot(
+        resources={
+            "153": RemoteResourceState(
+                resource_id="153",
+                title="Resource 153",
+                category_id=8,
+                version_id=1234,
+                status="needs_level_2",
+            )
+        }
+    )
     plan = await _run_sync_round(db_path, desired, blocked, "servera")
     assert plan.actions["/153/"].action == "block"
 
@@ -747,25 +771,27 @@ async def test_untrack_only_touches_the_active_servers_maps_row(tmp_path):
         store.initialize_schema(conn.cursor())
         conn.commit()
 
-    remote = RemoteSnapshot(resources={
-        "153": _downloadable_state("153"),
-        "60": _downloadable_state("60"),
-    })
+    remote = RemoteSnapshot(
+        resources={
+            "153": _downloadable_state("153"),
+            "60": _downloadable_state("60"),
+        }
+    )
     vvmq = "C:/emu/VanillaMQ_EMU"
     await _run_sync_round(
         db_path,
         _desired_set(_special_target("153", "C:/eq_a/maps"), _special_target("60", vvmq)),
-        remote, "servera",
+        remote,
+        "servera",
     )
     await _run_sync_round(
         db_path,
         _desired_set(_special_target("153", "C:/eq_b/maps"), _special_target("60", vvmq)),
-        remote, "serverb",
+        remote,
+        "serverb",
     )
 
-    opted_out = await _run_sync_round(
-        db_path, _desired_set(_special_target("60", vvmq)), remote, "servera"
-    )
+    opted_out = await _run_sync_round(db_path, _desired_set(_special_target("60", vvmq)), remote, "servera")
     assert opted_out.actions["/153/"].action == "untrack"
 
     with sqlite3.connect(db_path) as conn:
@@ -793,7 +819,3 @@ async def test_navmesh_crash_never_voids_the_sync_outcome(monkeypatch, tmp_path)
     result = await sync_mod.run_sync("db", {})  # full sync -> navmesh path runs
 
     assert result is outcome
-
-
-
-

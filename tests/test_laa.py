@@ -1,14 +1,13 @@
 """eqgame.exe's 4GB flag: what the reader finds, what enable refuses, and the one rewrite."""
+
 import os
 import struct
 
 import pefile
 import pytest
 
-from redfetch import laa
-
 from conftest import _eq, _pe_bytes
-
+from redfetch import laa
 
 # --- the reader ---
 
@@ -23,11 +22,11 @@ def test_reader_reads_the_flag_both_ways(tmp_path, laa_on):
 @pytest.mark.parametrize(
     "body",
     [
-        b"",                                   # empty
-        b"MZ",                                 # the two-byte stub other tests use
-        b"MZ" + b"\x00" * 200,                 # e_lfanew of 0 lands on "MZ", not "PE\0\0"
-        b"hello, I am not a program" * 20,     # no MZ at all
-        _pe_bytes()[:0x84],                    # truncated mid PE signature
+        b"",  # empty
+        b"MZ",  # the two-byte stub other tests use
+        b"MZ" + b"\x00" * 200,  # e_lfanew of 0 lands on "MZ", not "PE\0\0"
+        b"hello, I am not a program" * 20,  # no MZ at all
+        _pe_bytes()[:0x84],  # truncated mid PE signature
     ],
 )
 def test_reader_refuses_a_file_that_isnt_a_program(tmp_path, body):
@@ -90,9 +89,7 @@ def test_status_blocks_on_an_exe_that_isnt_a_program(tmp_path):
     assert "Windows program" in info.problem
 
 
-@pytest.mark.parametrize(
-    "laa_on, state", [(False, laa.LaaState.OFF), (True, laa.LaaState.ON)]
-)
+@pytest.mark.parametrize("laa_on, state", [(False, laa.LaaState.OFF), (True, laa.LaaState.ON)])
 def test_status_reads_the_flag(tmp_path, laa_on, state):
     folder = _eq(tmp_path, body=_pe_bytes(laa_on=laa_on))
     assert laa.status(str(folder)).state is state
@@ -153,7 +150,8 @@ def test_enable_refuses_while_something_runs_from_the_folder(tmp_path, monkeypat
     folder = _eq(tmp_path)
     baseline = (folder / laa.EQGAME_EXE).read_bytes()
     monkeypatch.setattr(
-        laa.processes, "are_executables_running_in_folder",
+        laa.processes,
+        "are_executables_running_in_folder",
         lambda path: [(4242, str(folder / laa.EQGAME_EXE))],
     )
     with pytest.raises(laa.LaaError, match="close it first"):
@@ -167,7 +165,8 @@ def test_enable_refuses_when_the_backup_fails(tmp_path, monkeypatch):
     folder = _eq(tmp_path)
     baseline = (folder / laa.EQGAME_EXE).read_bytes()
     monkeypatch.setattr(
-        laa.shutil, "copy2",
+        laa.shutil,
+        "copy2",
         lambda *a, **k: (_ for _ in ()).throw(PermissionError(13, "denied")),
     )
     with pytest.raises(laa.LaaError, match="backup"):
@@ -179,7 +178,8 @@ def test_enable_cleans_up_when_the_swap_fails(tmp_path, monkeypatch):
     folder = _eq(tmp_path)
     baseline = (folder / laa.EQGAME_EXE).read_bytes()
     monkeypatch.setattr(
-        laa.os, "replace",
+        laa.os,
+        "replace",
         lambda *a, **k: (_ for _ in ()).throw(PermissionError(13, "locked")),
     )
     with pytest.raises(laa.LaaError, match="Couldn't update"):

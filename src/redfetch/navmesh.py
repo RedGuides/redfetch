@@ -1,36 +1,33 @@
 """
 NavMesh sync module - downloads Nav mesh files listed in a manifest
 """
-# standard
-import os
-import hashlib
+
 import asyncio
+import hashlib
+import os
 from dataclasses import dataclass
 from typing import NamedTuple
 
-# third-party
-import httpx
 import aiosqlite
+import httpx
 from hishel import AsyncSqliteStorage
 from hishel.httpx import AsyncCacheClient
 from pathvalidate import is_valid_filename
 
-# local
-from redfetch import config
-from redfetch import net
-from redfetch import servers
+from redfetch import config, net, servers
+from redfetch.download import download_file_async
 from redfetch.sync_types import SyncEventCallback
 from redfetch.utils import get_vvmq_path, macroquest_installed
-from redfetch.download import download_file_async
 
 
 @dataclass
 class NavMeshFile:
     """Represents a navmesh file to potentially download."""
-    zone_name: str           # e.g., "gfaydark"
-    filename: str            # e.g., "gfaydark.navmesh"
-    download_url: str        # Full URL
-    remote_hash: str         # MD5 from manifest
+
+    zone_name: str  # e.g., "gfaydark"
+    filename: str  # e.g., "gfaydark.navmesh"
+    download_url: str  # Full URL
+    remote_hash: str  # MD5 from manifest
     local_hash: str | None = None  # MD5 of local file (if exists)
 
     @property
@@ -58,8 +55,7 @@ def is_navmesh_enabled() -> bool:
 def get_manifest_url() -> str:
     """Manifest source: the active server's override, else the env's NAVMESH_MANIFEST."""
     context = servers.active_server_context(config.settings.ENV)
-    return context.navmesh_manifest or \
-        str(config.active_settings().get("NAVMESH_MANIFEST") or "")
+    return context.navmesh_manifest or str(config.active_settings().get("NAVMESH_MANIFEST") or "")
 
 
 def get_protected_navmeshes() -> list[str]:
@@ -93,6 +89,7 @@ class _LocalNavmeshFile(NamedTuple):
 
 class _HashRecord(NamedTuple):
     """Row shape for the navmesh_files hash cache."""
+
     filename: str
     md5_hash: str
     file_size: int
@@ -100,7 +97,7 @@ class _HashRecord(NamedTuple):
 
 
 async def get_local_navmesh_state(db_path: str, navmesh_dir: str) -> dict[str, str]:
-    """ Get hash map of local navmesh file """
+    """Get hash map of local navmesh file"""
     result: dict[str, str] = {}
 
     if not os.path.exists(navmesh_dir):
@@ -122,9 +119,7 @@ async def get_local_navmesh_state(db_path: str, navmesh_dir: str) -> dict[str, s
     # Load cached hashes from DB
     cached_records: dict[str, _HashRecord] = {}
     async with aiosqlite.connect(db_path, timeout=30.0) as conn:
-        async with conn.execute(
-            "SELECT filename, md5_hash, file_size, mtime_ns FROM navmesh_files"
-        ) as cur:
+        async with conn.execute("SELECT filename, md5_hash, file_size, mtime_ns FROM navmesh_files") as cur:
             async for row in cur:
                 rec = _HashRecord(*row)
                 cached_records[rec.filename] = rec
@@ -157,7 +152,7 @@ async def get_local_navmesh_state(db_path: str, navmesh_dir: str) -> dict[str, s
                     file_size = excluded.file_size,
                     mtime_ns = excluded.mtime_ns
                 """,
-                to_update
+                to_update,
             )
             await conn.commit()
 
@@ -174,22 +169,12 @@ def _hash_file(file_path: str) -> str | None:
         return None
 
 
-async def download_navmesh_file(
-    client: httpx.AsyncClient,
-    nm: NavMeshFile,
-    navmesh_dir: str,
-    db_path: str
-) -> bool:
+async def download_navmesh_file(client: httpx.AsyncClient, nm: NavMeshFile, navmesh_dir: str, db_path: str) -> bool:
     """Download a single navmesh file."""
     file_path = os.path.join(navmesh_dir, nm.filename)
 
     try:
-        ok = await download_file_async(
-            client,
-            nm.download_url,
-            file_path,
-            expected_md5=nm.remote_hash
-        )
+        ok = await download_file_async(client, nm.download_url, file_path, expected_md5=nm.remote_hash)
     except httpx.HTTPError as e:
         print(f"Couldn't download {nm.filename}: {str(e) or type(e).__name__}")
         if net.trouble(e) == "no_connection":
@@ -212,7 +197,7 @@ async def download_navmesh_file(
                         file_size = excluded.file_size,
                         mtime_ns = excluded.mtime_ns
                     """,
-                    (nm.filename, nm.remote_hash, file_size, mtime_ns)
+                    (nm.filename, nm.remote_hash, file_size, mtime_ns),
                 )
                 await conn.commit()
         except Exception as e:
@@ -225,7 +210,7 @@ async def sync_navmeshes(
     db_path: str,
     on_event: SyncEventCallback | None = None,
 ) -> bool:
-    """ Main entry point for navmesh sync."""
+    """Main entry point for navmesh sync."""
     if not is_navmesh_enabled():
         return True  # Nothing to do, not an error
 
@@ -329,4 +314,3 @@ async def sync_navmeshes(
 
         print("All navmesh files downloaded successfully")
         return True
-

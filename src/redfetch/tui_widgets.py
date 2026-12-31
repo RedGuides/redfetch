@@ -1,14 +1,10 @@
 """Shared TUI widgets and helpers."""
-# standard
+
 from collections.abc import Callable
 from pathlib import Path
 
-# third-party
 from rich.cells import cell_len
 from rich.text import Text
-from textual_fspicker import FileOpen, Filters
-
-# textual framework
 from textual import on
 from textual.app import App, ComposeResult, RenderResult
 from textual.containers import HorizontalGroup, VerticalGroup
@@ -19,14 +15,10 @@ from textual.reactive import reactive
 from textual.visual import VisualType
 from textual.widget import Widget
 from textual.widgets import Button, Header, HelpPanel, Label, Link, Select, Static
+from textual_fspicker import FileOpen, Filters
 
-# local
-from redfetch import config
-from redfetch import provision
-from redfetch import servers
-from redfetch import utils
+from redfetch import config, provision, servers, utils
 from redfetch.tui_modals import FolderPicker, SourceTypeScreen
-
 
 BUSY_MESSAGE = "redfetch is busy; try again when it finishes."
 SNUG = 48  # Use short labels below this width.
@@ -166,9 +158,17 @@ class StatusValue(Widget):
 class Setting(HorizontalGroup):
     """Settings row with a label, controls and optional description."""
 
-    def __init__(self, name: str, *controls: Widget, short: str = "", about: str = "",
-                 tooltip: str = "", help: str = "", id: str | None = None,
-                 classes: str | None = None) -> None:
+    def __init__(
+        self,
+        name: str,
+        *controls: Widget,
+        short: str = "",
+        about: str = "",
+        tooltip: str = "",
+        help: str = "",
+        id: str | None = None,
+        classes: str | None = None,
+    ) -> None:
         super().__init__(id=id, classes=classes)
         self._title = name
         self._short = short or name
@@ -211,11 +211,9 @@ class Check(Setting):
         self.set_class(done is False, "-todo")
 
 
-def folder_setting(name: str, key: str, *buttons: Button, row: type[Setting] = Setting,
-                   **described: str) -> Setting:
+def folder_setting(name: str, key: str, *buttons: Button, row: type[Setting] = Setting, **described: str) -> Setting:
     change = Button("Change", id=f"select_{key}", compact=True)
-    return row(name, FolderValue("Not set", id=key), *buttons, change,
-               id=f"{key}_row", classes="-filling", **described)
+    return row(name, FolderValue("Not set", id=key), *buttons, change, id=f"{key}_row", classes="-filling", **described)
 
 
 def clean_source_filters() -> Filters:
@@ -234,7 +232,8 @@ async def pick_clean_source(app: App, start: str) -> str | None:
         return None
     location = utils.nearest_dir(start)
     picker = (
-        FolderPicker(location=location) if kind == "folder"
+        FolderPicker(location=location)
+        if kind == "folder"
         else FileOpen(location=location, filters=clean_source_filters())
     )
     path: Path | None = await app.push_screen_wait(picker)
@@ -326,23 +325,31 @@ class ClientHeader(Header):
         with HeaderControls():
             with ClientSwitch():
                 yield Button(
-                    config.ENVS["LIVE"], name="LIVE", compact=True,
+                    config.ENVS["LIVE"],
+                    name="LIVE",
+                    compact=True,
                     tooltip="The game client you play. 'Live' is the normal retail client from everquest dot com.",
                 )
                 yield Button(
-                    config.ENVS["TEST"], name="TEST", compact=True,
-                    tooltip="The game client you play. 'Test' is for the test client, which gets early and buggy patches from everquest dot com.",
+                    config.ENVS["TEST"],
+                    name="TEST",
+                    compact=True,
+                    tooltip=(
+                        "The game client you play. "
+                        "'Test' is for the test client, which gets early and buggy patches from everquest dot com."
+                    ),
                 )
                 yield Button(
-                    config.ENVS["EMU"], name="EMU", compact=True,
+                    config.ENVS["EMU"],
+                    name="EMU",
+                    compact=True,
                     tooltip="RoF2 is the May 2013 Rain of Fear client. Not all emulator servers use it.",
                 )
             server_rows, server_value = server_select_state(self.app)
             yield ServerSelect(server_rows, server_value)
 
     def on_mount(self) -> None:
-        for attr in ("current_env", "active_server", "is_updating", "interface_running",
-                     "provision_running"):
+        for attr in ("current_env", "active_server", "is_updating", "interface_running", "provision_running"):
             self.watch(self.app, attr, self._recompute, init=False)
         self._recompute()
 

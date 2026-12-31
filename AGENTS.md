@@ -20,3 +20,4 @@ hatch test tests/test_tui_snapshots.py --snapshot-update   # keep a TUI look you
 ## Conventions
 
 - Use the `dev` environment (`hatch shell dev`) for development
+- Lint with `hatch run lint:ruff check`, format with `hatch run lint:ruff format`

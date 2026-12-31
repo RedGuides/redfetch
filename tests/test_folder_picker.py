@@ -1,4 +1,5 @@
 """FolderPicker runs for real here: the fix depends on Textual's handler order."""
+
 import pytest
 from textual.app import App
 from textual.widgets import Button, Input

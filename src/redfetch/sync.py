@@ -1,39 +1,24 @@
-from __future__ import annotations
-
-# standard
 import asyncio
 import os
 from collections import Counter
 
-# third-party
 import httpx
 import yaml
 from filelock import FileLock, Timeout
 from platformdirs import user_data_dir
 
-# local
-from redfetch import api
-from redfetch import config
-from redfetch import net
-from redfetch import servers
-from redfetch import store
-from redfetch import sync_discovery
-from redfetch import sync_executor
-from redfetch import sync_planner
-from redfetch import sync_remote
-from redfetch import utils
+from redfetch import api, config, net, servers, store, sync_discovery, sync_executor, sync_planner, sync_remote, utils
 from redfetch.sync_types import (
+    PLAN_REASON_META,
     ExecutionPlan,
     ExecutionResult,
     LocalSnapshot,
-    PLAN_REASON_META,
     PreparedSync,
     SyncEventCallback,
     SyncOutcome,
     make_root_target_key,
     reason_message,
 )
-
 
 _sync_lock: asyncio.Lock | None = None
 _file_lock: FileLock | None = None
@@ -55,10 +40,7 @@ def vvmq_was_updated(execution_result: ExecutionResult, vvmq_id: str | None) -> 
     """True when this run actually wrote VVMQ (an already-current one is "skipped")."""
     if not vvmq_id:
         return False
-    return any(
-        item.resource_id == vvmq_id and item.outcome == "downloaded"
-        for item in execution_result.items.values()
-    )
+    return any(item.resource_id == vvmq_id and item.outcome == "downloaded" for item in execution_result.items.values())
 
 
 def _vvmq_installed(vvmq_id: str, local_snapshot: LocalSnapshot) -> bool:
@@ -97,10 +79,7 @@ def _print_plan_summary(
     resource_ids: list[str] | None = None,
 ) -> None:
     is_full_sync = resource_ids is None
-    all_blocked = [
-        action for action in execution_plan.actions.values()
-        if action.action == "block"
-    ]
+    all_blocked = [action for action in execution_plan.actions.values() if action.action == "block"]
     if is_full_sync:
         quiet = [a for a in all_blocked if PLAN_REASON_META[a.reason].quiet]
         blocked = [a for a in all_blocked if not PLAN_REASON_META[a.reason].quiet]
@@ -134,10 +113,7 @@ def _print_failure_detail(
 ) -> None:
     """Print a hint when a targeted sync fails with zero scoped actions (resource not in scope at all)."""
     requested = {str(rid) for rid in resource_ids}
-    has_scoped_actions = any(
-        action.root_resource_id in requested
-        for action in execution_plan.actions.values()
-    )
+    has_scoped_actions = any(action.root_resource_id in requested for action in execution_plan.actions.values())
     if not has_scoped_actions:
         print(
             f"No valid resources found for IDs: {resource_ids}. "
@@ -151,7 +127,8 @@ def _run_succeeded(
     execution_result: ExecutionResult,
     resource_ids: list[str] | None,
 ) -> bool:
-    """Targeted sync succeeds when there are no errors, at least one explicit root exists, and no target in the requested closure is blocked."""
+    """Targeted sync succeeds when there are no errors, at least one explicit root exists,
+    and no target in the requested closure is blocked."""
     if execution_result.has_errors():
         return False
 
@@ -160,9 +137,7 @@ def _run_succeeded(
 
     requested_root_ids = {str(resource_id) for resource_id in resource_ids}
     scoped_actions = [
-        action
-        for action in execution_plan.actions.values()
-        if action.root_resource_id in requested_root_ids
+        action for action in execution_plan.actions.values() if action.root_resource_id in requested_root_ids
     ]
     if not scoped_actions:
         return False
@@ -276,20 +251,14 @@ async def sync(
         execution_result=execution_result,
         resource_ids=resource_ids,
     )
-    vvmq_updated = vvmq_was_updated(
-        execution_result, utils.get_current_vvmq_id(config.settings.ENV)
-    )
+    vvmq_updated = vvmq_was_updated(execution_result, utils.get_current_vvmq_id(config.settings.ENV))
 
     if execution_result.lost_connection:
         done = sum(item.outcome == "downloaded" for item in execution_result.items.values())
         total = execution_plan.action_counts()["download"]
         print(f"Lost connection to RedGuides. {done} of {total} updated. Try again when you're back online.")
     elif execution_result.has_errors():
-        errored_items = [
-            item
-            for item in execution_result.items.values()
-            if item.outcome == "error"
-        ]
+        errored_items = [item for item in execution_result.items.values() if item.outcome == "error"]
         if errored_items:
             print("One or more resources failed to download.")
             for item in errored_items:

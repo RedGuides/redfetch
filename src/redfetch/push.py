@@ -1,25 +1,21 @@
 """Publish resource updates to RedGuides."""
 
-# standard
 import asyncio
 import os
 from pathlib import Path
 
-# third-party
 import httpx
 import keepachangelog
 import typer
 from md2bbcode.main import process_readme
 
-# local
-from redfetch import api
-from redfetch import auth
+from redfetch import api, auth
 from redfetch.net import BASE_URL
 
-XF_API_URL = f'{BASE_URL}/api'
-URI_MESSAGE = f'{XF_API_URL}/resource-updates'
-URI_ATTACHMENT = f'{XF_API_URL}/attachments/new-key'
-URI_RESOURCE_VERSIONS = f'{XF_API_URL}/resource-versions'
+XF_API_URL = f"{BASE_URL}/api"
+URI_MESSAGE = f"{XF_API_URL}/resource-updates"
+URI_ATTACHMENT = f"{XF_API_URL}/attachments/new-key"
+URI_RESOURCE_VERSIONS = f"{XF_API_URL}/resource-versions"
 MAX_MESSAGE_CHARS = 10_000
 
 
@@ -46,7 +42,7 @@ def handle_cli(
 
     # Reuse one set of headers for every request.
     headers, resource = asyncio.run(_fetch_headers_and_resource(resource_id))
-    resource_id = resource['resource_id']
+    resource_id = resource["resource_id"]
 
     if description:
         publish_description(resource_id, description, headers, domain=domain)
@@ -77,7 +73,7 @@ def publish_description(
         description = process_readme(description, domain=domain)
 
     url = f"{XF_API_URL}/resources/{resource_id}"
-    response = httpx.post(url, headers=headers, data={'description': description}, timeout=30.0)
+    response = httpx.post(url, headers=headers, data={"description": description}, timeout=30.0)
     response.raise_for_status()
     print("Successfully updated the resource description.")
 
@@ -96,9 +92,9 @@ def publish_message(
         return
 
     form = {
-        'resource_id': resource_id,
-        'title': version,
-        'message': text,
+        "resource_id": resource_id,
+        "title": version,
+        "message": text,
     }
     response = httpx.post(URI_MESSAGE, headers=headers, data=form, timeout=30.0)
     response.raise_for_status()
@@ -177,13 +173,13 @@ def parse_changelog(
     if changes is None:
         changes = keepachangelog.to_dict(changelog_path)
 
-    version_key = version.removeprefix('v')
+    version_key = version.removeprefix("v")
     if version_key not in changes:
         raise ValueError(f"Version {version} not found in {changelog_path}")
 
     markdown_lines = []
     for section, notes in changes[version_key].items():
-        if section == 'metadata':
+        if section == "metadata":
             continue
         markdown_lines.append(f"### {section.capitalize()}")
         markdown_lines.extend(f"- {note}" for note in notes)

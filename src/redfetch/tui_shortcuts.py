@@ -1,5 +1,5 @@
 """The shortcut buttons on the Shortcuts and Fetch tabs."""
-# textual framework
+
 from textual import events, on
 from textual.app import ComposeResult
 from textual.containers import HorizontalGroup, ScrollableContainer, VerticalGroup
@@ -7,10 +7,8 @@ from textual.content import Content
 from textual.geometry import Size
 from textual.widgets import Button, Label
 
-# local
 from redfetch import shortcuts
 from redfetch.tui_widgets import HintLine
-
 
 HELP = """
 If a button is dimmed, redfetch can't find it yet.
@@ -19,8 +17,15 @@ These work from the command line too, e.g. `redfetch run vvmq`
 """
 
 # App state that can change which shortcuts work
-WATCHED = ("is_updating", "download_folder", "eq_path", "current_env",
-           "active_server", "provision_running", "patcher_install_running")
+WATCHED = (
+    "is_updating",
+    "download_folder",
+    "eq_path",
+    "current_env",
+    "active_server",
+    "provision_running",
+    "patcher_install_running",
+)
 
 # Minimum size by column count, including the gaps in tui.tcss.
 SHORTCUT_MIN_SIZES = {1: Size(26, 19), 2: Size(50, 11), 3: Size(74, 7)}
@@ -48,7 +53,8 @@ class ShortcutRows(HorizontalGroup):
                 )
         with VerticalGroup(classes="shortcut_column -open"):
             for css, variant, heading in (
-                ("folder", "warning", "OPEN A FOLDER 📁"), ("file", "primary", "OPEN A FILE 📎"),
+                ("folder", "warning", "OPEN A FOLDER 📁"),
+                ("file", "primary", "OPEN A FILE 📎"),
             ):
                 with VerticalGroup(classes=f"shortcut_group -{css}"):
                     yield Label(heading, classes=f"shortcut_heading -{css}")
@@ -109,7 +115,10 @@ class ShortcutsTab(ScrollableContainer):
     def on_resize(self, event: events.Resize) -> None:
         hint = 0 if self.screen.has_class("-tiny") else 1  # a tiny window has no hint line
         room = event.size - (0, hint)
-        fit = (columns for columns, needs in SHORTCUT_MIN_SIZES.items()
-               if room.width >= needs.width and room.height >= needs.height)
+        fit = (
+            columns
+            for columns, needs in SHORTCUT_MIN_SIZES.items()
+            if room.width >= needs.width and room.height >= needs.height
+        )
         # Prefer fewer columns. Fall back to one scrollable column.
         self.query_one(ShortcutRows).in_columns(next(fit, 1))

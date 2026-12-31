@@ -1,8 +1,8 @@
-# standard
+import asyncio
+import hashlib
 import os
 import posixpath
 import shutil
-import hashlib
 import stat
 import sys
 import time
@@ -11,22 +11,17 @@ from collections import Counter
 from contextlib import suppress
 from pathlib import Path
 from zipfile import BadZipFile, ZipFile, is_zipfile
-import asyncio
 
-# third-party
-import httpx
 import aiofiles
+import httpx
 from tenacity import (
     retry,
+    retry_if_exception,
     stop_after_attempt,
     wait_exponential_jitter,
-    retry_if_exception,
 )
 
-# local
-from redfetch import config
-from redfetch import net
-from redfetch import utils
+from redfetch import config, net, utils
 
 # ZIP safety constants
 MAX_UNCOMPRESSED_SIZE = 2 * 1024 * 1024 * 1024  # 2GB limit
@@ -105,7 +100,10 @@ async def download_file_async(
 
     try:
         async with client.stream(
-            "GET", download_url, timeout=httpx.Timeout(60.0, connect=10.0), follow_redirects=True,
+            "GET",
+            download_url,
+            timeout=httpx.Timeout(60.0, connect=10.0),
+            follow_redirects=True,
         ) as resp:
             resp.raise_for_status()
             _ensure_disk_space(resp, file_path)
@@ -196,6 +194,7 @@ def _hash_matches(hasher, expected_md5: str, file_path: str) -> bool:
 # zip functions
 #
 
+
 def check_zip_limits(infos) -> str | None:
     """Why a zip is too big to unpack, or None; guards against zip bombs."""
     if len(infos) > MAX_FILES_PER_ZIP:
@@ -215,7 +214,7 @@ def extract_and_discard_zip(
             print(f"ZIP file {zip_path} exceeds the 2GB size limit. Extraction aborted.")
             return False
 
-        with ZipFile(zip_path, 'r') as zip_ref:
+        with ZipFile(zip_path, "r") as zip_ref:
             infos = zip_ref.infolist()
             limit_error = check_zip_limits(infos)
             if limit_error:
@@ -330,7 +329,7 @@ def _extract_members_staged(zip_ref, pairs) -> None:
             # sibling temp: same volume, so the swap is an atomic rename
             tmp_path = target_path + ".rfnew"
             try:
-                with zip_ref.open(member) as source, open(tmp_path, 'wb') as target:
+                with zip_ref.open(member) as source, open(tmp_path, "wb") as target:
                     shutil.copyfileobj(source, target)
             except BaseException:
                 _remove_if_exists(tmp_path)
@@ -364,7 +363,7 @@ def _extract_members_staged(zip_ref, pairs) -> None:
 
 
 def _swap_into_place(tmp_path: str, target_path: str) -> bool:
-    """On Windows, files that are in use (like loaded executables) can't be overwritten directly. 
+    """On Windows, files that are in use (like loaded executables) can't be overwritten directly.
     Instead, we rename the locked file out of the way and put the new one in its place."""
     try:
         os.replace(tmp_path, target_path)
@@ -427,7 +426,7 @@ def _member_matches_disk(zip_ref, member, target_path: str) -> bool:
         if not os.path.isfile(target_path) or os.path.getsize(target_path) != member.file_size:
             return False
         crc = 0
-        with open(target_path, 'rb') as existing:
+        with open(target_path, "rb") as existing:
             for chunk in iter(lambda: existing.read(262_144), b""):
                 crc = zlib.crc32(chunk, crc)
         return crc == member.CRC
@@ -512,14 +511,18 @@ def _report_locked_target(target_path: str) -> None:
     """Friendly report for swap failure."""
     file_name = os.path.basename(target_path)
     folder_path = os.path.dirname(target_path)
-    print("\n".join([
-        f"\nPermission Error: Unable to update {file_name}",
-        "\nThe file is held open by another program and can't be replaced.",
-        "\nPossible solutions:",
-        "1. Close the program holding it open (e.g. one keeping a database file open)",
-        "2. Change the installation directory in settings to a location you own",
-        f"3. Manually set write permissions on: {folder_path}",
-    ]))
+    print(
+        "\n".join(
+            [
+                f"\nPermission Error: Unable to update {file_name}",
+                "\nThe file is held open by another program and can't be replaced.",
+                "\nPossible solutions:",
+                "1. Close the program holding it open (e.g. one keeping a database file open)",
+                "2. Change the installation directory in settings to a location you own",
+                f"3. Manually set write permissions on: {folder_path}",
+            ]
+        )
+    )
 
 
 def delete_zip_file(zip_path):
@@ -532,6 +535,7 @@ def delete_zip_file(zip_path):
 #
 # utility functions
 #
+
 
 def is_protected(filename, target_path, protected_files, protected_files_lower):
     # Overwrite protection for specified files

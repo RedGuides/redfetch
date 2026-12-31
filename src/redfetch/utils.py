@@ -1,19 +1,17 @@
 """Miscellaneous helpers, mostly path resolution and URL parsing."""
 
-# Standard
 import os
 import re
 import sys
 from pathlib import Path
 from urllib.parse import urlparse
 
-# Local
-from redfetch import config
-from redfetch import net
+from redfetch import config, net
 
 #
 # path functions
 #
+
 
 def resolve_special_destination(special_resource: dict | None, download_folder: str) -> str | None:
     """Resolve a special resource destination path without side effects."""
@@ -31,9 +29,7 @@ def resolve_special_destination(special_resource: dict | None, download_folder: 
 def _resolve_current_special_path(resource_id: str, settings_env: str | None = None) -> str | None:
     """Resolve the path for a special resource, in the current environment by default."""
     settings = config.settings.from_env(settings_env) if settings_env else config.active_settings()
-    return resolve_special_destination(
-        settings.SPECIAL_RESOURCES.get(resource_id), settings.DOWNLOAD_FOLDER
-    )
+    return resolve_special_destination(settings.SPECIAL_RESOURCES.get(resource_id), settings.DOWNLOAD_FOLDER)
 
 
 def is_safe_path(base_directory: str, target_path: str) -> bool:
@@ -109,8 +105,8 @@ def get_current_download_folder() -> str:
 def get_eq_maps_status() -> str | None:
     """Get the status of EQ maps (Brewall's and Good's)."""
     special_resources = config.active_settings().SPECIAL_RESOURCES
-    brewall_opt_in = special_resources.get(config.MAPS_MAP["brewall"], {}).get('opt_in', False)
-    good_opt_in = special_resources.get(config.MAPS_MAP["good"], {}).get('opt_in', False)
+    brewall_opt_in = special_resources.get(config.MAPS_MAP["brewall"], {}).get("opt_in", False)
+    good_opt_in = special_resources.get(config.MAPS_MAP["good"], {}).get("opt_in", False)
 
     if brewall_opt_in and good_opt_in:
         return "all"
@@ -130,6 +126,8 @@ def set_eq_maps(choice: str | None) -> None:
 
 WATCHED_URL = f"{net.BASE_URL}/watched/resources"
 SIGNUP_URL = f"{net.BASE_URL}/amember-sso/?to=signup"
+LICENSES_URL = f"{net.BASE_URL}/resources/market-place-user/licenses"
+MEMBER_URL = f"{net.BASE_URL}/amember-sso/?to=member"
 UI_CATEGORY_URL = f"{net.BASE_URL}/resources/categories/user-interfaces.29/"
 
 
@@ -157,15 +155,15 @@ def parse_resource_id(input_string: str) -> str:
     parsed_url = urlparse(input_string)
 
     # Check if it's a redguides.com URL
-    if not parsed_url.netloc.endswith('redguides.com'):
+    if not parsed_url.netloc.endswith("redguides.com"):
         raise ValueError("Invalid URL: Neither a redguides.com URL nor a valid resource id")
 
     # Check if it's a thread URL
-    if 'threads' in parsed_url.path:
+    if "threads" in parsed_url.path:
         raise ValueError("Invalid URL: This appears to be a discussion thread, not a resource")
 
     # Extract the resource ID using regex
-    match = re.search(r'\.(\d+)(?:/|$)', parsed_url.path)
+    match = re.search(r"\.(\d+)(?:/|$)", parsed_url.path)
     if match:
         return str(match.group(1))
     else:
@@ -228,9 +226,7 @@ def in_old_console() -> bool:
 def terminal_offer_wanted() -> bool:
     """True when redfetch.exe is in the old console and the offer hasn't been dismissed."""
     return (
-        not config.active_settings().get("TERMINAL_OFFERED")
-        and config.own_pyapp_exe() is not None
-        and in_old_console()
+        not config.active_settings().get("TERMINAL_OFFERED") and config.own_pyapp_exe() is not None and in_old_console()
     )
 
 

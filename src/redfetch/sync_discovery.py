@@ -1,16 +1,10 @@
 """Builds the desired install-target set from resources that are watched, licensed, special, etc."""
 
-from __future__ import annotations
-
-# standard
 import os
 from dataclasses import dataclass, field
 from typing import Any
 
-# local
-from redfetch import config
-from redfetch import detecteq
-from redfetch import utils
+from redfetch import config, detecteq, utils
 from redfetch.sync_types import (
     DesiredInstallTarget,
     DesiredSet,
@@ -27,6 +21,7 @@ UI_ADDON_PREFIX = 15
 # Path resolution helpers
 # ---------------------------------------------------------------------------
 
+
 def is_special_resource(resource_id: str, settings_env: str) -> bool:
     """Check if a resource is configured in SPECIAL_RESOURCES for the given environment."""
     return str(resource_id) in config.settings.from_env(settings_env).SPECIAL_RESOURCES
@@ -39,7 +34,9 @@ def _get_dependency_details(parent_id: str, resource_id: str, settings_env: str)
     return dependencies.get(str(resource_id), {})
 
 
-def resolve_dependency_path(parent_target_path: str, parent_id: str, resource_id: str, settings_env: str) -> tuple[str, str | None]:
+def resolve_dependency_path(
+    parent_target_path: str, parent_id: str, resource_id: str, settings_env: str
+) -> tuple[str, str | None]:
     dependency_details = _get_dependency_details(parent_id, resource_id, settings_env)
     subfolder = dependency_details.get("subfolder", "") or ""
     resolved_path = os.path.join(parent_target_path, subfolder) if subfolder else parent_target_path
@@ -64,7 +61,8 @@ def resolve_root_path(resource_id: str, category_id: int | None, settings_env: s
 
 
 def category_path(category_name: str, settings_env: str) -> str | None:
-    """The folder a category installs into, such as VanillaMQ_LIVE/lua. None for a UI without a valid EverQuest folder."""
+    """The folder a category installs into, such as VanillaMQ_LIVE/lua.
+    None for a UI without a valid EverQuest folder."""
     settings_for_env = config.settings.from_env(settings_env)
     download_folder = os.path.normpath(settings_for_env.DOWNLOAD_FOLDER) if settings_for_env.DOWNLOAD_FOLDER else ""
 
@@ -108,9 +106,11 @@ def _get_flatten(resource_id: str, parent_id: str | None, settings_env: str) -> 
 # Discovery logic
 # ---------------------------------------------------------------------------
 
+
 @dataclass
 class _RootSpec:
     """Tracks why a resource was selected for sync and its manifest payload."""
+
     sources: set[str] = field(default_factory=set)
     payload: dict | None = None
 
@@ -258,7 +258,10 @@ def _add_dependency_target(
     """Build an install target for a dependency, deriving its path from the parent target."""
     if parent_target.resolved_path:
         resolved_path, subfolder = resolve_dependency_path(
-            parent_target.resolved_path, parent_target.resource_id, resource_id, settings_env,
+            parent_target.resolved_path,
+            parent_target.resource_id,
+            resource_id,
+            settings_env,
         )
     else:
         resolved_path, subfolder = None, None

@@ -1,28 +1,23 @@
 """Helpers shared across the test suite."""
+
 import asyncio
 import os
 import socket
-import struct
 import sys
+import time
+from functools import partial
 
 import httpx
+import pefile
 import pytest
 from dynaconf import Dynaconf
 from rich.text import Text
 from tenacity import wait_none
+from textual import events
 from textual.widgets import Button, Digits, Tab
 
 import preview
-from redfetch import auth
-from redfetch import config
-from redfetch import detecteq
-from redfetch import download
-from redfetch import laa
-from redfetch import main
-from redfetch import net
-from redfetch import runtime_errors
-from redfetch import tui
-from redfetch import tui_modals
+from redfetch import auth, config, detecteq, download, laa, main, net, runtime_errors, tui, tui_modals
 from redfetch.sync_types import ExecutionPlan, PlannedAction, SyncOutcome
 
 
@@ -31,8 +26,7 @@ def flat_output(result):
     return " ".join(Text.from_ansi(result.output).plain.replace("│", " ").split())
 
 
-def _install_settings(tmp_path, monkeypatch, local_toml="", bundle_toml=None, env="EMU",
-                      current_env=None):
+def _install_settings(tmp_path, monkeypatch, local_toml="", bundle_toml=None, env="EMU", current_env=None):
     """Install a real Dynaconf instance backed by temporary settings files.
 
     A fixture bundle also swaps config._base_settings_cache, so mutator tests
@@ -117,24 +111,25 @@ def archive(tmp_path):
     return path
 
 
-def _pe_bytes(*, laa_on=False):
+def _header(layout, **fields):
+    """One PE header as bytes: zeros apart from the fields named."""
+    header = pefile.Structure(layout)
+    header.__unpack__(bytes(header.sizeof()))
+    for name, value in fields.items():
+        setattr(header, name, value)
+    return header.__pack__()
+
+
+def _pe_bytes(*, laa_on=False, built=0):
     """A minimal 32-bit PE that pefile can parse."""
     chars = 0x0102 | (0x0020 if laa_on else 0)
-    e_lfanew = 0x80
-    dos = (b"MZ" + b"\x00" * 58 + struct.pack("<I", e_lfanew)).ljust(e_lfanew, b"\x00")
-    coff = b"PE\x00\x00" + struct.pack("<HHIIIHH", 0x014C, 0, 0, 0, 0, 224, chars)
-    opt = struct.pack(
-        "<HBB6I3I6H4I2H4I2I",
-        0x010B, 0, 0,           # PE32 magic, linker versions
-        0, 0, 0, 0, 0x1000, 0x1000,
-        0x400000, 0x1000, 0x200,
-        4, 0, 0, 0, 5, 0,
-        0, 0x1000, 0x200, 0,    # win32ver, SizeOfImage, SizeOfHeaders, CheckSum
-        2, 0,                   # GUI subsystem
-        0x100000, 0x1000, 0x100000, 0x1000,
-        0, 16,
-    ) + b"\x00" * 128           # 16 empty data directories
-    return (dos + coff + opt).ljust(0x200, b"\x00")
+    dos = _header(pefile.PE.__IMAGE_DOS_HEADER_format__, e_magic=pefile.IMAGE_DOS_SIGNATURE, e_lfanew=0x80)
+    signature = _header(pefile.PE.__IMAGE_NT_HEADERS_format__, Signature=pefile.IMAGE_NT_SIGNATURE)
+    coff = _header(
+        pefile.PE.__IMAGE_FILE_HEADER_format__, TimeDateStamp=built, SizeOfOptionalHeader=224, Characteristics=chars
+    )
+    opt = _header(pefile.PE.__IMAGE_OPTIONAL_HEADER_format__, Magic=pefile.OPTIONAL_HEADER_MAGIC_PE)
+    return (dos.ljust(0x80, b"\x00") + signature + coff + opt).ljust(0x200, b"\x00")
 
 
 def _eq(tmp_path, body=None):
@@ -149,10 +144,8 @@ def _client_folder(parent, name, host=None, *, rof2=False, played=None):
     """An EverQuest folder as client_type sees one: its eqhost.txt, its build, its last session."""
     folder = parent / name
     folder.mkdir(parents=True)
-    exe = bytearray(_pe_bytes())
-    if rof2:
-        exe[0x88:0x8C] = struct.pack("<I", 1368253839)  # TimeDateStamp, as read from a real RoF2
-    (folder / "eqgame.exe").write_bytes(exe)
+    built = 1368253839 if rof2 else 0  # as read from a real RoF2
+    (folder / "eqgame.exe").write_bytes(_pe_bytes(built=built))
     if host is not None:
         (folder / "eqhost.txt").write_text(f"[LoginServer]\nHost={host}\n", encoding="utf-8")
     if played is not None:
@@ -183,7 +176,7 @@ class FakeRegistry:
     def _subkeys(self, hive, subkey, view=0):
         self.reads.append(subkey)
         prefix = subkey + "\\"
-        return [key[len(prefix):] for h, key in self.keys if h == hive and key.startswith(prefix)]
+        return [key[len(prefix) :] for h, key in self.keys if h == hive and key.startswith(prefix)]
 
     def ran(self, *folders, exe="eqgame.exe", suffix=".FriendlyAppName", key=detecteq._RUN_HISTORY_KEYS[0]):
         """Windows remembers running exe from each folder."""
@@ -212,6 +205,7 @@ def no_retry_waits(monkeypatch):
 @pytest.fixture
 def no_connection(monkeypatch):
     """Simulate a Windows DNS failure."""
+
     def lookup(*args, **kwargs):
         raise socket.gaierror(11002, "getaddrinfo failed")
 
@@ -222,8 +216,7 @@ def no_connection(monkeypatch):
 def login_to_renew(monkeypatch):
     """Supply an expired access token and fail on browser login."""
     monkeypatch.delenv("REDGUIDES_API_KEY", raising=False)
-    monkeypatch.setattr(
-        auth, "_get_setting", lambda name, default=None: "id" if name == "OAUTH_CLIENT_ID" else default)
+    monkeypatch.setattr(auth, "_get_setting", lambda name, default=None: "id" if name == "OAUTH_CLIENT_ID" else default)
     monkeypatch.setattr(auth, "get_cached_tokens", lambda: {"access_token": "old", "refresh_token": "kept"})
     monkeypatch.setattr(auth, "token_is_valid", lambda: False)
     monkeypatch.setattr(auth.keyring, "get_password", lambda service, name: "kept")
@@ -260,8 +253,12 @@ def _plan_with(*decisions):
     """A plan with one root resource per (action, reason) given."""
     actions = [
         PlannedAction(
-            target_key=f"/{number}/", resource_id=str(number), root_resource_id=str(number),
-            target_kind="root", action=action, reason=reason,
+            target_key=f"/{number}/",
+            resource_id=str(number),
+            root_resource_id=str(number),
+            target_kind="root",
+            action=action,
+            reason=reason,
         )
         for number, (action, reason) in enumerate(decisions, start=1)
     ]
@@ -271,6 +268,7 @@ def _plan_with(*decisions):
 # --- the TUI, mounted ---------------------------------------------------------
 
 SIZE = (130, 55)
+QUIET = 0.05  # seconds without a message before the app has settled. Textual sits on a resize for 0.008.
 BLOCKED, DOWNLOAD = ("block", "needs_level_2"), ("download", "not_installed")
 UPDATED = SyncOutcome(success=True, execution_plan=_plan_with(DOWNLOAD))  # a run that installed something
 
@@ -280,7 +278,9 @@ def app(tmp_path, monkeypatch):
     """The real app on RoF2 with one custom server, and nothing that leaves this computer."""
     folder = _eq(tmp_path)
     _install_settings(
-        tmp_path, monkeypatch, current_env="EMU",
+        tmp_path,
+        monkeypatch,
+        current_env="EMU",
         local_toml=(
             f"[DEFAULT]\nDOWNLOAD_FOLDER = '{tmp_path}'\n"
             f"[EMU]\nEQPATH = '{folder}'\n"
@@ -304,7 +304,19 @@ def app(tmp_path, monkeypatch):
         notify(message, **kwargs)
 
     app.notify = record
+    _listen(app)
     return app
+
+
+def _listen(app):
+    """Have the app note when it last handled a message, so _settle can tell when it has gone quiet."""
+
+    def hear(message):
+        # The pilot's own callbacks and a timer's ticks aren't the app reacting.
+        if not isinstance(message, (events.Callback, events.Timer)):
+            app.heard = time.perf_counter()
+
+    app.run_test = partial(app.run_test, message_hook=hear)
 
 
 async def _until(pilot, condition):
@@ -314,6 +326,20 @@ async def _until(pilot, condition):
             return
         await pilot.pause(0.02)
     pytest.fail("timed out waiting for the app")
+
+
+async def _settle(pilot):
+    """Pause until the app has stopped reacting, e.g. to a resize or a change of tab."""
+    # One pause can end while Textual is still rebuilding a widget, mostly on Windows.
+    pilot.app.heard = time.perf_counter()
+    quiet = 0
+    for _ in range(200):
+        await pilot.pause(0.02)
+        # Twice in a row: a pause ends with a layout, and what that sets off is only heard in the next one.
+        quiet = quiet + 1 if time.perf_counter() - pilot.app.heard > QUIET else 0
+        if quiet == 2:
+            return
+    pytest.fail("the app never went quiet")
 
 
 def _text(app, widget):

@@ -20,8 +20,9 @@ from redfetch.sync_types import (
 REAL_API_HEADERS = main.auth.get_api_headers
 
 
-def _action(resource_id, *, reason="outdated", action="download", title=None, remote_version=None,
-            remote_version_string=None):
+def _action(
+    resource_id, *, reason="outdated", action="download", title=None, remote_version=None, remote_version_string=None
+):
     return PlannedAction(
         target_key=f"/{resource_id}/",
         resource_id=resource_id,
@@ -54,9 +55,7 @@ def _outcome(actions, result_items, *, success=True, vvmq_updated=False):
 
 
 def _read_status(tmp_path):
-    return json.loads(
-        (tmp_path / update_status.UPDATE_STATUS_FILENAME).read_text(encoding="utf-8")
-    )
+    return json.loads((tmp_path / update_status.UPDATE_STATUS_FILENAME).read_text(encoding="utf-8"))
 
 
 def _run_headless(client=None, force=False):
@@ -73,9 +72,7 @@ def headless_env(monkeypatch, tmp_path):
     settings.validators = SimpleNamespace(validate=lambda: None)
     # Dict-backed so tests can persist per-env values and exercise the real accessors.
     env_values: dict = {"AUTO_UPDATE": True}  # mirrors the settings.toml [DEFAULT]
-    settings.from_env = lambda _env: SimpleNamespace(
-        get=lambda key, default=None: env_values.get(key, default)
-    )
+    settings.from_env = lambda _env: SimpleNamespace(get=lambda key, default=None: env_values.get(key, default))
 
     monkeypatch.setattr(config, "settings", settings)
     monkeypatch.setattr(config, "DEFAULT_CONFIG_DIR", str(tmp_path))
@@ -97,11 +94,13 @@ def headless_env(monkeypatch, tmp_path):
     monkeypatch.setattr("rich.prompt.Prompt.ask", _prompt_trap)
     monkeypatch.setattr("rich.prompt.Confirm.ask", _prompt_trap)
     monkeypatch.setattr(
-        main, "exit_with_fatal_error",
+        main,
+        "exit_with_fatal_error",
         lambda exc: pytest.fail(f"fatal-error dialog reached from headless: {exc!r}"),
     )
     monkeypatch.setattr(
-        main.meta, "check_for_update",
+        main.meta,
+        "check_for_update",
         lambda: pytest.fail("headless must not run the interactive update interview"),
     )
 
@@ -119,7 +118,10 @@ def headless_env(monkeypatch, tmp_path):
     monkeypatch.setattr(main.auth, "get_api_headers", _headers)
 
     return SimpleNamespace(
-        settings=settings, tmp_path=tmp_path, monkeypatch=monkeypatch, spawned=spawned,
+        settings=settings,
+        tmp_path=tmp_path,
+        monkeypatch=monkeypatch,
+        spawned=spawned,
         env_values=env_values,
     )
 
@@ -135,7 +137,8 @@ def test_not_configured_writes_verdict_never_wizard(monkeypatch, tmp_path):
     monkeypatch.setattr(config, "DEFAULT_CONFIG_DIR", str(tmp_path))
     monkeypatch.setattr("redfetch.config_firstrun.is_configured", lambda *a, **k: False)
     monkeypatch.setattr(
-        config, "initialize_config",
+        config,
+        "initialize_config",
         lambda: pytest.fail("not-configured headless must not initialize config (first-run wizard)"),
     )
 
@@ -149,7 +152,8 @@ def test_not_configured_writes_verdict_never_wizard(monkeypatch, tmp_path):
 def test_no_credentials_writes_needs_login_no_browser(headless_env):
     headless_env.monkeypatch.setattr(main.auth, "has_stored_credentials", lambda: False)
     headless_env.monkeypatch.setattr(
-        main.auth, "authorize",
+        main.auth,
+        "authorize",
         lambda: pytest.fail("headless must never reach authorize() (browser)"),
     )
 
@@ -221,8 +225,7 @@ def test_completion_write_derives_items_from_execution(headless_env):
 
 def test_vvmq_install_promotes_its_version_for_the_restart_toast(headless_env):
     outcome = _outcome(
-        [_action("1974", title="Very Vanilla MQ Live", remote_version=84213,
-                 remote_version_string="7-16-2026")],
+        [_action("1974", title="Very Vanilla MQ Live", remote_version=84213, remote_version_string="7-16-2026")],
         [_result_item("1974", "downloaded")],
         vvmq_updated=True,
     )
@@ -281,7 +284,8 @@ def test_server_composes_with_headless(headless_env):
     """--client must select the env in memory for the run (db + status) and never persist it."""
     for fn in ("switch_environment", "write_env_to_file"):
         headless_env.monkeypatch.setattr(
-            config, fn,
+            config,
+            fn,
             lambda *a, **k: pytest.fail("--client must not persist the environment"),
         )
     db_names = []
@@ -328,9 +332,7 @@ def test_force_composes_with_headless(headless_env):
             return False
 
     headless_env.monkeypatch.setattr(main.store, "get_db_connection", lambda db_name: _Conn())
-    headless_env.monkeypatch.setattr(
-        main.store, "reset_download_dates", lambda cursor: reset.append(True)
-    )
+    headless_env.monkeypatch.setattr(main.store, "reset_download_dates", lambda cursor: reset.append(True))
     _set_run_sync(headless_env, _outcome([], []))
 
     assert _run_headless(force=True) == 0

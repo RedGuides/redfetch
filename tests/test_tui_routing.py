@@ -2,6 +2,7 @@
 what each button says and when it waits, and the app's busy gates. No App is mounted.
 test_tui_app.py runs the real app.
 """
+
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -10,18 +11,11 @@ from rich.text import Text
 from textual.content import Content
 from textual.geometry import Size
 
-from redfetch import config
-from redfetch import tui
-from redfetch import tui_fetch
-from redfetch import tui_servers
-from redfetch import tui_settings
-from redfetch import tui_shortcuts
-from redfetch import tui_widgets
-
 from conftest import _eq, _eq_folder, _pe_bytes, _plan_with
-
+from redfetch import config, tui, tui_fetch, tui_servers, tui_settings, tui_shortcuts, tui_widgets
 
 # --- fixtures ----------------------------------------------------------------
+
 
 class FakeApp(SimpleNamespace):
     """Use the app's real busy checks without mounting Textual."""
@@ -37,10 +31,9 @@ class FakeApp(SimpleNamespace):
 
 # --- row builders ------------------------------------------------------------
 
+
 def test_server_rows_lead_with_the_bare_setup(monkeypatch):
-    monkeypatch.setattr(
-        tui_widgets, "configured_servers", lambda env: [("lazarus", "Project Lazarus")]
-    )
+    monkeypatch.setattr(tui_widgets, "configured_servers", lambda env: [("lazarus", "Project Lazarus")])
     rows = tui_widgets.build_server_rows("EMU")
     assert rows[0] == (config.BARE_SERVER_LABEL, tui.BARE_SETUP_ID)
     assert [(str(prompt), value) for prompt, value in rows[1:]] == [
@@ -59,13 +52,17 @@ def test_server_rows_keep_a_bracketed_label_literal(monkeypatch):
 
 # --- server select routing ---------------------------------------------------
 
-@pytest.mark.parametrize("active, set_up, refused, expected", [
-    ("lazarus", True, False, [("bare", "EMU")]),
-    ("lazarus", True, True, [("bare", "EMU"), ("refresh",)]),  # the dropdown goes back to the server
-    (None, False, False, []),  # the dropdown reports its first value as it mounts
-    # A server that's gone shows as the bare row, and settings.local.toml is left as it is.
-    ("ghost", False, False, []),
-])
+
+@pytest.mark.parametrize(
+    "active, set_up, refused, expected",
+    [
+        ("lazarus", True, False, [("bare", "EMU")]),
+        ("lazarus", True, True, [("bare", "EMU"), ("refresh",)]),  # the dropdown goes back to the server
+        (None, False, False, []),  # the dropdown reports its first value as it mounts
+        # A server that's gone shows as the bare row, and settings.local.toml is left as it is.
+        ("ghost", False, False, []),
+    ],
+)
 def test_the_bare_row_leaves_a_server_thats_set_up(monkeypatch, active, set_up, refused, expected):
     calls = []
     state = {"active": active}
@@ -78,7 +75,8 @@ def test_the_bare_row_leaves_a_server_thats_set_up(monkeypatch, active, set_up, 
             state["active"] = None
 
     app = SimpleNamespace(
-        current_env="EMU", switch_to_bare_setup=bare, load_env_state=lambda: calls.append(("refresh",)))
+        current_env="EMU", switch_to_bare_setup=bare, load_env_state=lambda: calls.append(("refresh",))
+    )
     tui.Redfetch.handle_server_selected(app, tui.BARE_SETUP_ID)
     assert calls == expected
 
@@ -91,6 +89,7 @@ def test_stale_active_server_falls_back_to_bare(monkeypatch):
 
 
 # --- "Get patcher" button gate -------------------------------------------------
+
 
 class FakeButton:
     def __init__(self):
@@ -110,15 +109,20 @@ class FakeButton:
 
 def _patcher_button(*, context, running=False, enabling=False, elsewhere=False):
     """What patcher_button gives Get, with a stand-in app; real patcher gates."""
-    app = FakeApp(patcher_install_running=running, laa_enable_running=enabling,
-                  server_files_eqpath="D:/another" if elsewhere else context.eqpath)
+    app = FakeApp(
+        patcher_install_running=running,
+        laa_enable_running=enabling,
+        server_files_eqpath="D:/another" if elsewhere else context.eqpath,
+    )
     return tui_servers.patcher_button(context, tui.patcher.is_installed(context), app)
 
 
 def _context(tmp_path, **kwargs):
     fields = dict(
-        label="Project Lazarus", eqpath=str(tmp_path),
-        patcher_url="https://laz.example.test/p.zip", patcher_exe="LazarusPatcherCLI.exe",
+        label="Project Lazarus",
+        eqpath=str(tmp_path),
+        patcher_url="https://laz.example.test/p.zip",
+        patcher_exe="LazarusPatcherCLI.exe",
     )
     return tui.servers.ServerContext(**{**fields, **kwargs})
 
@@ -161,8 +165,7 @@ def test_patcher_button_explains_a_patcher_with_no_link(tmp_path):
     assert button.wordings[0] == "Put LazarusPatcherCLI.exe in its EverQuest folder"
 
 
-@pytest.mark.parametrize(
-    "flag", ["patcher_install_running", "laa_enable_running", "provision_running"])
+@pytest.mark.parametrize("flag", ["patcher_install_running", "laa_enable_running", "provision_running"])
 def test_install_patcher_refuses_while_busy(tmp_path, flag):
     """A second press must not start a second download, and the payload move
     must not race an LAA rewrite of eqgame.exe."""
@@ -195,6 +198,7 @@ def test_install_patcher_starts_and_latches(tmp_path):
 
 # --- Shortcuts tab: the per-server patcher entry -----------------------------
 
+
 def _shortcuts_recompute(monkeypatch, runnables):
     """Drive ShortcutRows._recompute over a controlled registry; real gates."""
     buttons = {}
@@ -210,7 +214,11 @@ def _shortcuts_recompute(monkeypatch, runnables):
 
 def _patcher_runnable(folder, exe, tooltip=""):
     return tui.shortcuts.Runnable(
-        "patcher", "RoF2 patcher 🩹", "", lambda: str(folder), tooltip=tooltip,
+        "patcher",
+        "RoF2 patcher 🩹",
+        "",
+        lambda: str(folder),
+        tooltip=tooltip,
         resolve_executable=lambda: exe,
         visible=lambda: bool(exe),
     )
@@ -224,9 +232,7 @@ def test_shortcuts_tab_hides_a_patcher_with_no_server_behind_it(monkeypatch, tmp
 
 def test_shortcuts_tab_disables_a_patcher_that_isnt_downloaded_yet(monkeypatch, tmp_path):
     """Shown but dead: 'not bootstrapped yet' is exactly what unavailable means here."""
-    buttons = _shortcuts_recompute(
-        monkeypatch, [_patcher_runnable(tmp_path, "LazarusPatcherCLI.exe")]
-    )
+    buttons = _shortcuts_recompute(monkeypatch, [_patcher_runnable(tmp_path, "LazarusPatcherCLI.exe")])
     assert buttons["#run_patcher"].display is True
     assert buttons["#run_patcher"].disabled is True
 
@@ -252,8 +258,8 @@ def test_shortcuts_tab_enables_the_installed_patcher_and_keeps_its_tooltip_liter
 def test_shortcuts_tab_keeps_static_entries_visible_when_missing(monkeypatch, tmp_path):
     static = tui.shortcuts.Runnable("eqbcs", "EQBCS 💬", "EQBCS.exe", lambda: str(tmp_path))
     buttons = _shortcuts_recompute(monkeypatch, [static])
-    assert buttons["#run_eqbcs"].display is True     # never hidden...
-    assert buttons["#run_eqbcs"].disabled is True    # ...just dead until it's installed
+    assert buttons["#run_eqbcs"].display is True  # never hidden...
+    assert buttons["#run_eqbcs"].disabled is True  # ...just dead until it's installed
 
 
 # --- the eqhost.txt shortcut on the Servers tab ------------------------------
@@ -263,9 +269,14 @@ LAZ = "login.eqemulator.net:5999"
 
 def _run_patcher_button(monkeypatch, *, context, **flags):
     """What run_patcher_button gives Run on the server you're on, against the real shortcuts registry."""
-    monkeypatch.setattr(config, "settings", SimpleNamespace(
-        ENV="EMU", from_env=lambda env: {"EQPATH": context.eqpath},
-    ))
+    monkeypatch.setattr(
+        config,
+        "settings",
+        SimpleNamespace(
+            ENV="EMU",
+            from_env=lambda env: {"EQPATH": context.eqpath},
+        ),
+    )
     monkeypatch.setattr(tui.servers, "active_server_context", lambda env: context)
     return tui_servers.run_patcher_button(FakeApp(**flags), playing=True)
 
@@ -280,8 +291,7 @@ def test_run_patcher_button_names_the_exe_in_its_tooltip(monkeypatch, tmp_path):
     assert button.tooltip == "PEQ [TAKP] Patcher.exe - Run the active RoF2 server's patcher."
 
 
-@pytest.mark.parametrize(
-    "flag", ["patcher_install_running", "laa_enable_running", "provision_running"])
+@pytest.mark.parametrize("flag", ["patcher_install_running", "laa_enable_running", "provision_running"])
 def test_run_patcher_button_waits_while_server_files_change(monkeypatch, tmp_path, flag):
     """run_target has no busy check of its own."""
     (tmp_path / "Patcher.exe").write_bytes(b"MZ")
@@ -292,15 +302,13 @@ def test_run_patcher_button_waits_while_server_files_change(monkeypatch, tmp_pat
 def _eqhost_button(monkeypatch, *, eq_dir=None):
     """What eqhost_button gives Open, against the real shortcuts registry."""
     # The registry captured _eq_dir at import, so the folder has to arrive through config.
-    monkeypatch.setattr(tui_servers.shortcuts.config, "active_settings",
-                        lambda: {"EQPATH": eq_dir or ""})
+    monkeypatch.setattr(tui_servers.shortcuts.config, "active_settings", lambda: {"EQPATH": eq_dir or ""})
     return tui_servers.eqhost_button()
 
 
 def _with_eqhost(tmp_path, host=LAZ):
     folder = _eq_folder(tmp_path)
-    (folder / "eqhost.txt").write_text(
-        f"[LoginServer]\nHost={host}\n", encoding="utf-8")
+    (folder / "eqhost.txt").write_text(f"[LoginServer]\nHost={host}\n", encoding="utf-8")
     return folder
 
 
@@ -322,8 +330,7 @@ def test_eqhost_button_waits_for_a_folder(monkeypatch):
 
 def test_eqhost_button_keeps_free_text_literal(monkeypatch, tmp_path):
     """A hand-edited Host line reaches the tooltip verbatim, brackets and all."""
-    button = _eqhost_button(
-        monkeypatch, eq_dir=str(_with_eqhost(tmp_path, host="[TAKP]:5999")))
+    button = _eqhost_button(monkeypatch, eq_dir=str(_with_eqhost(tmp_path, host="[TAKP]:5999")))
     assert "[TAKP]:5999" in button.tooltip
 
 
@@ -336,8 +343,7 @@ def _laa_folder(tmp_path, *, laa_on=False):
 
 def _laa_button(*, context, running=False, enabling=False):
     """What laa_button gives Allow, with a stand-in app; the real laa gates."""
-    app = FakeApp(patcher_install_running=running, laa_enable_running=enabling,
-                  server_files_eqpath=context.eqpath)
+    app = FakeApp(patcher_install_running=running, laa_enable_running=enabling, server_files_eqpath=context.eqpath)
     return tui_servers.laa_button(context, tui.laa.status(context.eqpath), app)
 
 
@@ -481,10 +487,10 @@ def test_servers_tab_change_saves_through_the_settings_branch(monkeypatch, tmp_p
     gate come free."""
     folder = _eq_folder(tmp_path)
     updates, pushed = [], []
-    monkeypatch.setattr(tui.config, "update_setting",
-                        lambda keys, value, env=None: updates.append((keys, value, env)))
+    monkeypatch.setattr(tui.config, "update_setting", lambda keys, value, env=None: updates.append((keys, value, env)))
     app = SimpleNamespace(
-        current_env="EMU", eq_path=str(tmp_path),
+        current_env="EMU",
+        eq_path=str(tmp_path),
         notify=lambda msg, **kw: None,
         forget_update_count=lambda: None,
         _notify_next_sync=lambda: None,
@@ -519,6 +525,7 @@ async def test_recompose_derives_nothing_when_the_mount_was_skipped():
 
 async def test_picking_a_clean_source_asks_file_or_folder_first():
     """One button for both source kinds: the chooser modal picks the picker."""
+
     async def pick(*answers):
         asked, left = [], list(answers)
 
@@ -543,6 +550,7 @@ def test_a_row_ends_in_its_chip_and_cuts_a_long_name():
     cell either side, and a name that would reach the chip ends in an ellipsis. A server with
     nothing left to do has no chip. 'PEQ [TAKP]' is a real server's name, and markup would read
     its end as a style tag."""
+
     def line(label, state, width, todo=0):
         return tui_servers.row_prompt(tui_servers.ServerRow("x", label, state, todo=todo), width).plain
 
@@ -557,6 +565,7 @@ def test_a_row_ends_in_its_chip_and_cuts_a_long_name():
 def test_a_server_counts_what_is_left_to_do(tmp_path):
     """Its folder, its patcher and 4GB memory: each is done, left to do, or neither. The count
     of what's left is the chip in the list and the sentence on the panel."""
+
     def server_checks(context, playing=False):
         return tui_servers.server_checks(context, tui.laa.status(context.eqpath), playing=playing)
 
@@ -591,36 +600,43 @@ def test_a_server_counts_what_is_left_to_do(tmp_path):
 BLOCKED, SKIPPED, DOWNLOAD = ("block", "needs_level_2"), ("skip", "already_current"), ("download", "not_installed")
 
 
-@pytest.mark.parametrize("decisions, line", [
-    ((BLOCKED,), tui.sync.NOTHING_TO_UPDATE),
-    ((BLOCKED, SKIPPED), "Watched resources are up to date."),
-])
+@pytest.mark.parametrize(
+    "decisions, line",
+    [
+        ((BLOCKED,), tui.sync.NOTHING_TO_UPDATE),
+        ((BLOCKED, SKIPPED), "Watched resources are up to date."),
+    ],
+)
 def test_startup_says_when_nothing_is_installed(decisions, line):
     """Someone with no maps and nothing watched was told their watched resources are up to
     date. A skip means something of theirs is installed, so that line still fits."""
     assert tui._startup_update_summary(_plan_with(*decisions)) == (0, line)
 
 
-@pytest.mark.parametrize("waiting, listed", [
-    (3, ["2", "1", "3"]),
-    (10, ["2", "1", *(str(n) for n in range(3, 11))]),
-    (12, ["2", "1", *(str(n) for n in range(3, 11)), "and 2 more"]),
-])
+@pytest.mark.parametrize(
+    "waiting, listed",
+    [
+        (3, ["2", "1", "3"]),
+        (10, ["2", "1", *(str(n) for n in range(3, 11))]),
+        (12, ["2", "1", *(str(n) for n in range(3, 11)), "and 2 more"]),
+    ],
+)
 def test_startup_names_what_will_update_in_the_log(monkeypatch, waiting, listed):
     """Very Vanilla MQ first, then ten names at most."""
     monkeypatch.setattr(tui.utils, "get_current_vvmq_id", lambda: "2")
     count, summary = tui._startup_update_summary(_plan_with(*[DOWNLOAD] * waiting))
     assert count == waiting
     assert summary.splitlines() == [
-        f"{waiting} resources will download if you press the big button:", *(f"  {name}" for name in listed)]
+        f"{waiting} resources will download if you press the big button:",
+        *(f"  {name}" for name in listed),
+    ]
 
 
 def test_the_theme_key_starts_from_the_current_theme():
     """It used to start from the top of the list, so on the default theme the first press
     did nothing."""
     for start, after in [("a", "b"), ("c", "a")]:
-        app = SimpleNamespace(available_themes=dict.fromkeys("abc"), theme=start,
-                              notify=lambda *a, **k: None)
+        app = SimpleNamespace(available_themes=dict.fromkeys("abc"), theme=start, notify=lambda *a, **k: None)
         tui.Redfetch.action_cycle_theme(app)
         assert app.theme == after
 
@@ -631,18 +647,21 @@ def test_fetch_grows_at_the_sizes_it_was_drawn_for():
     158x40 the log runs under them, and in a narrower window from 100x58. A window too low for
     the one column has the shortcuts beside the card in two from 118x17, and one too low for
     two has them in three from 142x13."""
+
     def layout(width, height):
         return tui_fetch.fetch_layout(Size(width - 8, height - 4))
 
-    sizes = [(40, 10), (64, 18), (64, 39), (64, 40), (93, 40), (93, 25), (94, 24), (94, 25),
-             (120, 30), (157, 45), (158, 39), (158, 40), (160, 45), (99, 58), (100, 57), (100, 58)]
-    assert [layout(*size) for size in sizes] == [
-        "card", "card", "card", "stack", "stack", "card", "card", "columns",
-        "columns", "columns", "columns", "full", "full", "columns", "columns", "full"]
-    low = [(117, 17), (118, 16), (118, 17), (200, 24), (200, 25), (141, 16), (142, 12), (142, 13),
-           (200, 16), (200, 17)]
-    assert [layout(*size) for size in low] == [
-        "card", "card", "low", "low", "columns", "card", "card", "flat", "flat", "low"]
+    drawn = {
+        "card": [(40, 10), (64, 18), (64, 39), (93, 25), (94, 24), (117, 17), (118, 16), (141, 16), (142, 12)],
+        "stack": [(64, 40), (93, 40)],
+        "columns": [(94, 25), (120, 30), (157, 45), (158, 39), (99, 58), (100, 57), (200, 25)],
+        "full": [(158, 40), (160, 45), (100, 58)],
+        "low": [(118, 17), (200, 17), (200, 24)],
+        "flat": [(142, 13), (200, 16)],
+    }
+    for name, sizes in drawn.items():
+        for size in sizes:
+            assert layout(*size) == name, size
 
 
 def test_a_long_path_shows_its_end():

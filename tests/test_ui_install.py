@@ -9,13 +9,12 @@ import httpx
 import pytest
 
 from conftest import _eq_folder, _install_macroquest, _install_settings
-from test_sync_pipeline_regressions import _run_sync_round
-
 from redfetch import download, store, sync, sync_executor
 from redfetch.sync_discovery import discover_desired_set
 from redfetch.sync_planner import build_execution_plan
 from redfetch.sync_remote import fetch_remote_snapshot
 from redfetch.sync_types import LocalSnapshot, SyncInfo
+from test_sync_pipeline_regressions import _run_sync_round
 
 UI = "3380"
 KEY = f"/{UI}/"
@@ -25,7 +24,9 @@ both_syncs = pytest.mark.parametrize("resource_ids", [FULL, SINGLE], ids=["full"
 
 def _entry(category=29, prefix=14):
     return {
-        "version_id": 7, "parent_category_id": category, "prefix_id": prefix,
+        "version_id": 7,
+        "parent_category_id": category,
+        "prefix_id": prefix,
         "current_files": [{"id": 1, "filename": "skin.zip", "download_url": "https://example.com/skin.zip"}],
     }
 
@@ -49,7 +50,10 @@ def _prepare(resource_ids=FULL, entry=None, env="LIVE"):
 def _plan(resource_ids=FULL, entry=None):
     desired, remote = _prepare(resource_ids, entry)
     return build_execution_plan(
-        desired_set=desired, remote_snapshot=remote, local_snapshot=LocalSnapshot(), settings_env="LIVE",
+        desired_set=desired,
+        remote_snapshot=remote,
+        local_snapshot=LocalSnapshot(),
+        settings_env="LIVE",
     )
 
 
@@ -117,14 +121,17 @@ def test_ui_downloads_turned_off_only_governs_the_full_sync(tmp_path, monkeypatc
 
 
 @both_syncs
-@pytest.mark.parametrize("category, prefix, installs", [
-    (29, 15, False),  # a UI add-on
-    (25, 15, True),
-    (29, 14, True),
-    (29, 7, True),
-    (29, 13, True),
-    (29, 0, True),
-])
+@pytest.mark.parametrize(
+    "category, prefix, installs",
+    [
+        (29, 15, False),  # a UI add-on
+        (25, 15, True),
+        (29, 14, True),
+        (29, 7, True),
+        (29, 13, True),
+        (29, 0, True),
+    ],
+)
 def test_only_ui_addons_are_left_out(tmp_path, monkeypatch, resource_ids, category, prefix, installs):
     _settings(tmp_path, monkeypatch, _eq_folder(tmp_path))
     _install_macroquest(tmp_path)  # the lua needs it
@@ -142,6 +149,7 @@ def test_other_categories_are_not_sorted_as_uis(tmp_path, monkeypatch):
 
 async def _download(monkeypatch, action, write):
     """Runs one download, with `write(file_path)` standing in for the server."""
+
     async def fake_download(client, url, file_path, md5):
         os.makedirs(os.path.dirname(file_path))
         write(file_path)
@@ -166,10 +174,14 @@ async def test_ui_download_splits_skin_and_script_on_disk(tmp_path, monkeypatch)
     assert os.listdir(_lua(tmp_path)) == ["graphite"]
 
 
-@pytest.mark.parametrize("entry, installed, left_in_uifiles", [
-    (_link_entry(), False, []),
-    (_entry(), True, ["skin.zip"]),  # a hosted file is kept as it is
-], ids=["link", "hosted"])
+@pytest.mark.parametrize(
+    "entry, installed, left_in_uifiles",
+    [
+        (_link_entry(), False, []),
+        (_entry(), True, ["skin.zip"]),  # a hosted file is kept as it is
+    ],
+    ids=["link", "hosted"],
+)
 async def test_only_a_link_download_must_be_a_zip(tmp_path, monkeypatch, entry, installed, left_in_uifiles):
     eq = _eq_folder(tmp_path)
     _settings(tmp_path, monkeypatch, eq)
@@ -200,7 +212,10 @@ async def _execute(tmp_path, monkeypatch, failing=(), unreachable=()):
     desired = discover_desired_set(resource_ids=None, sync_info=info, manifest=manifest, settings_env="LIVE")
     remote = fetch_remote_snapshot(desired_set=desired, manifest=manifest, sync_info=info)
     plan = build_execution_plan(
-        desired_set=desired, remote_snapshot=remote, local_snapshot=LocalSnapshot(), settings_env="LIVE",
+        desired_set=desired,
+        remote_snapshot=remote,
+        local_snapshot=LocalSnapshot(),
+        settings_env="LIVE",
     )
     clients, link_steps = {}, []
     real_sleep = asyncio.sleep
@@ -221,7 +236,10 @@ async def _execute(tmp_path, monkeypatch, failing=(), unreachable=()):
     monkeypatch.setattr(download, "download_install_target_async", fake_download)
     monkeypatch.setattr(asyncio, "sleep", fake_sleep)
     result = await sync_executor.execute_plan(
-        headers={"XF-Api-Key": "secret"}, desired_set=desired, remote_snapshot=remote, execution_plan=plan,
+        headers={"XF-Api-Key": "secret"},
+        desired_set=desired,
+        remote_snapshot=remote,
+        execution_plan=plan,
     )
     return result, clients, link_steps
 

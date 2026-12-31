@@ -1,6 +1,5 @@
 """Version checking, self-update, and uninstall."""
 
-# Standard
 import os
 import platform
 import shlex
@@ -12,21 +11,15 @@ import tomllib
 from pathlib import Path
 from typing import NoReturn
 
-# Third-party
 import httpx
 from packaging import version
-
-# Rich library
 from rich.console import Console
 from rich.panel import Panel
-from rich.text import Text
 from rich.prompt import Confirm
+from rich.text import Text
 
-# Local
+from redfetch import cache, config, download
 from redfetch.__about__ import __version__
-from redfetch import cache
-from redfetch import config
-from redfetch import download
 
 
 def _get_pypi_url() -> str:
@@ -89,10 +82,10 @@ def _uv_receipt() -> Path:
 def detect_installation_method():
     """Detect how the package was installed: 'pipx', 'uv', or 'pip' (callers handle PyApp first)."""
     if _uv_receipt().exists():
-        return 'uv'
-    if 'pipx' in str(Path(__file__).parent.absolute()):
-        return 'pipx'
-    return 'pip'
+        return "uv"
+    if "pipx" in str(Path(__file__).parent.absolute()):
+        return "pipx"
+    return "pip"
 
 
 def get_update_command():
@@ -102,9 +95,9 @@ def get_update_command():
 
     method = detect_installation_method()
     commands = {
-        'pip': [sys.executable, '-m', 'pip', 'install', '--upgrade', 'redfetch'],
-        'pipx': ['pipx', 'upgrade', 'redfetch'],
-        'uv': ['uv', 'tool', 'upgrade', 'redfetch'],
+        "pip": [sys.executable, "-m", "pip", "install", "--upgrade", "redfetch"],
+        "pipx": ["pipx", "upgrade", "redfetch"],
+        "uv": ["uv", "tool", "upgrade", "redfetch"],
     }
     return commands.get(method)
 
@@ -112,13 +105,13 @@ def get_update_command():
 def _sweep_pip_stash_debris():
     # leftover pip uninstall stashes (~edfetch, ~-dfetch, ...) from interrupted upgrades
     site_packages = Path(__file__).resolve().parent.parent
-    if site_packages.name != 'site-packages':
+    if site_packages.name != "site-packages":
         return
     for entry in site_packages.iterdir():
-        if not (entry.is_dir() and entry.name.startswith('~') and len(entry.name) == len('redfetch')):
+        if not (entry.is_dir() and entry.name.startswith("~") and len(entry.name) == len("redfetch")):
             continue
-        tail = entry.name.lstrip('-~.=%0123456789')
-        if tail and 'redfetch'.endswith(tail):
+        tail = entry.name.lstrip("-~.=%0123456789")
+        if tail and "redfetch".endswith(tail):
             shutil.rmtree(entry, ignore_errors=True)
 
 
@@ -149,10 +142,10 @@ def _free_uv_launcher() -> None:
 
 def check_for_update():
     current_version = get_current_version()
-    
+
     try:
         latest_version = fetch_latest_version_cached()
-        
+
         if version.parse(latest_version) > version.parse(current_version):
             version_info = Panel(
                 Text.assemble(
@@ -160,13 +153,13 @@ def check_for_update():
                     ("Local version: ", "dim"),
                     (f"{current_version}\n", "cyan"),
                     ("Latest version: ", "dim"),
-                    (f"{latest_version}", "cyan bold")
+                    (f"{latest_version}", "cyan bold"),
                 ),
                 title="Update Available",
-                expand=False
+                expand=False,
             )
             console.print(version_info)
-            
+
             pyapp_exe = config.own_pyapp_exe()
             if pyapp_exe:
                 if Confirm.ask("Would you like to update now?"):
@@ -174,23 +167,25 @@ def check_for_update():
                 else:
                     console.print("[yellow]Update skipped. You can manually update later.[/yellow]")
                 return False
-            
+
             # Get the appropriate update command
             update_command = get_update_command()
             if not update_command:
                 if "test.pypi.org" in PYPI_URL:
-                    console.print("[yellow]Dev builds don't auto-update: TestPyPI is only safe for redfetch itself. Install it with --index-url https://test.pypi.org/simple/ --no-deps, then install dependencies from PyPI.[/yellow]")
+                    console.print(
+                        "[yellow]Dev builds don't auto-update: TestPyPI is only safe for redfetch itself. "
+                        "Install it with --index-url https://test.pypi.org/simple/ --no-deps, "
+                        "then install dependencies from PyPI.[/yellow]"
+                    )
                 else:
                     console.print("[red]Could not determine update method.[/red]")
                 return False
 
             command_panel = Panel(
-                Text(subprocess.list2cmdline(update_command), style="bold cyan"),
-                title="Update Command",
-                expand=False
+                Text(subprocess.list2cmdline(update_command), style="bold cyan"), title="Update Command", expand=False
             )
             console.print(command_panel)
-            
+
             if Confirm.ask("Would you like to run this command to update?"):
                 return pip_update_redfetch(update_command, latest_version)
             else:
@@ -245,7 +240,7 @@ def spawn_silent_self_update() -> bool:
 
         pyapp_exe = config.own_pyapp_exe()
         if pyapp_exe:
-            update_command = [pyapp_exe, 'self', 'update']
+            update_command = [pyapp_exe, "self", "update"]
         else:
             update_command = get_update_command()
             if not update_command:
@@ -276,13 +271,10 @@ def self_update(executable_path: str) -> NoReturn:
         console.print(f"Current version: {current_version}")
         console.print(f"Latest version: {latest_version}")
 
-        update_command = [executable_path, 'self', 'update']
+        update_command = [executable_path, "self", "update"]
 
         # Start the update process in a new console and exit the current one
-        subprocess.Popen(
-            update_command,
-            creationflags=subprocess.CREATE_NEW_CONSOLE
-        )
+        subprocess.Popen(update_command, creationflags=subprocess.CREATE_NEW_CONSOLE)
 
         # Exit the current process to allow the update to proceed
         sys.exit(0)
@@ -299,15 +291,10 @@ def self_remove(executable_path: str) -> None:
 
         batch_file_path = Path(executable_path).with_name("uninstall.bat")
         # Match the UTF-8 code page selected by the script.
-        batch_file_path.write_text(
-            _uninstall_batch_script(executable_path, os.getpid()), encoding="utf-8"
-        )
+        batch_file_path.write_text(_uninstall_batch_script(executable_path, os.getpid()), encoding="utf-8")
 
         # start's first quoted argument is the window title.
-        subprocess.Popen(
-            ['cmd.exe', '/c', 'start', '', batch_file_path],
-            creationflags=subprocess.CREATE_NEW_CONSOLE
-        )
+        subprocess.Popen(["cmd.exe", "/c", "start", "", batch_file_path], creationflags=subprocess.CREATE_NEW_CONSOLE)
 
         sys.exit(0)
 
@@ -366,7 +353,7 @@ def _uninstall_batch_script(executable_path: str, parent_pid: int) -> str:
 
 def uninstall() -> NoReturn:
     """Guide the user through the uninstallation process."""
-    from .auth import logout
+    from redfetch.auth import logout
 
     config.initialize_config()
 
@@ -382,7 +369,7 @@ def uninstall() -> NoReturn:
 
     console.print("\n[bold]Manual Cleanup Instructions:[/bold]\n")
 
-    config_dir = os.environ.get('REDFETCH_CONFIG_DIR')
+    config_dir = os.environ.get("REDFETCH_CONFIG_DIR")
     if config_dir:
         _delete_config_files(Path(config_dir))
 
@@ -410,7 +397,7 @@ def uninstall() -> NoReturn:
 def _remove_desktop_shortcut() -> None:
     if sys.platform != "win32":
         return
-    from . import desktop_shortcut
+    from redfetch import desktop_shortcut
 
     try:
         if desktop_shortcut.get_shortcut_path().exists():
@@ -421,8 +408,8 @@ def _remove_desktop_shortcut() -> None:
 
 
 def _delete_config_files(config_dir: Path) -> None:
-    files_to_delete = [config_dir / '.env', config_dir / 'settings.local.toml']
-    files_to_delete.extend(config_dir.glob('*.db'))
+    files_to_delete = [config_dir / ".env", config_dir / "settings.local.toml"]
+    files_to_delete.extend(config_dir.glob("*.db"))
 
     for file_path in files_to_delete:
         try:
@@ -430,7 +417,7 @@ def _delete_config_files(config_dir: Path) -> None:
         except Exception as e:
             console.print(f"[red]Failed to delete {file_path}: {e}[/red]")
 
-    cache_dir = config_dir / '.cache'
+    cache_dir = config_dir / ".cache"
     if cache_dir.is_dir():
         try:
             shutil.rmtree(cache_dir)
@@ -450,26 +437,26 @@ def _collect_leftover_dirs() -> set[Path]:
     """Collect existing directories, excluding those nested in another."""
     candidates: set[Path] = set()
 
-    for env in ('DEFAULT', *config.ENVS):
+    for env in ("DEFAULT", *config.ENVS):
         env_settings = config.settings.from_env(env)
 
-        download_folder = env_settings.get('DOWNLOAD_FOLDER')
+        download_folder = env_settings.get("DOWNLOAD_FOLDER")
         if download_folder:
             candidates.add(_absolute_path(download_folder))
 
-        eq_path = env_settings.get('EQPATH')
+        eq_path = env_settings.get("EQPATH")
         if eq_path:
             candidates.add(_absolute_path(eq_path) / "maps")
 
-        for resource in env_settings.get('SPECIAL_RESOURCES', {}).values():
-            custom_path = resource.get('custom_path')
+        for resource in env_settings.get("SPECIAL_RESOURCES", {}).values():
+            custom_path = resource.get("custom_path")
             if custom_path:
                 candidates.add(_absolute_path(custom_path))
-            default_path = resource.get('default_path')
+            default_path = resource.get("default_path")
             if default_path and download_folder:
                 candidates.add(_absolute_path(os.path.join(download_folder, default_path)))
 
-    config_dir = os.environ.get('REDFETCH_CONFIG_DIR')
+    config_dir = os.environ.get("REDFETCH_CONFIG_DIR")
     if config_dir:
         candidates.add(_absolute_path(config_dir))
 
@@ -481,27 +468,29 @@ def _absolute_path(raw: str) -> Path:
 
 
 def _prune_nested(paths: set[Path]) -> set[Path]:
-    return {
-        path
-        for path in paths
-        if not any(path != other and path.is_relative_to(other) for other in paths)
-    }
+    return {path for path in paths if not any(path != other and path.is_relative_to(other) for other in paths)}
 
 
 def generate_removal_commands(paths: set[Path]) -> list[str]:
     """Generate OS-specific commands to remove the given directories."""
+
     def deepest_first(path: Path) -> tuple[int, str]:
         return (-len(path.parts), str(path).casefold())
 
     ordered = sorted(paths, key=deepest_first)
-    if platform.system() == 'Windows':
-        console.print("[bold]These directories may be removed manually after you make sure there's nothing you need from them, you can do so by running the following PowerShell commands:[/bold]\n")
+    if platform.system() == "Windows":
+        console.print(
+            "[bold]These directories may be removed manually after you make sure there's nothing you need from them, "
+            "you can do so by running the following PowerShell commands:[/bold]\n"
+        )
         commands = []
         for path in ordered:
             escaped_path = str(path).replace("'", "''")
             commands.append(f"Remove-Item -LiteralPath '{escaped_path}' -Recurse -Force")
     else:
-        console.print("[bold]You can remove these directories by running the following commands in your terminal:[/bold]\n")
+        console.print(
+            "[bold]You can remove these directories by running the following commands in your terminal:[/bold]\n"
+        )
         commands = [f"rm -rf {shlex.quote(str(path))}" for path in ordered]
 
     for command in commands:
@@ -512,7 +501,7 @@ def generate_removal_commands(paths: set[Path]) -> list[str]:
 
 def write_commands_to_file(commands: list[str], paths: set[Path]) -> None:
     """Write the removal commands and additional information to a text file and open it on Windows."""
-    if platform.system() != 'Windows':
+    if platform.system() != "Windows":
         console.print("[yellow]After that, you can remove the redfetch package.[/yellow]")
         return
 
@@ -539,18 +528,18 @@ def write_commands_to_file(commands: list[str], paths: set[Path]) -> None:
 def keyrings_alt_install_command() -> str:
     """The command that adds keyrings.alt to this install, e.g. `pipx inject redfetch keyrings.alt`."""
     commands = {
-        'pipx': 'pipx inject redfetch keyrings.alt',
-        'uv': 'uv tool install redfetch --with keyrings.alt',
-        'pip': 'pip install keyrings.alt',
+        "pipx": "pipx inject redfetch keyrings.alt",
+        "uv": "uv tool install redfetch --with keyrings.alt",
+        "pip": "pip install keyrings.alt",
     }
     return commands[detect_installation_method()]
 
 
 def _print_package_uninstall_hint() -> None:
     commands = {
-        'pipx': 'pipx uninstall redfetch',
-        'uv': 'uv tool uninstall redfetch',
-        'pip': 'pip uninstall redfetch',
+        "pipx": "pipx uninstall redfetch",
+        "uv": "uv tool uninstall redfetch",
+        "pip": "pip uninstall redfetch",
     }
     command = commands[detect_installation_method()]
     console.print("\n[bold]To uninstall redfetch, please run the following command:[/bold]")

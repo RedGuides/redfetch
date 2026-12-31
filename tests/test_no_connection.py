@@ -6,10 +6,9 @@ import httpx
 import pytest
 from rich.text import Text
 
+from conftest import _redfetch
 from redfetch import auth, main, meta, net
 from redfetch.sync_types import SyncOutcome
-
-from conftest import _redfetch
 
 
 async def test_mq_status_raises_on_dns_failure(no_connection):
@@ -28,6 +27,7 @@ async def test_update_skips_patch_warning_when_status_is_unavailable(no_connecti
 
 def test_offline_update_reports_connection_error_in_two_lines(no_connection, monkeypatch, capsys):
     """Include the original error for troubleshooting."""
+
     async def run_sync(db_path, headers):
         async with httpx.AsyncClient() as client:
             return await net.get_json(client, net.MANIFEST_URL)

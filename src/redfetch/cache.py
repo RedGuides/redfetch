@@ -1,12 +1,9 @@
 """Shared on-disk cache."""
 
-# Standard
 from contextlib import suppress
 
-# third-party
 from diskcache import Cache
 
-# Local
 from redfetch import config
 
 _cache: Cache | None = None

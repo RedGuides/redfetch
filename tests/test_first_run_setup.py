@@ -1,12 +1,12 @@
 import os
 from pathlib import Path
+from unittest.mock import patch
 
 import pytest
 import tomlkit
-from unittest.mock import patch
 
-from redfetch import config_firstrun
-from redfetch import detecteq
+from conftest import EMU_HOST, LIVE_HOST, TEST_HOST, _client_folder
+from redfetch import config_firstrun, detecteq
 from redfetch.config_firstrun import (
     _find_eq_folders,
     _shape_problem,
@@ -16,9 +16,8 @@ from redfetch.config_firstrun import (
     is_configured,
     setup_directories,
 )
-
-from conftest import EMU_HOST, LIVE_HOST, TEST_HOST, _client_folder
 from test_autologin_eqpath import _make_login_db
+
 
 @pytest.fixture
 def default_config_dir(tmp_path):
@@ -27,58 +26,69 @@ def default_config_dir(tmp_path):
     path.mkdir()
     return str(path)
 
+
 @pytest.fixture
 def mock_user_config_dir(default_config_dir):
-    with patch('redfetch.config_firstrun.user_config_dir') as mock_dir:
+    with patch("redfetch.config_firstrun.user_config_dir") as mock_dir:
         mock_dir.return_value = default_config_dir
         yield mock_dir
 
+
 @pytest.fixture
 def mock_os_environ():
-    with patch('redfetch.config_firstrun.os.environ', {'CI': 'false'}):
+    with patch("redfetch.config_firstrun.os.environ", {"CI": "false"}):
         yield
+
 
 @pytest.fixture
 def mock_console():
-    with patch('redfetch.config_firstrun.console') as mock_console:
+    with patch("redfetch.config_firstrun.console") as mock_console:
         yield mock_console
+
 
 @pytest.fixture
 def mock_prompt_ask():
-    with patch('redfetch.config_firstrun.Prompt.ask') as mock_prompt:
+    with patch("redfetch.config_firstrun.Prompt.ask") as mock_prompt:
         yield mock_prompt
+
 
 @pytest.fixture
 def mock_confirm_ask():
-    with patch('redfetch.config_firstrun.Confirm.ask') as mock_confirm:
+    with patch("redfetch.config_firstrun.Confirm.ask") as mock_confirm:
         yield mock_confirm
+
 
 @pytest.fixture
 def mock_os_path_exists():
-    with patch('redfetch.config_firstrun.os.path.exists') as mock_exists:
+    with patch("redfetch.config_firstrun.os.path.exists") as mock_exists:
         yield mock_exists
+
 
 @pytest.fixture
 def mock_os_makedirs():
-    with patch('redfetch.config_firstrun.os.makedirs') as mock_makedirs:
+    with patch("redfetch.config_firstrun.os.makedirs") as mock_makedirs:
         yield mock_makedirs
+
 
 @pytest.fixture
 def mock_create_first_run_flag():
-    with patch('redfetch.config_firstrun.create_first_run_flag') as mock_flag:
+    with patch("redfetch.config_firstrun.create_first_run_flag") as mock_flag:
         yield mock_flag
+
 
 @pytest.fixture
 def mock_platform_system():
-    with patch('redfetch.config_firstrun.platform.system') as mock_system:
+    with patch("redfetch.config_firstrun.platform.system") as mock_system:
         # Mock to return 'Linux' to avoid Windows-specific code paths
-        mock_system.return_value = 'Linux'
+        mock_system.return_value = "Linux"
         yield mock_system
+
 
 @pytest.fixture
 def mock_custom_prompt_ask():
-    with patch('redfetch.config_firstrun.CustomPrompt.ask') as mock_prompt:
+    with patch("redfetch.config_firstrun.CustomPrompt.ask") as mock_prompt:
         yield mock_prompt
+
 
 def test_first_run_setup_first_time(
     default_config_dir,
@@ -90,16 +100,16 @@ def test_first_run_setup_first_time(
     mock_os_path_exists,
     mock_os_makedirs,
     mock_create_first_run_flag,
-    mock_platform_system
+    mock_platform_system,
 ):
     # Simulate first run (first_run_complete does not exist)
     mock_os_path_exists.return_value = False
 
     # Mock the CustomPrompt.ask() response for the wizard dialogue
     mock_custom_prompt_ask.return_value = "ready"
-    
+
     # Simulate user selecting default configuration directory
-    mock_prompt_ask.return_value = '1'
+    mock_prompt_ask.return_value = "1"
 
     config_dir = first_run_setup()
 
@@ -107,6 +117,7 @@ def test_first_run_setup_first_time(
     assert config_dir == default_config_dir
     mock_os_makedirs.assert_called_with(default_config_dir, exist_ok=True)
     mock_create_first_run_flag.assert_called_with(default_config_dir, default_config_dir)
+
 
 def test_is_configured_false_when_no_flag(tmp_path):
     """No first_run_complete file at all -> not configured."""
@@ -205,9 +216,7 @@ def test_setup_directories_survives_many_bad_answers(
         assert setup_directories() == str(good_dir)
 
 
-def test_first_run_setup_reruns_when_saved_dir_is_a_drive_root(
-    tmp_path, mock_console, mock_platform_system
-):
+def test_first_run_setup_reruns_when_saved_dir_is_a_drive_root(tmp_path, mock_console, mock_platform_system):
     """Regression for the C:\\ report: reprompt rather than crash on every launch."""
     default_config_dir = tmp_path / "default"
     default_config_dir.mkdir()
@@ -234,10 +243,10 @@ def test_first_run_setup_ci_environment(
     mock_console,
     mock_os_makedirs,
     mock_create_first_run_flag,
-    mock_platform_system
+    mock_platform_system,
 ):
     # Simulate CI environment
-    with patch('redfetch.config_firstrun.os.environ', {'CI': 'true'}):
+    with patch("redfetch.config_firstrun.os.environ", {"CI": "true"}):
         config_dir = first_run_setup()
 
     # Assertions
@@ -330,7 +339,8 @@ def test_a_skip_is_a_no_for_every_client_offered(tmp_path, registry, monkeypatch
     assert _find_eq_folders(doc) is True
     assert _eqpaths(doc) == {}
     assert {env: list(table[detecteq.DECLINED_KEY]) for env, table in doc.items()} == dict.fromkeys(
-        ("LIVE", "TEST", "EMU"), [str(unknown)])
+        ("LIVE", "TEST", "EMU"), [str(unknown)]
+    )
 
     assert _find_eq_folders(doc) is False  # and it isn't asked again
     assert len(asked) == 1
@@ -359,7 +369,7 @@ def test_two_unknown_folders_go_to_two_clients(tmp_path, registry, monkeypatch):
     _find_eq_folders(doc)
 
     assert asked == [["1", "2", "3", "4"], ["1", "2", "3"]]
-    assert _eqpaths(doc) == dict(zip(("LIVE", "TEST"), folders))
+    assert _eqpaths(doc) == dict(zip(("LIVE", "TEST"), folders, strict=True))
 
 
 def test_first_run_saves_the_folder_named_by_the_launchers_mq(tmp_path, mock_console, mock_platform_system):
@@ -372,8 +382,10 @@ def test_first_run_saves_the_folder_named_by_the_launchers_mq(tmp_path, mock_con
         patch("redfetch.config_firstrun.user_config_dir", return_value=str(tmp_path / "default")),
         patch("redfetch.config_firstrun.os.environ", {"CI": "false"}),
         patch("redfetch.config_firstrun._greet_wizards"),
-        patch("redfetch.config_firstrun.get_rg_utility_paths",
-              return_value={"MQNextInstallLocation": str(tmp_path / "MQ")}),
+        patch(
+            "redfetch.config_firstrun.get_rg_utility_paths",
+            return_value={"MQNextInstallLocation": str(tmp_path / "MQ")},
+        ),
         patch("redfetch.config_firstrun.Prompt.ask", return_value="1"),
         patch("redfetch.config_firstrun.CustomConfirm.ask", return_value=True),
     ):

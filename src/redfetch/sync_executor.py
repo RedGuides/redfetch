@@ -1,15 +1,10 @@
 """Concurrent download executor for the planned sync."""
 
-from __future__ import annotations
-
-# standard
 import asyncio
 from collections.abc import Awaitable, Callable
 
-# third-party
 import httpx
 
-# local
 from redfetch import download, net
 from redfetch.sync_types import (
     DesiredInstallTarget,
@@ -31,9 +26,7 @@ OFFSITE_GAP = 5.0  # seconds between downloads from a site that isn't RedGuides
 
 _INSTANT_OUTCOMES = {"skip": "skipped", "block": "blocked", "untrack": "untracked"}
 
-DownloadSuccessHook = Callable[
-    [DesiredInstallTarget, PlannedAction, RemoteResourceState], Awaitable[None]
-]
+DownloadSuccessHook = Callable[[DesiredInstallTarget, PlannedAction, RemoteResourceState], Awaitable[None]]
 
 
 def _make_item(
@@ -56,7 +49,8 @@ def _make_item(
 
 
 async def _do_download(
-    client: httpx.AsyncClient, action: PlannedAction,
+    client: httpx.AsyncClient,
+    action: PlannedAction,
 ) -> tuple[bool, str | None]:
     """Perform one download attempt, returning success and any error."""
     try:
@@ -105,9 +99,7 @@ async def execute_plan(
         if action.action == "skip":
             satisfied.add(action.target_key)
 
-    download_actions = {
-        k: a for k, a in execution_plan.actions.items() if a.action == "download"
-    }
+    download_actions = {k: a for k, a in execution_plan.actions.items() if a.action == "download"}
     if not download_actions:
         return result
 
@@ -115,9 +107,7 @@ async def execute_plan(
     gate: dict[str, asyncio.Event] = {k: asyncio.Event() for k in download_actions}
     # offsite links
     link_keys = [
-        key
-        for key, action in download_actions.items()
-        if action.artifact is not None and action.artifact.offsite
+        key for key, action in download_actions.items() if action.artifact is not None and action.artifact.offsite
     ]
 
     async def run_one(key: str, client: httpx.AsyncClient) -> None:
@@ -133,9 +123,7 @@ async def execute_plan(
                 return
 
             if action.artifact is None or action.resolved_path is None:
-                result.items[key] = _make_item(
-                    action, "error", error="missing artifact or resolved path",
-                )
+                result.items[key] = _make_item(action, "error", error="missing artifact or resolved path")
                 emit(("done", action.resource_id, "error"))
                 return
 
@@ -153,9 +141,7 @@ async def execute_plan(
                             result.lost_connection = True
 
             if ok:
-                result.items[key] = _make_item(
-                    action, "downloaded", version=action.remote_version,
-                )
+                result.items[key] = _make_item(action, "downloaded", version=action.remote_version)
                 satisfied.add(key)
                 if on_download_success:
                     await on_download_success(

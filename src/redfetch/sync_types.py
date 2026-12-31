@@ -2,15 +2,12 @@
 
 from __future__ import annotations
 
-# standard
 from collections import Counter
 from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Literal
 
-# third-party
 from pydantic import BaseModel, ConfigDict, Field
-
 
 SyncMode = Literal["full", "targeted"]
 DesiredSource = Literal["watching", "licensed", "special", "explicit", "dependency"]
@@ -48,6 +45,7 @@ PlanReason = Literal[
 ]
 ResultOutcome = Literal["downloaded", "skipped", "blocked", "untracked", "error"]
 
+
 @dataclass(frozen=True, slots=True)
 class ReasonInfo:
     """Display metadata for a single PlanReason value."""
@@ -58,23 +56,40 @@ class ReasonInfo:
 
 
 PLAN_REASON_META: dict[PlanReason, ReasonInfo] = {
-    "access_denied":           ReasonInfo("You don't have permission to download this resource."),
-    "needs_level_2":           ReasonInfo("Requires Level 2 membership at redguides.com.", quiet=True),
-    "needs_license":           ReasonInfo("You don't hold a license for this resource."),
-    "no_files":                ReasonInfo("This resource has no downloadable files.", quiet=True, summary_label="Resources with no files"),
-    "multiple_files":          ReasonInfo("This resource has multiple files and cannot be auto-synced. Ask the author to release it as a .zip file."),
-    "not_found":               ReasonInfo("This resource was not found."),
-    "fetch_error":             ReasonInfo("Failed to retrieve this resource from the server."),
-    "unknown_category":        ReasonInfo("This resource's category is not mapped to an install location, but you can specify one manually in settings.local.toml"),
-    "no_eq_folder":            ReasonInfo("Set your EverQuest folder to install UIs.", quiet=True, summary_label="UIs waiting on an EverQuest folder"),
-    "no_macroquest":           ReasonInfo("This goes in your MacroQuest folder, but MacroQuest isn't installed there.", quiet=True, summary_label="Skipped until MacroQuest.exe is in your MQ folder"),
-    "parent_blocked":          ReasonInfo("Skipped because its parent resource is blocked.", quiet=True),
-    "parent_failed":           ReasonInfo("Skipped because its parent resource failed to download."),
-    "dependency_cycle":        ReasonInfo("Skipped due to a circular dependency."),
-    "not_desired":             ReasonInfo("No longer watched or licensed; untracking."),
-    "outdated":                ReasonInfo("A newer version is available."),
-    "not_installed":           ReasonInfo("Not yet installed locally."),
-    "already_current":         ReasonInfo("Already up to date."),
+    "access_denied": ReasonInfo("You don't have permission to download this resource."),
+    "needs_level_2": ReasonInfo("Requires Level 2 membership at redguides.com.", quiet=True),
+    "needs_license": ReasonInfo("You don't hold a license for this resource."),
+    "no_files": ReasonInfo(
+        "This resource has no downloadable files.",
+        quiet=True,
+        summary_label="Resources with no files",
+    ),
+    "multiple_files": ReasonInfo(
+        "This resource has multiple files and cannot be auto-synced. Ask the author to release it as a .zip file."
+    ),
+    "not_found": ReasonInfo("This resource was not found."),
+    "fetch_error": ReasonInfo("Failed to retrieve this resource from the server."),
+    "unknown_category": ReasonInfo(
+        "This resource's category is not mapped to an install location, "
+        "but you can specify one manually in settings.local.toml"
+    ),
+    "no_eq_folder": ReasonInfo(
+        "Set your EverQuest folder to install UIs.",
+        quiet=True,
+        summary_label="UIs waiting on an EverQuest folder",
+    ),
+    "no_macroquest": ReasonInfo(
+        "This goes in your MacroQuest folder, but MacroQuest isn't installed there.",
+        quiet=True,
+        summary_label="Skipped until MacroQuest.exe is in your MQ folder",
+    ),
+    "parent_blocked": ReasonInfo("Skipped because its parent resource is blocked.", quiet=True),
+    "parent_failed": ReasonInfo("Skipped because its parent resource failed to download."),
+    "dependency_cycle": ReasonInfo("Skipped due to a circular dependency."),
+    "not_desired": ReasonInfo("No longer watched or licensed; untracking."),
+    "outdated": ReasonInfo("A newer version is available."),
+    "not_installed": ReasonInfo("Not yet installed locally."),
+    "already_current": ReasonInfo("Already up to date."),
     "install_context_changed": ReasonInfo("Install location or settings changed; re-downloading."),
 }
 
@@ -82,6 +97,7 @@ PLAN_REASON_META: dict[PlanReason, ReasonInfo] = {
 def reason_message(reason: PlanReason) -> str:
     # Direct subscript on purpose: a new PlanReason without meta should fail loudly here.
     return PLAN_REASON_META[reason].message
+
 
 SyncEvent = (
     tuple[Literal["total"], int, None]
@@ -127,7 +143,6 @@ class TargetIdentity(SyncModel):
     parent_target_key: str | None = None
     root_resource_id: str
     target_kind: TargetKind
-
 
 
 class DesiredInstallTarget(TargetIdentity):
@@ -202,9 +217,9 @@ class SyncInfo(SyncModel):
 
     is_level_2: bool = False
     is_moderator: bool = False
-    watched: set[str] = Field(default_factory=set)          # resource_ids
-    licensed_ids: set[str] = Field(default_factory=set)     # resource_ids with a currently-valid license
-    licenses: list[dict] = Field(default_factory=list)      # raw {resource_id, end_date, subscription} for UX
+    watched: set[str] = Field(default_factory=set)  # resource_ids
+    licensed_ids: set[str] = Field(default_factory=set)  # resource_ids with a currently-valid license
+    licenses: list[dict] = Field(default_factory=list)  # raw {resource_id, end_date, subscription} for UX
 
 
 class LocalInstallState(TargetIdentity):
@@ -232,11 +247,7 @@ class LocalSnapshot(SyncModel):
     install_targets: dict[str, LocalInstallState] = Field(default_factory=dict)
 
     def roots_in_closure(self, root_ids: set[str]) -> list[LocalInstallState]:
-        return [
-            state
-            for state in self.install_targets.values()
-            if state.root_resource_id in root_ids
-        ]
+        return [state for state in self.install_targets.values() if state.root_resource_id in root_ids]
 
 
 class PlannedAction(TargetIdentity):

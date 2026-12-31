@@ -1,9 +1,6 @@
 """Decides download/skip/block actions for the planned sync."""
 
-from __future__ import annotations
-
-from redfetch import config
-from redfetch import utils
+from redfetch import config, utils
 from redfetch.sync_discovery import (
     category_path,
     is_special_resource,
@@ -26,8 +23,15 @@ from redfetch.sync_types import (
     target_depth,
 )
 
-
-BLOCKING_STATUSES = {"access_denied", "needs_level_2", "needs_license", "no_files", "multiple_files", "not_found", "fetch_error"}
+BLOCKING_STATUSES = {
+    "access_denied",
+    "needs_level_2",
+    "needs_license",
+    "no_files",
+    "multiple_files",
+    "not_found",
+    "fetch_error",
+}
 
 
 def _desired_targets_in_order(desired_set: DesiredSet, first_key: str) -> list[DesiredInstallTarget]:
@@ -118,21 +122,18 @@ def _decide_action(
     """Decide whether a single target should be downloaded, skipped, or blocked, and why."""
     if target.target_key in cycle_block_keys:
         return "block", "dependency_cycle"
-    if target.parent_target_key and (
-        parent_action is None or parent_action.action in {"block", "untrack"}
-    ):
+    if target.parent_target_key and (parent_action is None or parent_action.action in {"block", "untrack"}):
         return "block", "parent_blocked"
     if remote_state is None:
         return "block", "fetch_error"
     if remote_state.status in BLOCKING_STATUSES:
         return "block", remote_state.status  # type: ignore[return-value]
     if resolved_path is None and target.target_kind == "root":
-        return "block", "no_eq_folder" if config.CATEGORY_MAP.get(remote_state.category_id) == "uifiles" else "unknown_category"
+        is_ui = config.CATEGORY_MAP.get(remote_state.category_id) == "uifiles"
+        return "block", "no_eq_folder" if is_ui else "unknown_category"
     if missing_mq_folder and target.target_kind == "root" and utils.is_safe_path(missing_mq_folder, resolved_path):
         return "block", "no_macroquest"
-    if _install_context_changed(
-        local_state, resolved_path=resolved_path, subfolder=subfolder, target=target,
-    ):
+    if _install_context_changed(local_state, resolved_path=resolved_path, subfolder=subfolder, target=target):
         return "download", "install_context_changed"
     if (
         local_state is not None

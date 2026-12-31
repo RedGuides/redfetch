@@ -1,4 +1,3 @@
-# standard
 import datetime
 import json
 import os
@@ -10,21 +9,15 @@ import tomllib
 from contextlib import suppress
 from pathlib import Path
 
-# third-party
 import psutil
 import tomlkit
-from dynaconf import Dynaconf, Validator, ValidationError
+from dynaconf import Dynaconf, ValidationError, Validator
 from dynaconf.loaders import env_loader
 from platformdirs import user_config_dir, user_data_dir
 from tenacity import retry, retry_if_exception_type, stop_after_attempt, wait_fixed
 
 # Parent Category to folder
-CATEGORY_MAP = {
-    8: "macros",
-    11: "plugins",
-    25: "lua",
-    29: "uifiles"
-}
+CATEGORY_MAP = {8: "macros", 11: "plugins", 25: "lua", 29: "uifiles"}
 
 # MQ clients. Tokens are persisted, so never rename one.
 ENVS = {"LIVE": "Live", "TEST": "Test", "EMU": "RoF2"}
@@ -47,21 +40,11 @@ MULTI_SERVER_ENVS = ("EMU",)
 BARE_SERVER_LABEL = "Any RoF2 server"
 
 # Resource to MQ version
-VANILLA_MAP = {
-    1974: "LIVE",
-    2218: "TEST",
-    60: "EMU"
-}
+VANILLA_MAP = {1974: "LIVE", 2218: "TEST", 60: "EMU"}
 
-MYSEQ_MAP = {
-    151: "LIVE",
-    164: "TEST"
-}
+MYSEQ_MAP = {151: "LIVE", 164: "TEST"}
 
-MAPS_MAP = {
-    "brewall": "153",
-    "good": "303",
-}
+MAPS_MAP = {"brewall": "153", "good": "303"}
 
 # (label, value) of the Maps setting
 MAPS_CHOICES = [("Brewall's maps", "brewall"), ("Good's maps", "good"), ("All maps", "all")]
@@ -125,7 +108,7 @@ def normalize_and_create_path(path):
             os.makedirs(normalized_path, exist_ok=True)
             print(f"Created directory: {normalized_path}")
         except OSError as e:
-            raise ValidationError(f"Failed to create the directory '{normalized_path}': {e}")
+            raise ValidationError(f"Failed to create the directory '{normalized_path}': {e}") from e
     return normalized_path
 
 
@@ -137,8 +120,7 @@ def normalize_category_paths(data):
     for key, value in list(data.items()):
         if key not in valid_names:
             raise ValidationError(
-                f"Unknown category '{key}' in CATEGORY_PATHS. "
-                f"Valid categories: {', '.join(sorted(valid_names))}"
+                f"Unknown category '{key}' in CATEGORY_PATHS. Valid categories: {', '.join(sorted(valid_names))}"
             )
         if isinstance(value, str) and value:
             normalized = os.path.normpath(value)
@@ -155,7 +137,7 @@ def normalize_paths_in_dict(data):
             elif isinstance(value, list):
                 for item in value:
                     normalize_paths_in_dict(item)
-            elif key in ['default_path', 'custom_path'] and isinstance(value, str):
+            elif key in ["default_path", "custom_path"] and isinstance(value, str):
                 normalized_value = os.path.normpath(value) if value else value
                 data[key] = normalized_value
     elif isinstance(data, list):
@@ -167,24 +149,24 @@ def normalize_paths_in_dict(data):
 def initialize_config():
     """Initialize configuration settings."""
     from redfetch.config_firstrun import first_run_setup
-    
+
     global config_dir, env_file_path, settings  # Declare globals to modify them
 
     # Perform first-run setup
     config_dir = first_run_setup()
-    os.environ['REDFETCH_CONFIG_DIR'] = config_dir
+    os.environ["REDFETCH_CONFIG_DIR"] = config_dir
 
     data_dir = data_dir_for(config_dir)
     os.makedirs(data_dir, exist_ok=True)
-    os.environ['REDFETCH_DATA_DIR'] = data_dir
+    os.environ["REDFETCH_DATA_DIR"] = data_dir
 
     # Path to the .env file
-    env_file_path = os.path.join(config_dir, '.env')
+    env_file_path = os.path.join(config_dir, ".env")
 
     # Check if the .env file exists
     if not os.path.exists(env_file_path):
         # If not, create it and set the default client
-        atomic_write_text(env_file_path, f'REDFETCH_ENV={DEFAULT_ENV}\n')
+        atomic_write_text(env_file_path, f"REDFETCH_ENV={DEFAULT_ENV}\n")
         print(f".env file created at {env_file_path} (client: {ENVS[DEFAULT_ENV]})")
 
     # Migrate any settings.local.toml written by older versions
@@ -193,10 +175,7 @@ def initialize_config():
     # Initialize Dynaconf settings
     settings = Dynaconf(
         envvar_prefix="REDFETCH",
-        settings_files=[
-            os.path.join(script_dir, 'settings.toml'),
-            os.path.join(config_dir, 'settings.local.toml')
-        ],
+        settings_files=[os.path.join(script_dir, "settings.toml"), os.path.join(config_dir, "settings.local.toml")],
         load_dotenv=True,
         dotenv_path=env_file_path,
         dotenv_override=True,
@@ -212,8 +191,8 @@ def initialize_config():
             # A zip, iso or folder the user already has, so it isn't created.
             Validator("CLEAN_SOURCE", default=None, cast=lambda x: os.path.normpath(x) if x else None),
             Validator("SPECIAL_RESOURCES", cast=normalize_paths_in_dict),
-            Validator("CATEGORY_PATHS", default={}, cast=normalize_category_paths)
-        ]
+            Validator("CATEGORY_PATHS", default={}, cast=normalize_category_paths),
+        ],
     )
 
     self_heal_eqpath()
@@ -225,7 +204,7 @@ def initialize_config():
 
 def self_heal_eqpath() -> None:
     """Fill a blank or broken EQPATH from autologin or various pc scans."""
-    from redfetch import utils, detecteq
+    from redfetch import detecteq, utils
 
     for env in ENVS:
         try:
@@ -380,10 +359,10 @@ def load_config(file_path):
     if not os.path.exists(file_path):
         return tomlkit.document()
     try:
-        with open(file_path, 'r', encoding='utf-8') as f:
+        with open(file_path, "r", encoding="utf-8") as f:
             return tomlkit.parse(f.read())
     except Exception as e:
-        raise ValidationError(f"Error loading config file {file_path}: {e}")
+        raise ValidationError(f"Error loading config file {file_path}: {e}") from e
 
 
 def _descend_tables(table, keys):
@@ -470,11 +449,7 @@ def _equals_default(value, default, key):
     """True if value matches the default (and can be dropped)."""
     if value == default:
         return True
-    if (
-        key in _PATH_LIKE_KEYS
-        and isinstance(value, str) and value
-        and isinstance(default, str) and default
-    ):
+    if key in _PATH_LIKE_KEYS and isinstance(value, str) and value and isinstance(default, str) and default:
         return os.path.normpath(value) == os.path.normpath(default)
     return False
 
@@ -528,7 +503,7 @@ def save_config(file_path, config_data):
 
 def _migrate_local_settings(config_dir):
     """Carry changed settings in an older settings.local.toml"""
-    config_file = os.path.join(config_dir, 'settings.local.toml')
+    config_file = os.path.join(config_dir, "settings.local.toml")
     if not os.path.exists(config_file):
         return
     try:
@@ -575,6 +550,7 @@ def normalize_tristate(value) -> str:
 
 
 # Reading and typing values for `redfetch config`.
+
 
 def read_setting(setting_path, env=None):
     """The value in effect for a client, or MISSING."""
@@ -633,10 +609,7 @@ def apply_list_edits(setting_path, additions, removals, env=None):
     env = env or settings.ENV
     current = read_setting(setting_path, env=env)
     if current is not MISSING and not isinstance(current, list):
-        raise ValueError(
-            f"--add/--remove only work on list settings; "
-            f"'{'.'.join(setting_path)}' isn't one."
-        )
+        raise ValueError(f"--add/--remove only work on list settings; '{'.'.join(setting_path)}' isn't one.")
     items = {str(i).lower(): str(i) for i in current} if isinstance(current, list) else {}
     for entry in additions:
         items.setdefault(entry.lower(), entry)
@@ -658,7 +631,7 @@ def update_setting(setting_path, setting_value, env=None):
         # A folder that fails this check at launch would lock the user out.
         setting_value = normalize_and_create_path(setting_value)
 
-    config_file = os.path.join(config_dir, 'settings.local.toml')
+    config_file = os.path.join(config_dir, "settings.local.toml")
     ensure_config_file_exists(config_file)
     config_data = load_config(config_file)
 

@@ -1,5 +1,5 @@
 """Searchable log shared by the Fetch and Log tabs."""
-# textual framework
+
 from textual import on
 from textual.app import ComposeResult
 from textual.containers import HorizontalGroup, Vertical

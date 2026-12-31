@@ -3,6 +3,7 @@
 Same posture as test_tui_routing.py -- no App is mounted, so every widget and
 every app reactive is a plain stand-in.
 """
+
 import os
 import threading
 from pathlib import Path
@@ -10,11 +11,8 @@ from types import SimpleNamespace
 
 import pytest
 
-from redfetch import tui
-from redfetch import tui_server_setup
-from redfetch import tui_servers
-
 from conftest import FakeInput
+from redfetch import tui, tui_server_setup, tui_servers
 from test_tui_routing import FakeApp
 
 ServerSetup = tui_server_setup.ServerSetup
@@ -39,15 +37,13 @@ def _provision_app(monkeypatch, **flags):
     # Records the latch as it stood at switch time: a switch while it's still set
     # would be refused, and refused silently.
     app.switch_active_server = lambda slug: switched.append((slug, app.provision_running))
-    monkeypatch.setattr(tui, "get_current_worker",
-                        lambda: SimpleNamespace(is_cancelled=False))
+    monkeypatch.setattr(tui, "get_current_worker", lambda: SimpleNamespace(is_cancelled=False))
     return app, SimpleNamespace(notices=notices, posted=posted, switched=switched)
 
 
 @pytest.mark.parametrize(
     "flag",
-    ["is_updating", "interface_running", "patcher_install_running",
-     "laa_enable_running", "provision_running"],
+    ["is_updating", "interface_running", "patcher_install_running", "laa_enable_running", "provision_running"],
 )
 def test_provision_refuses_while_anything_else_runs(monkeypatch, flag):
     """One long-running operation at a time; a provision owns the app while it runs."""
@@ -60,8 +56,7 @@ def test_provision_refuses_while_anything_else_runs(monkeypatch, flag):
 def test_provision_latches_and_dispatches(monkeypatch):
     app, log = _provision_app(monkeypatch)
 
-    tui.Redfetch.provision_server(
-        app, {"slug": "lazarus", "label": "Project Lazarus"}, switch_after=True)
+    tui.Redfetch.provision_server(app, {"slug": "lazarus", "label": "Project Lazarus"}, switch_after=True)
 
     assert app.provision_running is True and app.provision_cancellable is True
     assert app.provision_label == "Project Lazarus"  # Fetch names it while it runs
@@ -69,12 +64,19 @@ def test_provision_latches_and_dispatches(monkeypatch):
 
 
 def _provision_payload():
-    return {"slug": "lazarus", "source": "D:/rof2.zip", "destination": "D:/EQ-Laz",
-            "label": "", "patcher_url": "", "patcher_exe": ""}
+    return {
+        "slug": "lazarus",
+        "source": "D:/rof2.zip",
+        "destination": "D:/EQ-Laz",
+        "label": "",
+        "patcher_url": "",
+        "patcher_exe": "",
+    }
 
 
 async def _run_worker(monkeypatch, app, outcome, *, switch_after=False):
     """Drive the worker body against a stand-in provision core."""
+
     async def fake_provision(slug, **kwargs):
         if isinstance(outcome, Exception):
             raise outcome
@@ -97,13 +99,17 @@ async def test_worker_clears_the_latch_before_switching(monkeypatch):
     assert log.switched == [("lazarus", False)]
 
 
-@pytest.mark.parametrize("failure, severity, says", [
-    # ProvisionCancelled subclasses ProvisionError, so it has to be caught first.
-    (tui.provision.ProvisionCancelled("Setup was canceled, so nothing was created."), "warning", ["canceled"]),
-    (tui.provision.ProvisionError("There isn't enough room in D:/downloads."), "error", ["enough room"]),
-    # add_server raises ValueError after the copy; the tree is real, just unregistered.
-    (ValueError("that name is taken"), "error", ["D:/EQ-Laz", "Use existing folder"]),
-], ids=["canceled", "failed", "not registered"])
+@pytest.mark.parametrize(
+    "failure, severity, says",
+    [
+        # ProvisionCancelled subclasses ProvisionError, so it has to be caught first.
+        (tui.provision.ProvisionCancelled("Setup was canceled, so nothing was created."), "warning", ["canceled"]),
+        (tui.provision.ProvisionError("There isn't enough room in D:/downloads."), "error", ["enough room"]),
+        # add_server raises ValueError after the copy; the tree is real, just unregistered.
+        (ValueError("that name is taken"), "error", ["D:/EQ-Laz", "Use existing folder"]),
+    ],
+    ids=["canceled", "failed", "not registered"],
+)
 async def test_worker_says_why_a_setup_ended_early(monkeypatch, failure, severity, says):
     app, log = _provision_app(monkeypatch, provision_running=True)
 
@@ -145,7 +151,8 @@ async def test_worker_posts_progress_instead_of_calling_from_the_thread(monkeypa
 
     progress = [m for m in log.posted if isinstance(m, tui_servers.ProvisionProgress)]
     assert [(m.label, m.fraction) for m in progress] == [
-        ("Reading fixture.zip", None), ("Copying", 0.5),
+        ("Reading fixture.zip", None),
+        ("Copying", 0.5),
     ]
 
 
@@ -184,13 +191,16 @@ def test_the_move_report_takes_cancel_off_the_table(monkeypatch, label, cancella
 # --- the lockdown census ------------------------------------------------------
 
 
-@pytest.mark.parametrize("handler, worker", [
-    ("handle_update_watched", "_update_watched_worker"),
-    ("handle_update_resource_id", "_update_single_resource_worker"),
-    ("action_reset_downloads", "_reset_downloads_worker"),
-    # interface_running greys the whole Servers tab, Cancel included.
-    ("action_start_interface", "_redguides_interface_worker"),
-])
+@pytest.mark.parametrize(
+    "handler, worker",
+    [
+        ("handle_update_watched", "_update_watched_worker"),
+        ("handle_update_resource_id", "_update_single_resource_worker"),
+        ("action_reset_downloads", "_reset_downloads_worker"),
+        # interface_running greys the whole Servers tab, Cancel included.
+        ("action_start_interface", "_redguides_interface_worker"),
+    ],
+)
 def test_nothing_else_starts_during_a_provision(handler, worker):
     started = []
     app = FakeApp(
@@ -205,13 +215,15 @@ def test_nothing_else_starts_during_a_provision(handler, worker):
 
 async def test_clearing_the_download_cache_unlocks_the_app_again(monkeypatch):
     """is_updating locks every update, setting and client switch."""
+
     async def reset(db_path):
         pass
 
     monkeypatch.setattr(tui.store, "get_db_path", lambda name: name)
     monkeypatch.setattr(tui.store, "reset_download_dates_async", reset)
-    app = SimpleNamespace(current_env="EMU", is_updating=True, notify=lambda *a, **k: None,
-                          forget_update_count=lambda: None)
+    app = SimpleNamespace(
+        current_env="EMU", is_updating=True, notify=lambda *a, **k: None, forget_update_count=lambda: None
+    )
     await tui.Redfetch._reset_downloads_worker.__wrapped__(app)
     assert app.is_updating is False
 
@@ -227,7 +239,8 @@ def test_switching_servers_refuses_during_a_provision():
     started = []
     app = FakeApp(
         provision_running=True,
-        current_env="EMU", notify=lambda *a, **k: None,
+        current_env="EMU",
+        notify=lambda *a, **k: None,
     )
     tui.Redfetch._switch_server(app, lambda: started.append("EMU"), None)
 
@@ -261,12 +274,16 @@ def _setup(monkeypatch, *, slug="lazarus", name="", short="", source="", destina
         "#setup_note": SimpleNamespace(update=lambda text: None),
     }
     monkeypatch.setattr(tui_servers.provision, "clean_source", lambda: source)
-    monkeypatch.setattr(tui_servers.provision, "default_destination",
-                        lambda slug: f"D:/downloads/EverQuest_{slug}")
-    made = lambda payload, switch_after: posted.append(SimpleNamespace(payload=payload, switch_after=switch_after))
+    monkeypatch.setattr(tui_servers.provision, "default_destination", lambda slug: f"D:/downloads/EverQuest_{slug}")
+
+    def made(payload, switch_after):
+        posted.append(SimpleNamespace(payload=payload, switch_after=switch_after))
+
     setup = SimpleNamespace(
         app=FakeApp(provision_server=made),
-        slug=slug, custom=slug == tui_server_setup.CUSTOM_SERVER_ID, label=name,
+        slug=slug,
+        custom=slug == tui_server_setup.CUSTOM_SERVER_ID,
+        label=name,
         query_one=lambda selector, _type=None: widgets[selector],
         query=lambda selector: SimpleNamespace(set=lambda **changes: None),
         set_class=lambda add, name: None,
@@ -274,7 +291,10 @@ def _setup(monkeypatch, *, slug="lazarus", name="", short="", source="", destina
         _show_error=lambda message, row=None: refused.append((message, row)),
         _clear_error=lambda: None,
         _server=tui.servers.ServerContext(label="Project Lazarus", eqpath=""),
-        _invalid_row=None, _default_slug="", _default_destination="", _saved_source="",
+        _invalid_row=None,
+        _default_slug="",
+        _default_destination="",
+        _saved_source="",
         CLEAN=ServerSetup.CLEAN,
     )
     setup._details = lambda: ServerSetup._details(setup)
@@ -284,8 +304,10 @@ def _setup(monkeypatch, *, slug="lazarus", name="", short="", source="", destina
 def test_showing_the_rows_never_touches_the_copy_on_disk(monkeypatch, tmp_path):
     """On a sleeping drive that's a stall of seconds. A copy that has gone missing is reported
     when Create is pressed."""
+
     def no_disk(_path):
         raise AssertionError("showing the rows must not touch the copy on disk")
+
     monkeypatch.setattr(os.path, "exists", no_disk)
     monkeypatch.setattr(os.path, "isdir", no_disk)
     setup, rows, *_ = _setup(monkeypatch)
@@ -299,8 +321,7 @@ def test_showing_the_rows_never_touches_the_copy_on_disk(monkeypatch, tmp_path):
 def test_a_custom_servers_new_folder_follows_its_name_until_its_typed_over(monkeypatch):
     """The short name is worked out from the name, and the folder from the short name. Once
     either is typed over, the name stops driving it."""
-    setup, rows, _posted, refused = _setup(
-        monkeypatch, slug=tui_server_setup.CUSTOM_SERVER_ID, name="The Grind")
+    setup, rows, _posted, refused = _setup(monkeypatch, slug=tui_server_setup.CUSTOM_SERVER_ID, name="The Grind")
     monkeypatch.setattr(tui.servers, "list_servers", lambda env: {})
 
     def shown():
@@ -321,8 +342,13 @@ def test_a_custom_servers_new_folder_follows_its_name_until_its_typed_over(monke
 
 def test_a_custom_server_is_made_without_switching_to_it(monkeypatch, tmp_path, archive):
     setup, _rows, posted, refused = _setup(
-        monkeypatch, slug=tui_server_setup.CUSTOM_SERVER_ID, name="The Grind", short="thegrind",
-        source=str(archive), destination=str(tmp_path / "new"))
+        monkeypatch,
+        slug=tui_server_setup.CUSTOM_SERVER_ID,
+        name="The Grind",
+        short="thegrind",
+        source=str(archive),
+        destination=str(tmp_path / "new"),
+    )
     monkeypatch.setattr(tui.servers, "list_servers", lambda env: {})
 
     ServerSetup.handle_create_pressed(setup)
@@ -334,8 +360,7 @@ def test_a_custom_server_is_made_without_switching_to_it(monkeypatch, tmp_path, 
 
 @pytest.mark.parametrize("flag", ["patcher_install_running", "laa_enable_running"])
 def test_create_waits_while_server_files_are_busy(monkeypatch, tmp_path, archive, flag):
-    setup, _rows, posted, refused = _setup(
-        monkeypatch, source=str(archive), destination=str(tmp_path / "new"))
+    setup, _rows, posted, refused = _setup(monkeypatch, source=str(archive), destination=str(tmp_path / "new"))
     setattr(setup.app, flag, True)
 
     ServerSetup.handle_create_pressed(setup)
@@ -354,4 +379,3 @@ def test_create_asks_for_a_destination_before_anything_else(monkeypatch, archive
 
     assert not posted
     assert refused[0] == ("Choose where to create the new EverQuest folder.", rows["#setup_destination_row"])
-

@@ -1,11 +1,12 @@
 """Tests for switching client environments and RoF2 servers."""
+
 from types import SimpleNamespace
 
 import pytest
 import typer
 from typer.testing import CliRunner
-from conftest import TEST_HOST, _client_folder, _eq_folder, _install_settings, flat_output
 
+from conftest import TEST_HOST, _client_folder, _eq_folder, _install_settings, flat_output
 from redfetch import config, detecteq, main, servers, utils
 from redfetch.main import Env
 
@@ -20,9 +21,7 @@ def cli_env(monkeypatch):
         as_dict=lambda: {"env": env},
         # Env-scoped like the real thing: only a multi-server env can hold one.
         get=lambda key, default=None: (
-            fake.active_server
-            if key == "ACTIVE_SERVER" and env in config.MULTI_SERVER_ENVS
-            else default
+            fake.active_server if key == "ACTIVE_SERVER" and env in config.MULTI_SERVER_ENVS else default
         ),
     )
     calls = []
@@ -46,7 +45,8 @@ def cli_env(monkeypatch):
     monkeypatch.setattr(servers, "switch_server", fake_switch_server)
     monkeypatch.setattr(servers, "switch_to_generic", fake_switch_to_generic)
     monkeypatch.setattr(
-        servers, "add_server",
+        servers,
+        "add_server",
         lambda slug, **kwargs: calls.append(("add", slug, kwargs.get("eqpath"))),
     )
     monkeypatch.setattr(servers, "list_servers", lambda env="EMU": {})
@@ -60,6 +60,7 @@ def _set_known_server(monkeypatch, slug="thegrind", label="The Grind", configure
 
 
 # The client command and the deprecated client tokens
+
 
 def test_client_command_switches_client(cli_env):
     fake, calls = cli_env
@@ -117,10 +118,18 @@ def test_env_enum_pins_envs():
     assert set(Env) == set(config.ENVS)
 
 
-@pytest.mark.parametrize("typed, token", [
-    ("EMU", "EMU"), ("emu", "EMU"), ("RoF2", "EMU"), ("rof2", "EMU"), (" rof2 ", "EMU"),
-    ("live", "LIVE"), ("Test", "TEST"),
-])
+@pytest.mark.parametrize(
+    "typed, token",
+    [
+        ("EMU", "EMU"),
+        ("emu", "EMU"),
+        ("RoF2", "EMU"),
+        ("rof2", "EMU"),
+        (" rof2 ", "EMU"),
+        ("live", "LIVE"),
+        ("Test", "TEST"),
+    ],
+)
 def test_env_token_accepts_token_or_label_any_case(typed, token):
     assert config.env_token(typed) == token
 
@@ -131,6 +140,7 @@ def test_env_token_rejects_non_clients(typed):
 
 
 # The bare-setup token
+
 
 def test_server_none_switches_to_bare_setup(cli_env, capsys):
     fake, calls = cli_env
@@ -160,6 +170,7 @@ def test_server_none_rejected_on_single_server_client(cli_env):
 
 # RoF2 server slugs
 
+
 def test_slug_dispatches_to_switch_server(cli_env, monkeypatch):
     fake, calls = cli_env
     fake.ENV = "EMU"
@@ -179,9 +190,7 @@ def test_slug_from_live_switches_client_first(cli_env, monkeypatch):
 def test_unconfigured_known_slug_prompts_then_configures(cli_env, monkeypatch, tmp_path):
     fake, calls = cli_env
     fake.ENV = "EMU"
-    _set_known_server(
-        monkeypatch, slug="lazarus", label="Project Lazarus", configured=False
-    )
+    _set_known_server(monkeypatch, slug="lazarus", label="Project Lazarus", configured=False)
     folder = _eq_folder(tmp_path)
     monkeypatch.setattr(main.Prompt, "ask", lambda *a, **k: str(folder))
     main.server_command(server="lazarus")
@@ -218,8 +227,15 @@ def test_server_add_says_which_folder_it_used(cli_env, monkeypatch, tmp_path, ca
     monkeypatch.setattr(servers, "is_known_server", lambda slug, env: False)
     monkeypatch.setattr(servers, "env_for_slug", lambda slug: None)
     lazarus = _client_folder(tmp_path / "EQ Servers", "Lazarus", "login.example.net")
-    main._server_add("takp", eqpath=tmp_path / "EQ Servers", label=None, patcher_url=None,
-                     patcher_exe=None, guide=None, shortname=None)
+    main._server_add(
+        "takp",
+        eqpath=tmp_path / "EQ Servers",
+        label=None,
+        patcher_url=None,
+        patcher_exe=None,
+        guide=None,
+        shortname=None,
+    )
     assert calls == [("add", "takp", str(lazarus))]
     assert str(lazarus) in capsys.readouterr().out.replace("\n", "")
 
@@ -237,6 +253,7 @@ def test_another_clients_folder_at_prompt_warns_but_is_added(cli_env, monkeypatc
 
 
 # `redfetch update` asking about an EverQuest folder
+
 
 @pytest.fixture
 def unsure_folder(tmp_path, registry, monkeypatch):
@@ -280,6 +297,7 @@ def test_update_takes_a_no_for_good(unsure_folder, monkeypatch):
 def test_ctrl_c_isnt_a_no(unsure_folder, monkeypatch):
     def interrupted(*args, **kwargs):
         raise KeyboardInterrupt
+
     monkeypatch.setattr(main.Prompt, "ask", interrupted)
     main._ask_eq_folder()
     assert detecteq.search("LIVE") != []
@@ -292,6 +310,7 @@ def test_update_doesnt_ask_without_a_person(unsure_folder, monkeypatch):
 
 
 # `redfetch update` offering maps to level 1
+
 
 @pytest.fixture
 def level_checks(tmp_path, monkeypatch):
@@ -314,9 +333,15 @@ def _live_maps():
     return {name for name, resource_id in config.MAPS_MAP.items() if specials[resource_id].get("opt_in")}
 
 
-@pytest.mark.parametrize("answer, maps", [
-    ("1", {"brewall"}), ("2", {"good"}), ("3", {"brewall", "good"}), ("4", set()),
-])
+@pytest.mark.parametrize(
+    "answer, maps",
+    [
+        ("1", {"brewall"}),
+        ("2", {"good"}),
+        ("3", {"brewall", "good"}),
+        ("4", set()),
+    ],
+)
 async def test_update_offers_level_1_maps_once(level_checks, monkeypatch, capsys, answer, maps):
     monkeypatch.setattr(main.Prompt, "ask", lambda *a, **k: answer)
     await main._offer_maps({})
@@ -333,8 +358,10 @@ async def test_ctrl_c_at_the_maps_offer_isnt_an_answer(level_checks, monkeypatch
     """As with the folder question. A real Ctrl+C here also stops the update, since the
     prompt runs inside the event loop, so nobody has said no to maps. The same goes for a
     script whose input is NUL: on Windows that passes for a terminal, then can't be read."""
+
     def interrupted(*args, **kwargs):
         raise KeyboardInterrupt
+
     monkeypatch.setattr(main.Prompt, "ask", interrupted)
     await main._offer_maps({})
     assert utils.maps_offer_wanted()
@@ -343,6 +370,7 @@ async def test_ctrl_c_at_the_maps_offer_isnt_an_answer(level_checks, monkeypatch
 async def test_level_2_isnt_offered_maps(level_checks, monkeypatch):
     async def level_2(headers):
         return SimpleNamespace(is_level_2=True)
+
     monkeypatch.setattr(main.api, "get_sync_info", level_2)
     monkeypatch.setattr(main.Prompt, "ask", lambda *a, **k: pytest.fail("asked"))
     await main._offer_maps({})
@@ -394,6 +422,7 @@ def test_blank_folder_at_prompt_rejected(cli_env, monkeypatch):
 
 # Rejections
 
+
 @pytest.mark.parametrize("value", ["The Grind", "grind!", "grind/zek", "grind.zek"])
 def test_invalid_server_names_rejected(cli_env, value):
     _, calls = cli_env
@@ -419,7 +448,8 @@ def test_blocked_switch_exits_nonzero(cli_env, monkeypatch):
     fake.ENV = "EMU"
     _set_known_server(monkeypatch)
     monkeypatch.setattr(
-        servers, "switch_server",
+        servers,
+        "switch_server",
         lambda slug: (_ for _ in ()).throw(servers.ServerSwitchError("no EverQuest folder yet")),
     )
     with pytest.raises(typer.Exit) as exc_info:
@@ -429,12 +459,15 @@ def test_blocked_switch_exits_nonzero(cli_env, monkeypatch):
 
 # Typing a client by label (the CLI parser hook; config.env_token does the matching)
 
+
 def _cli_calls(monkeypatch):
     """CliRunner harness: record what the parsed client resolved to instead of switching."""
     calls = []
     monkeypatch.setattr(config, "initialize_config", lambda: None)
     monkeypatch.setattr(main, "_switch_client", lambda token: calls.append(("client", token)))
-    monkeypatch.setattr(main, "initialize_db_only", lambda client=None: (calls.append(("db", client)), ("db", "path"))[1])
+    monkeypatch.setattr(
+        main, "initialize_db_only", lambda client=None: (calls.append(("db", client)), ("db", "path"))[1]
+    )
     monkeypatch.setattr(main.asyncio, "run", lambda coro: coro.close())
     return calls
 
@@ -490,6 +523,7 @@ def test_help_lists_clients_with_labels(command):
 
 # Per-run override flags
 
+
 def test_old_client_flags_are_hidden_wherever_client_is():
     """Every command with --client still accepts --server and -s, hidden from help."""
     commands = typer.main.get_command(main.app).commands
@@ -512,6 +546,7 @@ def test_old_client_flags_work_with_a_warning(monkeypatch, flag):
 
 
 # `redfetch download`
+
 
 def test_download_refuses_a_bad_id_before_logging_in(monkeypatch):
     """The login can open a browser, which a typo shouldn't cause."""

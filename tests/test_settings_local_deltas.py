@@ -20,10 +20,14 @@ def _render(tmp_path, data, monkeypatch):
 def test_drops_values_equal_to_defaults(tmp_path, monkeypatch):
     # KissAssist (4) defaults to opt_in=true, so storing it again is redundant.
     # MySEQ (151) defaults to opt_in=false, so opt_in=true is a real change.
-    data = {"LIVE": {"SPECIAL_RESOURCES": {
-        "4": {"opt_in": True},
-        "151": {"opt_in": True},
-    }}}
+    data = {
+        "LIVE": {
+            "SPECIAL_RESOURCES": {
+                "4": {"opt_in": True},
+                "151": {"opt_in": True},
+            }
+        }
+    }
     parsed = tomllib.loads(_render(tmp_path, data, monkeypatch))
     sr = parsed["LIVE"]["SPECIAL_RESOURCES"]
     assert "4" not in sr
@@ -46,12 +50,14 @@ def test_emit_is_idempotent(tmp_path, monkeypatch):
 
 def test_accepts_tomlkit_document(tmp_path, monkeypatch):
     import tomlkit
-    doc = tomlkit.parse('[LIVE.SPECIAL_RESOURCES.151]\nopt_in = true\n')
+
+    doc = tomlkit.parse("[LIVE.SPECIAL_RESOURCES.151]\nopt_in = true\n")
     parsed = tomllib.loads(_render(tmp_path, doc, monkeypatch))
     assert parsed["LIVE"]["SPECIAL_RESOURCES"]["151"] == {"opt_in": True}
 
 
 # --- emu multipath: SERVERS / ACTIVE_SERVER vs the delta-prune ---------------
+
 
 def _fixture_base(tmp_path, monkeypatch, bundle_toml):
     """Swap the prune's bundled-defaults view for a fixture bundle."""
@@ -93,12 +99,13 @@ def test_novel_server_leaves_survive_prune(tmp_path, monkeypatch):
 def test_server_leaves_prune_against_known_bundle(tmp_path, monkeypatch):
     """Leaf-wise vs known defaults: equal leaves drop, deltas and overrides stay."""
     _fixture_base(tmp_path, monkeypatch, _KNOWN_BUNDLE)
-    data = {"EMU": {"ACTIVE_SERVER": "thegrind", "SERVERS": {"thegrind": {
-        "label": "The Grind",                                   # equals bundle -> pruned
-        "opt_in": True,                                         # differs from bundled false -> kept
-        "eqpath": "C:/Games/EQ-TheGrind",                       # novel local leaf -> kept
-        "patcher_url": "https://mymirror.example/p.zip",        # local override -> kept
-    }}}}
+    entry = {
+        "label": "The Grind",  # equals bundle -> pruned
+        "opt_in": True,  # differs from bundled false -> kept
+        "eqpath": "C:/Games/EQ-TheGrind",  # novel local leaf -> kept
+        "patcher_url": "https://mymirror.example/p.zip",  # local override -> kept
+    }
+    data = {"EMU": {"ACTIVE_SERVER": "thegrind", "SERVERS": {"thegrind": entry}}}
     parsed = tomllib.loads(_render(tmp_path, data, monkeypatch))
     server = parsed["EMU"]["SERVERS"]["thegrind"]
     assert "label" not in server
@@ -172,13 +179,14 @@ def test_merges_case_duplicate_env_tables(tmp_path, monkeypatch):
 
 
 def test_merges_nested_tables_into_bundled_spelling(tmp_path, monkeypatch):
-    data = {"LIVE": {
-        "special_resources": {"1974": {"Opt_In": False}},
-        "SPECIAL_RESOURCES": {"151": {"opt_in": True}},
-    }}
+    data = {
+        "LIVE": {
+            "special_resources": {"1974": {"Opt_In": False}},
+            "SPECIAL_RESOURCES": {"151": {"opt_in": True}},
+        }
+    }
     parsed = tomllib.loads(_render(tmp_path, data, monkeypatch))
-    assert parsed["LIVE"]["SPECIAL_RESOURCES"] == {
-        "1974": {"opt_in": False}, "151": {"opt_in": True}}
+    assert parsed["LIVE"]["SPECIAL_RESOURCES"] == {"1974": {"opt_in": False}, "151": {"opt_in": True}}
 
 
 def test_unknown_keys_keep_their_spelling(tmp_path, monkeypatch):
@@ -195,15 +203,13 @@ def test_path_like_compare_survives_odd_casing(tmp_path, monkeypatch):
 
 
 def test_update_setting_replaces_other_spelling(tmp_path, monkeypatch):
-    _install_settings(tmp_path, monkeypatch, env="LIVE", current_env="LIVE",
-                      local_toml='[LIVE]\neqpath = "C:/hand"\n')
+    _install_settings(tmp_path, monkeypatch, env="LIVE", current_env="LIVE", local_toml='[LIVE]\neqpath = "C:/hand"\n')
     config.update_setting(["EQPATH"], "C:/cli", env="LIVE")
     parsed = tomllib.loads((tmp_path / "settings.local.toml").read_text(encoding="utf-8"))
     assert parsed["LIVE"] == {"EQPATH": "C:/cli"}
 
 
 def test_update_setting_unsets_other_spelling(tmp_path, monkeypatch):
-    _install_settings(tmp_path, monkeypatch, env="LIVE", current_env="LIVE",
-                      local_toml='[LIVE]\neqpath = "C:/hand"\n')
+    _install_settings(tmp_path, monkeypatch, env="LIVE", current_env="LIVE", local_toml='[LIVE]\neqpath = "C:/hand"\n')
     config.update_setting(["EQPATH"], None, env="LIVE")
     assert "LIVE" not in tomllib.loads((tmp_path / "settings.local.toml").read_text(encoding="utf-8"))

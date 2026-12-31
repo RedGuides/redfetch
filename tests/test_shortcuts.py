@@ -6,7 +6,7 @@ from types import SimpleNamespace
 import pytest
 from typer.testing import CliRunner
 
-from redfetch import shortcuts, processes, config, main, servers
+from redfetch import config, main, processes, servers, shortcuts
 from redfetch.shortcuts import FilteredLaunch, LaunchCommand
 
 windows_only = pytest.mark.skipif(os.name != "nt", reason="uses the Win32 profile API")
@@ -22,6 +22,7 @@ def stub_init(monkeypatch):
 
 
 # --- registry integrity -----------------------------------------------------
+
 
 def test_no_duplicate_names_within_each_namespace():
     run_names = [n for r in shortcuts.RUNNABLES for n in (r.key, *r.aliases)]
@@ -47,6 +48,7 @@ def test_every_open_name_resolves_case_insensitively():
 
 # --- registry contents (guards against accidental edits) --------------------
 
+
 def test_known_static_attributes():
     assert shortcuts.find_runnable("mq").executable == "MacroQuest.exe"
     assert shortcuts.find_runnable("mq").startup is not None
@@ -64,11 +66,14 @@ def test_known_static_attributes():
 
 # --- run() dispatch ---------------------------------------------------------
 
+
 def test_run_passes_resolved_dir_and_merged_args(monkeypatch):
     calls = []
-    monkeypatch.setattr(processes, "run_executable",
-                        lambda folder, exe, args, new_console=False:
-                            calls.append((folder, exe, args, new_console)))
+    monkeypatch.setattr(
+        processes,
+        "run_executable",
+        lambda folder, exe, args, new_console=False: calls.append((folder, exe, args, new_console)),
+    )
     r = shortcuts.Runnable("t", "L", "Foo.exe", lambda: "C:/x", args=("a",))
     shortcuts.run(r, extra=["b"])
     assert calls == [("C:/x", "Foo.exe", ["a", "b"], False)]
@@ -76,10 +81,8 @@ def test_run_passes_resolved_dir_and_merged_args(monkeypatch):
 
 def test_run_invokes_prepare_hook_before_launch(monkeypatch):
     events = []
-    monkeypatch.setattr(processes, "run_executable",
-                        lambda folder, exe, args, new_console=False: events.append("run"))
-    r = shortcuts.Runnable("t", "L", "Foo.exe", lambda: "C:/x",
-                           prepare=lambda: events.append("prepare"))
+    monkeypatch.setattr(processes, "run_executable", lambda folder, exe, args, new_console=False: events.append("run"))
+    r = shortcuts.Runnable("t", "L", "Foo.exe", lambda: "C:/x", prepare=lambda: events.append("prepare"))
     shortcuts.run(r)
     assert events == ["prepare", "run"]
 
@@ -91,11 +94,17 @@ def test_vvmq_startup_hook_late_binds(monkeypatch):
 
 # --- per-server entries: name and tooltip resolve at read time ---------------
 
+
 def _dynamic(exe, *, folder="C:/x", **kwargs):
     return shortcuts.Runnable(
-        "dyn", "Static label", "", lambda: folder, tooltip="Static tooltip",
+        "dyn",
+        "Static label",
+        "",
+        lambda: folder,
+        tooltip="Static tooltip",
         resolve_executable=lambda: exe,
-        visible=lambda: bool(exe), **kwargs,
+        visible=lambda: bool(exe),
+        **kwargs,
     )
 
 
@@ -129,33 +138,39 @@ def test_dynamic_availability_follows_the_resolved_name(tmp_path):
 
 def test_run_launches_the_resolved_name_in_its_own_console(monkeypatch):
     calls = []
-    monkeypatch.setattr(processes, "run_executable",
-                        lambda folder, exe, args, new_console=False:
-                            calls.append((exe, new_console)))
+    monkeypatch.setattr(
+        processes, "run_executable", lambda folder, exe, args, new_console=False: calls.append((exe, new_console))
+    )
     shortcuts.run(_dynamic("Real.exe", new_console=True))
     assert calls == [("Real.exe", True)]
 
 
 def test_run_refuses_an_entry_that_resolves_to_nothing(monkeypatch):
-    monkeypatch.setattr(processes, "run_executable",
-                        lambda *a, **k: pytest.fail("nothing to launch"))
-    r = shortcuts.Runnable("patcher", "Server patcher", "", lambda: "C:/x",
-                           resolve_executable=lambda: "",
-                           prepare=lambda: pytest.fail("nothing to prepare"))
+    monkeypatch.setattr(processes, "run_executable", lambda *a, **k: pytest.fail("nothing to launch"))
+    r = shortcuts.Runnable(
+        "patcher",
+        "Server patcher",
+        "",
+        lambda: "C:/x",
+        resolve_executable=lambda: "",
+        prepare=lambda: pytest.fail("nothing to prepare"),
+    )
     with pytest.raises(ValueError, match="no patcher to run"):
         shortcuts.run(r)
 
 
 # --- the patcher entry ------------------------------------------------------
 
+
 def _active_server(monkeypatch, **kwargs):
-    fields = dict(label="Project Lazarus", eqpath="C:/EQ",
-                  patcher_url="https://laz.example.test/p.zip",
-                  patcher_exe="LazarusPatcherCLI.exe")
+    fields = dict(
+        label="Project Lazarus",
+        eqpath="C:/EQ",
+        patcher_url="https://laz.example.test/p.zip",
+        patcher_exe="LazarusPatcherCLI.exe",
+    )
     context = servers.ServerContext(**{**fields, **kwargs})
-    monkeypatch.setattr(config, "settings", SimpleNamespace(
-        ENV="EMU", from_env=lambda env: {"EQPATH": context.eqpath},
-    ))
+    monkeypatch.setattr(config, "settings", SimpleNamespace(ENV="EMU", from_env=lambda env: {"EQPATH": context.eqpath}))
     monkeypatch.setattr(servers, "active_server_context", lambda env: context)
     return context
 
@@ -198,13 +213,12 @@ def test_patcher_entry_rejects_a_hostile_exe_name(monkeypatch):
 def test_patcher_entry_reads_the_global_env(monkeypatch):
     """--client rewrites config.settings.ENV in memory; the shortcut has to follow it."""
     folders = {"LIVE": "C:/Live", "EMU": "C:/EQ"}
-    monkeypatch.setattr(config, "settings", SimpleNamespace(
-        ENV="EMU", from_env=lambda env: {"EQPATH": folders[env]},
-    ))
+    monkeypatch.setattr(config, "settings", SimpleNamespace(ENV="EMU", from_env=lambda env: {"EQPATH": folders[env]}))
     assert shortcuts.find_runnable("patcher").resolve_dir() == "C:/EQ"
 
 
 # --- the launchpad entry ----------------------------------------------------
+
 
 def test_launchpad_hides_on_the_emu_client(monkeypatch):
     """RoF2 has no LaunchPad — the server's own patcher takes its place."""
@@ -218,14 +232,19 @@ def test_launchpad_hides_on_the_emu_client(monkeypatch):
 
 # --- run_executable: console windows ----------------------------------------
 
+
 def _fake_popen(monkeypatch):
     """Stand in for subprocess so the creation flag is assertable off Windows."""
     calls = []
     monkeypatch.setattr(processes, "IS_WINDOWS", True)
-    monkeypatch.setattr(processes, "subprocess", SimpleNamespace(
-        CREATE_NEW_CONSOLE=0x10,
-        Popen=lambda argv, **kwargs: calls.append(kwargs),
-    ))
+    monkeypatch.setattr(
+        processes,
+        "subprocess",
+        SimpleNamespace(
+            CREATE_NEW_CONSOLE=0x10,
+            Popen=lambda argv, **kwargs: calls.append(kwargs),
+        ),
+    )
     return calls
 
 
@@ -245,9 +264,9 @@ def test_gui_executables_keep_the_shared_console(monkeypatch, tmp_path):
 
 # --- launch_loadout(): the shared companion routine --------------------------
 
+
 def test_launch_loadout_empty_when_nothing_configured(monkeypatch):
-    monkeypatch.setattr(shortcuts, "resolve_post_update_launch_filtered",
-                        lambda running: FilteredLaunch([], []))
+    monkeypatch.setattr(shortcuts, "resolve_post_update_launch_filtered", lambda running: FilteredLaunch([], []))
     assert shortcuts.launch_loadout(frozenset()) == []
 
 
@@ -259,7 +278,8 @@ def test_launch_loadout_reports_launches_skips_and_failures_in_order(monkeypatch
 
     monkeypatch.setattr(shortcuts.processes, "run_command", _run)
     monkeypatch.setattr(
-        shortcuts, "resolve_post_update_launch_filtered",
+        shortcuts,
+        "resolve_post_update_launch_filtered",
         lambda running: FilteredLaunch(
             [LaunchCommand(["C:\\x\\EQBCS.exe"], "C:\\x"), LaunchCommand("bad --flag")],
             ["C:\\y\\MySEQ.exe"],
@@ -276,11 +296,13 @@ def test_launch_loadout_reports_launches_skips_and_failures_in_order(monkeypatch
 def test_launch_loadout_gives_console_programs_their_own_window(monkeypatch):
     consoles = []
     monkeypatch.setattr(
-        shortcuts.processes, "run_command",
+        shortcuts.processes,
+        "run_command",
         lambda command, cwd=None, new_console=False: consoles.append(new_console) or True,
     )
     monkeypatch.setattr(
-        shortcuts, "resolve_post_update_launch_filtered",
+        shortcuts,
+        "resolve_post_update_launch_filtered",
         lambda running: FilteredLaunch(
             [
                 LaunchCommand(["C:\\EQ\\ThePatcher.exe"], "C:\\EQ", new_console=True),
@@ -295,22 +317,28 @@ def test_launch_loadout_gives_console_programs_their_own_window(monkeypatch):
 
 # --- macroquest_running(): picks restart or cold start, and stops a second MacroQuest ---
 
-@pytest.mark.parametrize("folder, session, expected", [
-    ("C:\\VanillaMQ", True, True),
-    ("C:\\VanillaMQ", False, False),
-    (None, True, False),  # no MQ folder for this client, so nothing to look for
-])
+
+@pytest.mark.parametrize(
+    "folder, session, expected",
+    [
+        ("C:\\VanillaMQ", True, True),
+        ("C:\\VanillaMQ", False, False),
+        (None, True, False),  # no MQ folder for this client, so nothing to look for
+    ],
+)
 def test_macroquest_running_asks_about_the_active_clients_folder(monkeypatch, folder, session, expected):
     running = frozenset({"c:\\x\\eqgame.exe"})
     monkeypatch.setattr(shortcuts.utils, "get_vvmq_path", lambda: folder)
     monkeypatch.setattr(
-        shortcuts.processes, "macroquest_session_running",
+        shortcuts.processes,
+        "macroquest_session_running",
         lambda mq_folder, paths: session and (mq_folder, paths) == ("C:\\VanillaMQ", running),
     )
     assert shortcuts.macroquest_running(running) is expected
 
 
 # --- start_vvmq(): full startup (MacroQuest + companion loadout) -------------
+
 
 @pytest.fixture
 def vvmq_env(monkeypatch):
@@ -319,15 +347,18 @@ def vvmq_env(monkeypatch):
     monkeypatch.setattr(shortcuts.utils, "get_vvmq_path", lambda: "C:\\VanillaMQ")
     monkeypatch.setattr(shortcuts, "macroquest_running", lambda running: False)
     monkeypatch.setattr(
-        shortcuts.processes, "run_executable",
+        shortcuts.processes,
+        "run_executable",
         lambda folder, exe, *a, **k: calls["started"].append((folder, exe)) or True,
     )
     monkeypatch.setattr(
-        shortcuts.processes, "run_command",
+        shortcuts.processes,
+        "run_command",
         lambda command, cwd=None, new_console=False: calls["commands"].append((command, cwd)) or True,
     )
     monkeypatch.setattr(
-        shortcuts, "resolve_post_update_launch_filtered",
+        shortcuts,
+        "resolve_post_update_launch_filtered",
         lambda running: FilteredLaunch([], []),
     )
     return monkeypatch, calls
@@ -340,10 +371,9 @@ def _start(running=frozenset()):
 def test_start_vvmq_starts_mq_then_loadout(vvmq_env):
     monkeypatch, calls = vvmq_env
     monkeypatch.setattr(
-        shortcuts, "resolve_post_update_launch_filtered",
-        lambda running: FilteredLaunch(
-            [LaunchCommand(["C:\\VanillaMQ\\EQBCS.exe"], "C:\\VanillaMQ")], []
-        ),
+        shortcuts,
+        "resolve_post_update_launch_filtered",
+        lambda running: FilteredLaunch([LaunchCommand(["C:\\VanillaMQ\\EQBCS.exe"], "C:\\VanillaMQ")], []),
     )
     result = _start()
     assert result.mq_up is True
@@ -357,10 +387,9 @@ def test_start_vvmq_skips_mq_when_running_but_still_launches_loadout(vvmq_env):
     monkeypatch, calls = vvmq_env
     monkeypatch.setattr(shortcuts, "macroquest_running", lambda running: True)
     monkeypatch.setattr(
-        shortcuts, "resolve_post_update_launch_filtered",
-        lambda running: FilteredLaunch(
-            [LaunchCommand(["C:\\VanillaMQ\\EQBCS.exe"], "C:\\VanillaMQ")], []
-        ),
+        shortcuts,
+        "resolve_post_update_launch_filtered",
+        lambda running: FilteredLaunch([LaunchCommand(["C:\\VanillaMQ\\EQBCS.exe"], "C:\\VanillaMQ")], []),
     )
     result = _start()
     assert result.mq_up is True
@@ -386,7 +415,8 @@ def test_start_vvmq_mq_failure_skips_loadout(vvmq_env):
 
     monkeypatch.setattr(shortcuts.processes, "run_executable", _boom)
     monkeypatch.setattr(
-        shortcuts, "resolve_post_update_launch_filtered",
+        shortcuts,
+        "resolve_post_update_launch_filtered",
         lambda running: pytest.fail("loadout must not launch when MacroQuest fails"),
     )
     result = _start()
@@ -398,7 +428,8 @@ def test_start_vvmq_mq_failure_skips_loadout(vvmq_env):
 def test_start_vvmq_reports_already_running_companion(vvmq_env):
     monkeypatch, calls = vvmq_env
     monkeypatch.setattr(
-        shortcuts, "resolve_post_update_launch_filtered",
+        shortcuts,
+        "resolve_post_update_launch_filtered",
         lambda running: FilteredLaunch([], ["C:\\y\\MySEQ.exe"]),
     )
     result = _start()
@@ -410,7 +441,8 @@ def test_start_vvmq_reports_already_running_companion(vvmq_env):
 def test_start_vvmq_companion_failure_continues(vvmq_env):
     monkeypatch, calls = vvmq_env
     monkeypatch.setattr(
-        shortcuts, "resolve_post_update_launch_filtered",
+        shortcuts,
+        "resolve_post_update_launch_filtered",
         lambda running: FilteredLaunch(
             [LaunchCommand("bad --flag"), LaunchCommand(["C:\\VanillaMQ\\EQBCS.exe"], "C:\\VanillaMQ")], []
         ),
@@ -431,6 +463,7 @@ def test_start_vvmq_companion_failure_continues(vvmq_env):
 
 def _spy_helpers(monkeypatch, seen):
     """Patch the two helpers that receive ``running``, recording what they get."""
+
     def _mq_running(running):
         seen["mq"] = running
         return False
@@ -448,8 +481,7 @@ def test_start_vvmq_scans_running_once_when_not_given(vvmq_env):
     scanned = frozenset({"scanned.exe"})
     scans = []
     seen = {}
-    monkeypatch.setattr(shortcuts.processes, "running_executable_paths",
-                        lambda: scans.append(1) or scanned)
+    monkeypatch.setattr(shortcuts.processes, "running_executable_paths", lambda: scans.append(1) or scanned)
     _spy_helpers(monkeypatch, seen)
 
     shortcuts.start_vvmq()
@@ -482,8 +514,9 @@ def test_start_vvmq_loadout_resolution_failure_bubbles(vvmq_env):
 
 def test_start_vvmq_scan_failure_bubbles(vvmq_env):
     monkeypatch, calls = vvmq_env
-    monkeypatch.setattr(shortcuts.processes, "running_executable_paths",
-                        lambda: (_ for _ in ()).throw(OSError("psutil boom")))
+    monkeypatch.setattr(
+        shortcuts.processes, "running_executable_paths", lambda: (_ for _ in ()).throw(OSError("psutil boom"))
+    )
     with pytest.raises(OSError):
         shortcuts.start_vvmq()
     assert calls["started"] == [] and calls["commands"] == []
@@ -517,6 +550,7 @@ def test_start_vvmq_routes_companions_through_shared_loadout(vvmq_env):
 
 # --- meshgen INI seeding (Windows-only: exercises the real Win32 profile API) ----
 
+
 @windows_only
 def test_seed_meshgen_ini_writes_missing_keys(tmp_path, monkeypatch):
     monkeypatch.setattr(shortcuts.utils, "get_vvmq_path", lambda: str(tmp_path))
@@ -536,16 +570,14 @@ def test_seed_meshgen_ini_preserves_existing(tmp_path, monkeypatch):
     monkeypatch.setattr(shortcuts, "_eq_dir", lambda: r"C:\NEW")
     cfg = tmp_path / "config"
     cfg.mkdir()
-    (cfg / "MeshGenerator.ini").write_text(
-        "[General]\nEverQuest Path=C:\\OLD\nZoneMaxExtents=1\n"
-    )
+    (cfg / "MeshGenerator.ini").write_text("[General]\nEverQuest Path=C:\\OLD\nZoneMaxExtents=1\n")
 
     shortcuts._seed_meshgen_ini()
 
     ini = (cfg / "MeshGenerator.ini").read_text()
-    assert "C:\\OLD" in ini and "C:\\NEW" not in ini   # existing EQ path untouched
-    assert "ZoneMaxExtents=1" in ini                   # unrelated key untouched
-    assert f"Output Path={tmp_path}" in ini            # still seeds the missing key
+    assert "C:\\OLD" in ini and "C:\\NEW" not in ini  # existing EQ path untouched
+    assert "ZoneMaxExtents=1" in ini  # unrelated key untouched
+    assert f"Output Path={tmp_path}" in ini  # still seeds the missing key
 
 
 @windows_only
@@ -563,6 +595,7 @@ def test_seed_meshgen_ini_skips_when_eq_path_unknown(tmp_path, monkeypatch):
 
 # --- open_target() dispatch -------------------------------------------------
 
+
 def test_open_folder_dispatch(monkeypatch):
     opened = []
     monkeypatch.setattr(processes, "open_folder", lambda path: opened.append(path))
@@ -573,8 +606,7 @@ def test_open_folder_dispatch(monkeypatch):
 
 def test_open_file_dispatch_returns_descriptor(monkeypatch):
     opened = []
-    monkeypatch.setattr(processes, "open_file",
-                        lambda folder, name: opened.append((folder, name)) or "with Notepad")
+    monkeypatch.setattr(processes, "open_file", lambda folder, name: opened.append((folder, name)) or "with Notepad")
     o = shortcuts.Openable("t", "L", lambda: "C:/d", "f.ini")
     assert shortcuts.open_target(o) == "with Notepad"
     assert opened == [("C:/d", "f.ini")]
@@ -582,10 +614,8 @@ def test_open_file_dispatch_returns_descriptor(monkeypatch):
 
 def test_open_runs_prepare_hook_before_opening(monkeypatch):
     events = []
-    monkeypatch.setattr(processes, "open_file",
-                        lambda folder, name: events.append("open") or "")
-    o = shortcuts.Openable("t", "L", lambda: "C:/d", "f.ini",
-                           prepare=lambda: events.append("prepare"))
+    monkeypatch.setattr(processes, "open_file", lambda folder, name: events.append("open") or "")
+    o = shortcuts.Openable("t", "L", lambda: "C:/d", "f.ini", prepare=lambda: events.append("prepare"))
     shortcuts.open_target(o)
     assert events == ["prepare", "open"]
 
@@ -597,6 +627,7 @@ def test_open_missing_path_raises(monkeypatch):
 
 
 # --- availability -----------------------------------------------------------
+
 
 def test_openable_available_folder(tmp_path):
     o = shortcuts.Openable("t", "L", lambda: str(tmp_path))
@@ -626,36 +657,42 @@ def _eqhost(tmp_path, data):
     return path
 
 
-@pytest.mark.parametrize("body", [
-    f"[LoginServer]\nHost={LAZ}\n",
-    f"[LoginServer]\r\nHost={LAZ}\r\n",                     # CRLF, what a client ships
-    f"[LoginServer]\n\tHost\t=\t{LAZ}\t\n",
-    f"[loginserver]\nhost={LAZ}\n",
-    f"\ufeff[LoginServer]\nHost={LAZ}\n",                   # a BOM from Notepad
-    f"[LoginServer]\n#Host=old.login:5999\nHost={LAZ}\n",   # a commented-out old host
-    f"Host={LAZ}\n",                                        # no header at all
-])
+@pytest.mark.parametrize(
+    "body",
+    [
+        f"[LoginServer]\nHost={LAZ}\n",
+        f"[LoginServer]\r\nHost={LAZ}\r\n",  # CRLF, what a client ships
+        f"[LoginServer]\n\tHost\t=\t{LAZ}\t\n",
+        f"[loginserver]\nhost={LAZ}\n",
+        f"\ufeff[LoginServer]\nHost={LAZ}\n",  # a BOM from Notepad
+        f"[LoginServer]\n#Host=old.login:5999\nHost={LAZ}\n",  # a commented-out old host
+        f"Host={LAZ}\n",  # no header at all
+    ],
+)
 def test_the_reader_finds_the_active_host(tmp_path, body):
     _eqhost(tmp_path, body)
     assert shortcuts.read_login_server(str(tmp_path)) == LAZ
 
 
-@pytest.mark.parametrize("body", [
-    "",
-    "[LoginServer]\n",
-    "[LoginServer]\nHost\n",
-    "[LoginServer]\nHost=\n",
-    "[LoginServer]\n#Host=old.login:5999\n",   # commented out is not active
-    "[LoginServer]\n;Host=old.login:5999\n",
-])
+@pytest.mark.parametrize(
+    "body",
+    [
+        "",
+        "[LoginServer]\n",
+        "[LoginServer]\nHost\n",
+        "[LoginServer]\nHost=\n",
+        "[LoginServer]\n#Host=old.login:5999\n",  # commented out is not active
+        "[LoginServer]\n;Host=old.login:5999\n",
+    ],
+)
 def test_a_file_with_no_active_host_reads_as_empty(tmp_path, body):
     _eqhost(tmp_path, body)
     assert shortcuts.read_login_server(str(tmp_path)) == ""
 
 
 def test_unreadable_files_read_as_empty_instead_of_raising(tmp_path):
-    assert shortcuts.read_login_server(str(tmp_path)) == ""   # no file at all
-    (tmp_path / shortcuts.EQHOST_FILENAME).mkdir()            # a directory of that name
+    assert shortcuts.read_login_server(str(tmp_path)) == ""  # no file at all
+    (tmp_path / shortcuts.EQHOST_FILENAME).mkdir()  # a directory of that name
     assert shortcuts.read_login_server(str(tmp_path)) == ""
 
 
@@ -702,6 +739,7 @@ def test_a_plain_openable_keeps_its_static_tooltip():
 
 # --- CLI: `redfetch run` / `redfetch open` ----------------------------------
 
+
 def test_cli_run_launches(stub_init):
     launched = []
     stub_init.setattr(shortcuts, "run", lambda r, extra=None: launched.append(r))
@@ -714,7 +752,8 @@ def test_cli_run_launches(stub_init):
 def test_cli_run_vvmq_does_full_startup(stub_init):
     stub_init.setattr(shortcuts, "run", lambda r, extra=None: pytest.fail("vvmq must not use bare run()"))
     stub_init.setattr(
-        shortcuts, "start_vvmq",
+        shortcuts,
+        "start_vvmq",
         lambda: shortcuts.StartupResult([("MacroQuest started.", False), ("EQBCS started.", False)], mq_up=True),
     )
     result = runner.invoke(main.app, ["run", "vvmq"])
@@ -725,8 +764,11 @@ def test_cli_run_vvmq_does_full_startup(stub_init):
 
 def test_cli_run_vvmq_failure_exits_1(stub_init):
     stub_init.setattr(
-        shortcuts, "start_vvmq",
-        lambda: shortcuts.StartupResult([("MacroQuest path not found. Please check your configuration.", True)], mq_up=False),
+        shortcuts,
+        "start_vvmq",
+        lambda: shortcuts.StartupResult(
+            [("MacroQuest path not found. Please check your configuration.", True)], mq_up=False
+        ),
     )
     result = runner.invoke(main.app, ["run", "vvmq"])
     assert result.exit_code == 1
@@ -735,7 +777,8 @@ def test_cli_run_vvmq_failure_exits_1(stub_init):
 
 def test_cli_run_vvmq_companion_failure_still_exits_0(stub_init):
     stub_init.setattr(
-        shortcuts, "start_vvmq",
+        shortcuts,
+        "start_vvmq",
         lambda: shortcuts.StartupResult(
             [("MacroQuest started.", False), ("Failed to start EQBCS.exe: boom", True)], mq_up=True
         ),
@@ -754,6 +797,7 @@ def test_cli_run_unknown_target_errors(stub_init):
 def test_cli_run_launch_failure_exits_1(stub_init):
     def boom(r, extra=None):
         raise FileNotFoundError("EQBCS.exe not found in the specified folder.")
+
     stub_init.setattr(shortcuts, "run", boom)
     result = runner.invoke(main.app, ["run", "eqbcs"])
     assert result.exit_code == 1
@@ -762,6 +806,7 @@ def test_cli_run_launch_failure_exits_1(stub_init):
 
 def test_cli_run_bare_lists(stub_init):
     from types import SimpleNamespace
+
     stub_init.setattr(config, "settings", SimpleNamespace(ENV="LIVE", from_env=lambda env: {}))
     stub_init.setattr(shortcuts, "runnable_available", lambda r: True)
     result = runner.invoke(main.app, ["run"])
@@ -771,6 +816,7 @@ def test_cli_run_bare_lists(stub_init):
 
 def test_cli_client_override_is_applied(stub_init):
     from types import SimpleNamespace
+
     envs = []
     stub_init.setattr(config, "settings", SimpleNamespace(ENV="LIVE"))
     stub_init.setattr(config, "select_environment_in_memory", lambda env: envs.append(env))
@@ -782,8 +828,7 @@ def test_cli_client_override_is_applied(stub_init):
 
 def test_cli_open_dispatch(stub_init):
     opened = []
-    stub_init.setattr(shortcuts, "open_target",
-                      lambda o: opened.append(o) or "with Notepad")
+    stub_init.setattr(shortcuts, "open_target", lambda o: opened.append(o) or "with Notepad")
     result = runner.invoke(main.app, ["open", "config"])
     assert result.exit_code == 0, result.output
     assert opened and opened[0].key == "config"

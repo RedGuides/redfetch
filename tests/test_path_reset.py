@@ -113,14 +113,18 @@ def test_path_change_only_affects_changed_target():
                 target_b.target_key: target_b,
             },
         ),
-        remote_snapshot=RemoteSnapshot(resources={
-            "153": _downloadable("153"),
-            "1865": _downloadable("1865"),
-        }),
-        local_snapshot=LocalSnapshot(install_targets={
-            local_a.target_key: local_a,
-            local_b.target_key: local_b,
-        }),
+        remote_snapshot=RemoteSnapshot(
+            resources={
+                "153": _downloadable("153"),
+                "1865": _downloadable("1865"),
+            }
+        ),
+        local_snapshot=LocalSnapshot(
+            install_targets={
+                local_a.target_key: local_a,
+                local_b.target_key: local_b,
+            }
+        ),
         settings_env="LIVE",
     )
 

@@ -1,5 +1,5 @@
 """Finds EverQuest folders on this PC and tells which client each one is for."""
-# standard
+
 import configparser
 import os
 import re
@@ -10,16 +10,12 @@ from contextlib import closing
 from dataclasses import dataclass
 from pathlib import Path
 
-# third-party
 import pefile
 
-# local
-from redfetch import config
-from redfetch import processes
-from redfetch import utils
+from redfetch import config, processes, utils
 
 # Only import winreg on Windows
-if sys.platform == 'win32':
+if sys.platform == "win32":
     import winreg as reg
 else:
     reg = None
@@ -57,6 +53,7 @@ _UNINSTALL_NAME = re.compile(r"DGC-EverQuest.*|Steam App 205710", re.IGNORECASE)
 @dataclass(frozen=True, slots=True)
 class Candidate:
     """An EverQuest folder, where it was found, and whether it's surely for the client asked about."""
+
     path: str
     source: str
     sure: bool
@@ -65,6 +62,7 @@ class Candidate:
 #
 # one folder
 #
+
 
 def is_valid_eq_dir(path: str) -> bool:
     if not path:
@@ -134,6 +132,7 @@ def other_client(folder: str, env: str) -> str | None:
 # where to look
 #
 
+
 def read_autologin_eq_path(mq_config_dir: str | None, server_type: str) -> str | None:
     """The EverQuest folder AutoLogin has for a client, from its login.db."""
     if not mq_config_dir:
@@ -144,9 +143,7 @@ def read_autologin_eq_path(mq_config_dir: str | None, server_type: str) -> str |
 
     try:
         with closing(sqlite3.connect(Path(db_path).as_uri() + "?mode=ro", uri=True)) as con:
-            row = con.execute(
-                "SELECT eq_path FROM server_types WHERE type = LOWER(?)", (server_type,)
-            ).fetchone()
+            row = con.execute("SELECT eq_path FROM server_types WHERE type = LOWER(?)", (server_type,)).fetchone()
     except (sqlite3.Error, ValueError):
         return None  # locked or something
 
@@ -186,7 +183,7 @@ def _extract_dir_from_value(raw_value: object) -> str:
     """Turn uninstall/display value into a directory."""
     s = str(raw_value or "").strip().strip('"').strip()
     exe = s.lower().find(".exe")
-    return os.path.dirname(s[:exe + 4]) if exe != -1 else s
+    return os.path.dirname(s[: exe + 4]) if exe != -1 else s
 
 
 def _run_history_folders() -> list[str]:
@@ -219,8 +216,10 @@ def _usual_folders() -> list[str]:
     programs = os.environ.get("ProgramFiles(x86)")
     roots = []
     if public:
-        roots += [Path(public, company, "Installed Games")
-                  for company in ("Daybreak Game Company", "Sony Online Entertainment")]
+        roots += [
+            Path(public, company, "Installed Games")
+            for company in ("Daybreak Game Company", "Sony Online Entertainment")
+        ]
     if programs:
         roots.append(Path(programs, "Steam", "steamapps", "common"))
     return [str(child) for root in roots for child in root.glob("*")]
@@ -248,8 +247,10 @@ def _sources(env: str, mq_folder: str | None) -> Iterator[tuple[str, list[str | 
 # searching
 #
 
-def _screened(env: str, source: str, folders: Iterable[str | None],
-              taken: Iterable[str], seen: set[Path]) -> list[Candidate]:
+
+def _screened(
+    env: str, source: str, folders: Iterable[str | None], taken: Iterable[str], seen: set[Path]
+) -> list[Candidate]:
     """One source's folders that could be env's, skipping taken ones and any in seen."""
     kept = []
     for folder in folders:
@@ -269,6 +270,7 @@ def _screened(env: str, source: str, folders: Iterable[str | None],
 
 def _last_played(candidates: list[Candidate]) -> list[Candidate]:
     """The folder with the newest game log, or all that tie."""
+
     def played(candidate: Candidate) -> float:
         try:
             return os.path.getmtime(os.path.join(candidate.path, "Logs", "dbg.txt"))
@@ -276,11 +278,12 @@ def _last_played(candidates: list[Candidate]) -> list[Candidate]:
             return 0
 
     times = [played(candidate) for candidate in candidates]
-    return [candidate for candidate, time in zip(candidates, times) if time == max(times)]
+    return [candidate for candidate, time in zip(candidates, times, strict=True) if time == max(times)]
 
 
-def find_candidates(env: str, mq_folder: str | None, taken: Iterable[str] = (),
-                    declined: Iterable[str] = ()) -> list[Candidate]:
+def find_candidates(
+    env: str, mq_folder: str | None, taken: Iterable[str] = (), declined: Iterable[str] = ()
+) -> list[Candidate]:
     """The last-played sure match from the first source that has one, else every unsure folder."""
     seen = {Path(folder).resolve() for folder in declined}
     unsure = []
@@ -311,6 +314,7 @@ def settled(candidates: list[Candidate]) -> Candidate | None:
 # going by the settings
 #
 
+
 def _taken_folders(env: str, tables: Mapping[str, Mapping]) -> list[str]:
     """Folders another client or server uses, and the clean RoF2 copy."""
     taken = []
@@ -331,9 +335,7 @@ def search_for(env: str, tables: Mapping[str, Mapping], mq_folder: str | None) -
         return []
     if env in config.MULTI_SERVER_ENVS and table.get("ACTIVE_SERVER"):
         return []  # a named server has its own folder
-    return find_candidates(
-        env, mq_folder, _taken_folders(env, tables), table.get(DECLINED_KEY) or []
-    )
+    return find_candidates(env, mq_folder, _taken_folders(env, tables), table.get(DECLINED_KEY) or [])
 
 
 def _loaded_tables() -> dict[str, Mapping]:
@@ -348,14 +350,10 @@ def search(env: str) -> list[Candidate]:
 def detect(env: str) -> list[Candidate]:
     """Every folder that could replace the one in use, going by the loaded settings."""
     tables = _loaded_tables()
-    return find_all(
-        env, utils.get_vvmq_path(env), _taken_folders(env, tables), tables[env].get("EQPATH") or ""
-    )
+    return find_all(env, utils.get_vvmq_path(env), _taken_folders(env, tables), tables[env].get("EQPATH") or "")
 
 
 def decline(env: str, candidates: Iterable[Candidate]) -> None:
     """Never offer these folders for a client again."""
     declined = config.settings.from_env(env).get(DECLINED_KEY) or []
-    config.update_setting(
-        [DECLINED_KEY], [*declined, *(candidate.path for candidate in candidates)], env=env
-    )
+    config.update_setting([DECLINED_KEY], [*declined, *(candidate.path for candidate in candidates)], env=env)

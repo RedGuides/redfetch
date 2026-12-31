@@ -1,21 +1,17 @@
 """Async HTTP utilities with retry and simple caching."""
 
-# standard
 import os
 from typing import Any
 
-# third-party
 import httpx
 from tenacity import (
     retry,
+    retry_if_exception,
     stop_after_attempt,
     wait_exponential,
-    retry_if_exception,
 )
 
-# local
-from redfetch import cache
-from redfetch import config
+from redfetch import cache, config
 
 DEFAULT_BASE_URL = "https://www.redguides.com/community"
 BASE_URL = os.environ.get("REDFETCH_BASE_URL", DEFAULT_BASE_URL)
@@ -107,4 +103,3 @@ async def is_mq_down() -> bool:
     """Treat MQ as down unless the current client says "yes". HTTP errors propagate."""
     async with httpx.AsyncClient(timeout=10.0) as client:
         return await _is_mq_down_async(client)
-
