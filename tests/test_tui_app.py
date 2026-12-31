@@ -11,6 +11,7 @@ so on). The `app` fixture they all use is in conftest.py.
 
 import asyncio
 import sys
+from itertools import pairwise
 from pathlib import Path
 from textwrap import dedent
 from types import SimpleNamespace
@@ -1292,7 +1293,7 @@ async def test_the_header_keeps_to_the_middle(app, size, named):
         buttons = list(header.query(Button))
         assert (title.display, server.display) == (named, size[0] >= 64)
         group = [part.region for part in (title, *buttons, server) if part.display]
-        assert all(left.right <= right.x for left, right in zip(group, group[1:]))
+        assert all(left.right <= right.x for left, right in pairwise(group))
         if size[0] >= 64:
             assert abs(group[0].x + group[-1].right - size[0]) <= 1
 

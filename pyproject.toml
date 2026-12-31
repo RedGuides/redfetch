@@ -118,11 +118,11 @@ src = ["src", "tests"]
 select = ["A", "B", "E", "F", "I"]
 
 [tool.ruff.lint.flake8-builtins]
-# Textual widgets take id=
-ignorelist = ["id"]
+# Textual widgets take id= and help=
+ignorelist = ["id", "help"]
 
 [tool.ruff.lint.per-file-ignores]
-# the reasons table keeps one row per line
-"src/redfetch/sync_types.py" = ["E501"]
 # the first-run dialogue keeps one line per string
 "src/redfetch/config_firstrun.py" = ["E501"]
+# a lambda handed to _until() runs before its loop moves on
+"tests/*" = ["B023"]

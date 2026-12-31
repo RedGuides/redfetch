@@ -187,7 +187,10 @@ class SettingsTab(VerticalScroll):
                 "RoF2 copy",
                 "clean_source",
                 about="Your clean copy of EverQuest RoF2",
-                tooltip="Your clean copy of EverQuest RoF2: a zip, an iso, a DVD drive or a folder that no server has patched.",
+                tooltip=(
+                    "Your clean copy of EverQuest RoF2: a zip, an iso, a DVD drive or a folder "
+                    "that no server has patched."
+                ),
                 help=CLEAN_SOURCE_HELP,
             )
         with VerticalGroup(classes="settings_section") as section:

@@ -515,7 +515,8 @@ class Redfetch(App):
         self.notify("Download folder updated")
         if detecteq.is_valid_eq_dir(path):
             self.notify(
-                "Heads up: eqgame.exe is in this folder, so it looks like your EverQuest folder. That's a bad place for downloads.",
+                "Heads up: eqgame.exe is in this folder, so it looks like your EverQuest folder. "
+                "That's a bad place for downloads.",
                 severity="warning",
             )
         self._notify_next_sync()
@@ -566,7 +567,8 @@ class Redfetch(App):
         self.notify("Very Vanilla MQ folder updated" if path else "Very Vanilla MQ folder back to the default")
         if detecteq.is_valid_eq_dir(path):
             self.notify(
-                "Heads up: eqgame.exe is in this folder, so it looks like your EverQuest folder. MacroQuest shouldn't live inside EverQuest.",
+                "Heads up: eqgame.exe is in this folder, so it looks like your EverQuest folder. "
+                "MacroQuest shouldn't live inside EverQuest.",
                 severity="warning",
             )
         self._notify_next_sync()

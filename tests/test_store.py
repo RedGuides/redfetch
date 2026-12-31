@@ -132,7 +132,10 @@ def test_same_target_key_allowed_per_server_slug(store_env):
     """(target_key, server_slug) is the row identity; a bare duplicate still collides."""
     store.initialize_db(DB_NAME)
     with store.get_db_connection(DB_NAME) as conn:
-        base = "INSERT INTO downloads (target_key, server_slug, resource_id, root_resource_id, target_kind) VALUES (?, ?, 153, 153, 'root')"
+        base = """
+            INSERT INTO downloads (target_key, server_slug, resource_id, root_resource_id, target_kind)
+            VALUES (?, ?, 153, 153, 'root')
+            """
         conn.execute(base, ("/153/", "servera"))
         conn.execute(base, ("/153/", "serverb"))
         with pytest.raises(sqlite3.IntegrityError):

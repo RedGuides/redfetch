@@ -278,7 +278,7 @@ def _last_played(candidates: list[Candidate]) -> list[Candidate]:
             return 0
 
     times = [played(candidate) for candidate in candidates]
-    return [candidate for candidate, time in zip(candidates, times) if time == max(times)]
+    return [candidate for candidate, time in zip(candidates, times, strict=True) if time == max(times)]
 
 
 def find_candidates(

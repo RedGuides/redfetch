@@ -248,7 +248,8 @@ def test_login_db_still_wins(tmp_path, eq_dir, registry, monkeypatch):
 
 @pytest.mark.parametrize("played, filled", [((1_000, 2_000), "b"), ((None, None), None)])
 def test_two_matches_fill_only_when_one_was_played_last(tmp_path, registry, monkeypatch, played, filled):
-    registry.ran(*(_client_folder(tmp_path, name, LIVE_HOST, played=when) for name, when in zip("ab", played)))
+    folders = [_client_folder(tmp_path, name, LIVE_HOST, played=when) for name, when in zip("ab", played, strict=True)]
+    registry.ran(*folders)
     _install_settings(tmp_path, monkeypatch, env="LIVE")
 
     config.self_heal_eqpath()

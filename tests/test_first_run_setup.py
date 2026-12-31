@@ -369,7 +369,7 @@ def test_two_unknown_folders_go_to_two_clients(tmp_path, registry, monkeypatch):
     _find_eq_folders(doc)
 
     assert asked == [["1", "2", "3", "4"], ["1", "2", "3"]]
-    assert _eqpaths(doc) == dict(zip(("LIVE", "TEST"), folders))
+    assert _eqpaths(doc) == dict(zip(("LIVE", "TEST"), folders, strict=True))
 
 
 def test_first_run_saves_the_folder_named_by_the_launchers_mq(tmp_path, mock_console, mock_platform_system):

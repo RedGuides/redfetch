@@ -108,7 +108,7 @@ def normalize_and_create_path(path):
             os.makedirs(normalized_path, exist_ok=True)
             print(f"Created directory: {normalized_path}")
         except OSError as e:
-            raise ValidationError(f"Failed to create the directory '{normalized_path}': {e}")
+            raise ValidationError(f"Failed to create the directory '{normalized_path}': {e}") from e
     return normalized_path
 
 
@@ -362,7 +362,7 @@ def load_config(file_path):
         with open(file_path, "r", encoding="utf-8") as f:
             return tomlkit.parse(f.read())
     except Exception as e:
-        raise ValidationError(f"Error loading config file {file_path}: {e}")
+        raise ValidationError(f"Error loading config file {file_path}: {e}") from e
 
 
 def _descend_tables(table, keys):

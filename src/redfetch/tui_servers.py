@@ -511,7 +511,7 @@ class ServersTab(VerticalScroll):
         description.update(about)
         description.set_class(not about, "-empty")
 
-        for name, done in zip(("server_eq_path", "patcher", "laa"), checks):
+        for name, done in zip(("server_eq_path", "patcher", "laa"), checks, strict=True):
             self.query_one(f"#{name}_row", Check).done = done
         self.query("#server_eq_path_row, #laa_row").set(display=not offered)
         self.query_one("#patcher_row").display = not offered and checks.patcher is not None

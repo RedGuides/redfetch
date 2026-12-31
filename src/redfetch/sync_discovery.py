@@ -61,7 +61,8 @@ def resolve_root_path(resource_id: str, category_id: int | None, settings_env: s
 
 
 def category_path(category_name: str, settings_env: str) -> str | None:
-    """The folder a category installs into, such as VanillaMQ_LIVE/lua. None for a UI without a valid EverQuest folder."""
+    """The folder a category installs into, such as VanillaMQ_LIVE/lua.
+    None for a UI without a valid EverQuest folder."""
     settings_for_env = config.settings.from_env(settings_env)
     download_folder = os.path.normpath(settings_for_env.DOWNLOAD_FOLDER) if settings_for_env.DOWNLOAD_FOLDER else ""
 

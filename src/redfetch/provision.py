@@ -166,7 +166,8 @@ def _member_path(name: str) -> PureWindowsPath:
 
 
 def _safe_relative(name: str, prefix: PureWindowsPath) -> PureWindowsPath:
-    """Strip the EQ folder from a path, so "RoF2/uifiles/a.xml" becomes "uifiles/a.xml", refusing ".." and drive letters."""
+    """Strip the EQ folder from a path, so "RoF2/uifiles/a.xml" becomes "uifiles/a.xml",
+    refusing ".." and drive letters."""
     path = _member_path(name)
     if any(part == ".." or ":" in part for part in path.parts):
         raise ProvisionError(f"This archive holds a file name that would write outside the new folder: {name}")

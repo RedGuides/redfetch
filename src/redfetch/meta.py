@@ -173,7 +173,9 @@ def check_for_update():
             if not update_command:
                 if "test.pypi.org" in PYPI_URL:
                     console.print(
-                        "[yellow]Dev builds don't auto-update: TestPyPI is only safe for redfetch itself. Install it with --index-url https://test.pypi.org/simple/ --no-deps, then install dependencies from PyPI.[/yellow]"
+                        "[yellow]Dev builds don't auto-update: TestPyPI is only safe for redfetch itself. "
+                        "Install it with --index-url https://test.pypi.org/simple/ --no-deps, "
+                        "then install dependencies from PyPI.[/yellow]"
                     )
                 else:
                     console.print("[red]Could not determine update method.[/red]")
@@ -478,7 +480,8 @@ def generate_removal_commands(paths: set[Path]) -> list[str]:
     ordered = sorted(paths, key=deepest_first)
     if platform.system() == "Windows":
         console.print(
-            "[bold]These directories may be removed manually after you make sure there's nothing you need from them, you can do so by running the following PowerShell commands:[/bold]\n"
+            "[bold]These directories may be removed manually after you make sure there's nothing you need from them, "
+            "you can do so by running the following PowerShell commands:[/bold]\n"
         )
         commands = []
         for path in ordered:

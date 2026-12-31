@@ -275,7 +275,10 @@ def _setup(monkeypatch, *, slug="lazarus", name="", short="", source="", destina
     }
     monkeypatch.setattr(tui_servers.provision, "clean_source", lambda: source)
     monkeypatch.setattr(tui_servers.provision, "default_destination", lambda slug: f"D:/downloads/EverQuest_{slug}")
-    made = lambda payload, switch_after: posted.append(SimpleNamespace(payload=payload, switch_after=switch_after))
+
+    def made(payload, switch_after):
+        posted.append(SimpleNamespace(payload=payload, switch_after=switch_after))
+
     setup = SimpleNamespace(
         app=FakeApp(provision_server=made),
         slug=slug,

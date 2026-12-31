@@ -127,7 +127,8 @@ def _run_succeeded(
     execution_result: ExecutionResult,
     resource_ids: list[str] | None,
 ) -> bool:
-    """Targeted sync succeeds when there are no errors, at least one explicit root exists, and no target in the requested closure is blocked."""
+    """Targeted sync succeeds when there are no errors, at least one explicit root exists,
+    and no target in the requested closure is blocked."""
     if execution_result.has_errors():
         return False
 

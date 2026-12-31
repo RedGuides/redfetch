@@ -42,7 +42,10 @@ from redfetch.runtime_errors import exit_with_fatal_error
 from redfetch.sync_types import SyncOutcome
 
 app = typer.Typer(
-    help="[bold red]redfetch[/bold red] - RedGuides resource management tool. Run without arguments to launch the [italic]Terminal User Interface[/italic].",
+    help=(
+        "[bold red]redfetch[/bold red] - RedGuides resource management tool. "
+        "Run without arguments to launch the [italic]Terminal User Interface[/italic]."
+    ),
     rich_markup_mode="rich",
 )
 
@@ -202,7 +205,8 @@ async def handle_download_watched_async(db_path: str, headers: dict) -> bool:
     with suppress(httpx.HTTPError):  # A failed status check shouldn't block downloads.
         if await net.is_mq_down():
             console.print(
-                "[bold yellow]Warning:[/bold yellow] [blink bold red]MQ appears to be down[/blink bold red] for a patch, so it's not likely to work."
+                "[bold yellow]Warning:[/bold yellow] [blink bold red]MQ appears to be down[/blink bold red] "
+                "for a patch, so it's not likely to work."
             )
 
     outcome = await sync.run_sync(db_path, headers)
@@ -243,7 +247,7 @@ async def _offer_maps(headers: dict) -> None:
         return
     if (await api.get_sync_info(headers)).is_level_2:
         return
-    labels, values = zip(*config.MAPS_CHOICES)
+    labels, values = zip(*config.MAPS_CHOICES, strict=True)
     try:
         choice = pick_option("[yellow]Add maps to your EverQuest folder?[/yellow]", list(labels), "No thanks")
     except (KeyboardInterrupt, EOFError):
@@ -311,7 +315,7 @@ def _exit_silently_on_error():
     except typer.Exit:
         raise
     except Exception:
-        raise typer.Exit(1)
+        raise typer.Exit(1) from None
 
 
 @dataclass(frozen=True, slots=True)
@@ -498,7 +502,10 @@ def _print_shortcut_table(entries, available, describe) -> None:
 
 @app.command(
     "run",
-    help="Run a shortcut (e.g. [bold]vvmq[/bold], [bold]eqbcs[/bold], [bold]myseq[/bold]). [bold]run[/bold] by itself will show a full list.",
+    help=(
+        "Run a shortcut (e.g. [bold]vvmq[/bold], [bold]eqbcs[/bold], [bold]myseq[/bold]). "
+        "[bold]run[/bold] by itself will show a full list."
+    ),
     rich_help_panel="🔧 System & Utilities",
 )
 def run_shortcut_command(
@@ -522,7 +529,7 @@ def run_shortcut_command(
             result = runnable.startup()
         except (ValueError, TypeError, RuntimeError, OSError) as exc:
             console.print(f"[red]Couldn't run {runnable.key}:[/red] {exc}")
-            raise typer.Exit(1)
+            raise typer.Exit(1) from None
         for message, is_error in result.messages:
             console.print(message, style="red" if is_error else None, markup=False)
         if not result.mq_up:
@@ -533,12 +540,15 @@ def run_shortcut_command(
         console.print(f"Started [bold]{escape(shortcuts.runnable_executable(runnable))}[/bold].")
     except (ValueError, RuntimeError, OSError) as exc:
         console.print(f"[red]Couldn't run {runnable.key}:[/red] {exc}")
-        raise typer.Exit(1)
+        raise typer.Exit(1) from None
 
 
 @app.command(
     "open",
-    help="Open a folder or file (e.g. [bold]downloads[/bold], [bold]mqini[/bold]). [bold]open[/bold] by itself will show a full list.",
+    help=(
+        "Open a folder or file (e.g. [bold]downloads[/bold], [bold]mqini[/bold]). "
+        "[bold]open[/bold] by itself will show a full list."
+    ),
     rich_help_panel="🔧 System & Utilities",
 )
 def open_shortcut_command(
@@ -562,7 +572,7 @@ def open_shortcut_command(
         console.print(f"Opened [bold]{openable.key}[/bold]{(' ' + detail) if detail else ''}.")
     except (ValueError, OSError) as exc:
         console.print(f"[red]Couldn't open {openable.key}:[/red] {exc}")
-        raise typer.Exit(1)
+        raise typer.Exit(1) from None
 
 
 @app.command(
@@ -632,14 +642,14 @@ def config_command(
         typer.Argument(
             help="New value. List settings take multiple values (e.g. a.ini b.ini). Omit to print the current value."
         ),
-    ] = [],
+    ] = [],  # noqa: B006
     add_entries: Annotated[
         list[str],
         typer.Option("--add", metavar="ENTRY", help="Append an entry to a list setting (e.g. a protected file)."),
-    ] = [],
+    ] = [],  # noqa: B006
     remove_entries: Annotated[
         list[str], typer.Option("--remove", metavar="ENTRY", help="Remove an entry from a list setting.")
-    ] = [],
+    ] = [],  # noqa: B006
     client: Annotated[Env | None, _client_option("Client to apply the change in.")] = None,
     old_client_flag: _OldClientFlag = None,
 ):
@@ -698,7 +708,10 @@ def client_command(
 
 @app.command(
     "server",
-    help="Switch the active RoF2 server. Use [cyan]none[/cyan] to play on any RoF2 server or [cyan]add[/cyan] to set up a new one.",
+    help=(
+        "Switch the active RoF2 server. "
+        "Use [cyan]none[/cyan] to play on any RoF2 server or [cyan]add[/cyan] to set up a new one."
+    ),
     rich_help_panel="🍔 Configuration",
 )
 def server_command(
@@ -786,7 +799,7 @@ def server_command(
                 notices = servers.switch_to_generic(current)
             except servers.ServerSwitchError as exc:
                 console.print(f"[red]{exc}[/red]")
-                raise typer.Exit(1)
+                raise typer.Exit(1) from None
             for notice in notices:
                 console.print(f"[yellow]{escape(notice)}[/yellow]")
         console.print(f"Server: {config.BARE_SERVER_LABEL}")
@@ -808,7 +821,7 @@ def server_command(
         except (KeyboardInterrupt, EOFError):
             # headless/no-stdin: can't configure interactively
             console.print(f"[red]'{slug}' isn't set up; it needs an EverQuest folder.[/red]")
-            raise typer.Exit(1)
+            raise typer.Exit(1) from None
         folder = _require_eq_folder(folder, server_env)
         servers.add_server(slug, env=server_env, eqpath=folder)
         console.print(f"Server '{slug}' added: {escape(folder)}")
@@ -823,7 +836,7 @@ def server_command(
         notices = servers.switch_server(slug)
     except servers.ServerSwitchError as exc:
         console.print(f"[red]{exc}[/red]")
-        raise typer.Exit(1)
+        raise typer.Exit(1) from None
     for notice in notices:
         console.print(f"[yellow]{escape(notice)}[/yellow]")
     console.print(f"Server: {escape(servers.server_label(slug, server_env))}")
@@ -902,7 +915,7 @@ def provision_command(
             provision.set_clean_source(cli_source)  # so next time needs no --source
         except provision.ProvisionError as exc:
             console.print(f"[red]{escape(str(exc))}[/red]")
-            raise typer.Exit(1)
+            raise typer.Exit(1) from None
 
     target = (destination or "").strip() or provision.default_destination(slug)
     console.print(f"Creating {escape(target)} from {escape(chosen_source)}")
@@ -938,10 +951,10 @@ def provision_command(
             )
     except provision.ProvisionCancelled as exc:
         console.print(f"[yellow]{escape(str(exc))}[/yellow]")
-        raise typer.Exit(1)
+        raise typer.Exit(1) from None
     except provision.ProvisionError as exc:
         console.print(f"[red]{escape(str(exc))}[/red]")
-        raise typer.Exit(1)
+        raise typer.Exit(1) from None
     except KeyboardInterrupt:
         # A second Ctrl+C. The folder can land a moment before too_late is set, so look for it.
         if detecteq.is_valid_eq_dir(target):
@@ -1111,7 +1124,10 @@ def publish_command(
             "--message",
             "-m",
             metavar="CHANGELOG.md | MESSAGE",
-            help="Path to [italic]CHANGELOG.md[/italic] (keep a changelog), other message file, or a direct message string.",
+            help=(
+                "Path to [italic]CHANGELOG.md[/italic] (keep a changelog), other message file, "
+                "or a direct message string."
+            ),
             exists=False,
         ),
     ] = None,
@@ -1211,7 +1227,8 @@ def legacy_callback_factory(new_command: str, invoke_func=None, **invoke_kwargs)
         if ctx.resilient_parsing or not value:
             return value
         console.print(
-            f"[bold yellow blink]Warning:[/bold yellow blink] This flag is deprecated! Use 'redfetch {new_command}' instead."
+            "[bold yellow blink]Warning:[/bold yellow blink] This flag is deprecated! "
+            f"Use 'redfetch {new_command}' instead."
         )
         if invoke_func:
             ctx.invoke(invoke_func, **invoke_kwargs)

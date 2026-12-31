@@ -449,13 +449,13 @@ def initialize_keyring():
     try:
         # Check the keyring before asking the user to sign in.
         keyring.get_password("test_service", "test_user")
-    except (NoKeyringError, ModuleNotFoundError):
+    except (NoKeyringError, ModuleNotFoundError) as e:
         raise RuntimeError(
             "redfetch couldn't find a keyring to save your login.\n\n"
             "Run this command to install keyrings.alt:\n"
             f"    {meta.keyrings_alt_install_command()}\n\n"
             "Then restart redfetch."
-        )
+        ) from e
     except Exception as e:
         raise RuntimeError(f"Couldn't open the system keyring: {e}") from e
 

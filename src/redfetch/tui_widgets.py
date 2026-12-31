@@ -334,7 +334,10 @@ class ClientHeader(Header):
                     config.ENVS["TEST"],
                     name="TEST",
                     compact=True,
-                    tooltip="The game client you play. 'Test' is for the test client, which gets early and buggy patches from everquest dot com.",
+                    tooltip=(
+                        "The game client you play. "
+                        "'Test' is for the test client, which gets early and buggy patches from everquest dot com."
+                    ),
                 )
                 yield Button(
                     config.ENVS["EMU"],

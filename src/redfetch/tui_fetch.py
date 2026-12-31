@@ -31,7 +31,8 @@ If MQ is already running when Very Vanilla updates, redfetch always asks before 
 UPDATE_LABEL = "Easy Update Button 🍦"
 UPDATE_LABEL_OFF = "Easy Update Button"  # While it can't be pressed.
 UPDATE_TOOLTIP = (
-    "Update all resources that you've watched, as well as those we've marked 'special' like Very Vanilla MQ and other staff picks. "
+    "Update all resources that you've watched, as well as those we've marked 'special' "
+    "like Very Vanilla MQ and other staff picks. "
     "(Manage watched resources on the website, and opt-in or out of any 'special' resources in settings.local.toml)"
 )
 AUTO_RUN_LABEL = "Start Very Vanilla MQ when it's done"
@@ -164,7 +165,8 @@ class FetchTab(ScrollableContainer):
     """Content for the Fetch tab."""
 
     HELP = f"""
-    Updates *Very Vanilla MQ*, anything you [watch on RedGuides]({utils.WATCHED_URL}), your licensed resources, and staff picks.
+    Updates *Very Vanilla MQ*, anything you [watch on RedGuides]({utils.WATCHED_URL}), your licensed resources,
+    and staff picks.
 
     *Ctrl+P*: paste a resource URL or ID.
     """

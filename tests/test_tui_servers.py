@@ -195,7 +195,10 @@ async def test_back_and_escape_put_the_two_buttons_back(app):
         await pilot.pause()
         setup = await _setup_of(pilot, app, "ascendant")
         make = setup.query_one("#server_make_folder", Button)
-        escape = lambda: app.screen.active_bindings.get("escape")
+
+        def escape():
+            return app.screen.active_bindings.get("escape")
+
         assert escape() is None
 
         await _press(pilot, app, "#server_make_folder")
