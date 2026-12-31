@@ -43,18 +43,6 @@ from textual.widgets import (
 )
 
 import preview
-from redfetch import config
-from redfetch import detecteq
-from redfetch import listener
-from redfetch import net
-from redfetch import post_update
-from redfetch import tui
-from redfetch import tui_fetch
-from redfetch import tui_modals
-from redfetch import tui_widgets
-from redfetch.sync_types import ExecutionResult, ExecutionResultItem, SyncOutcome
-from redfetch.tui_settings import LAUNCH_HELP
-
 from conftest import (
     BLOCKED,
     DOWNLOAD,
@@ -71,6 +59,9 @@ from conftest import (
     _text,
     _until,
 )
+from redfetch import config, detecteq, listener, net, post_update, tui, tui_fetch, tui_modals, tui_widgets
+from redfetch.sync_types import ExecutionResult, ExecutionResultItem, SyncOutcome
+from redfetch.tui_settings import LAUNCH_HELP
 
 REAL_STARTUP_STATUS = tui.Redfetch.load_startup_status
 REAL_MQ_STATUS = net.is_mq_down

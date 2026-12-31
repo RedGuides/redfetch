@@ -1,37 +1,24 @@
-# standard
 import asyncio
 import os
 from collections import Counter
 
-# third-party
 import httpx
 import yaml
 from filelock import FileLock, Timeout
 from platformdirs import user_data_dir
 
-# local
-from redfetch import api
-from redfetch import config
-from redfetch import net
-from redfetch import servers
-from redfetch import store
-from redfetch import sync_discovery
-from redfetch import sync_executor
-from redfetch import sync_planner
-from redfetch import sync_remote
-from redfetch import utils
+from redfetch import api, config, net, servers, store, sync_discovery, sync_executor, sync_planner, sync_remote, utils
 from redfetch.sync_types import (
+    PLAN_REASON_META,
     ExecutionPlan,
     ExecutionResult,
     LocalSnapshot,
-    PLAN_REASON_META,
     PreparedSync,
     SyncEventCallback,
     SyncOutcome,
     make_root_target_key,
     reason_message,
 )
-
 
 _sync_lock: asyncio.Lock | None = None
 _file_lock: FileLock | None = None

@@ -8,10 +8,7 @@ from typing import Any
 
 from aiohttp import web
 
-from redfetch import config
-from redfetch import servers
-from redfetch import store
-from redfetch import sync
+from redfetch import config, servers, store, sync
 from redfetch.sync_types import SyncOutcome, reason_message
 
 log = logging.getLogger(__name__)

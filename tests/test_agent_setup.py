@@ -4,8 +4,8 @@ import tomllib
 
 import pytest
 from typer.testing import CliRunner
-from conftest import _eq_folder, _install_settings, flat_output
 
+from conftest import _eq_folder, _install_settings, flat_output
 from redfetch import config, main, net, servers, shortcuts, sync_discovery
 
 runner = CliRunner()

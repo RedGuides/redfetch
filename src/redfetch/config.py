@@ -1,4 +1,3 @@
-# standard
 import datetime
 import json
 import os
@@ -10,10 +9,9 @@ import tomllib
 from contextlib import suppress
 from pathlib import Path
 
-# third-party
 import psutil
 import tomlkit
-from dynaconf import Dynaconf, Validator, ValidationError
+from dynaconf import Dynaconf, ValidationError, Validator
 from dynaconf.loaders import env_loader
 from platformdirs import user_config_dir, user_data_dir
 from tenacity import retry, retry_if_exception_type, stop_after_attempt, wait_fixed
@@ -206,7 +204,7 @@ def initialize_config():
 
 def self_heal_eqpath() -> None:
     """Fill a blank or broken EQPATH from autologin or various pc scans."""
-    from redfetch import utils, detecteq
+    from redfetch import detecteq, utils
 
     for env in ENVS:
         try:

@@ -4,11 +4,8 @@ import pytest
 from textual.screen import ModalScreen
 from textual.widgets import Button, Input, Label
 
-from redfetch import detecteq
-from redfetch import tui_modals
-from redfetch import tui_servers
-
 from conftest import SIZE, _text, _until
+from redfetch import detecteq, tui_modals, tui_servers
 
 
 def _delete_dialog():

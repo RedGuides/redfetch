@@ -1,7 +1,6 @@
 """Decides download/skip/block actions for the planned sync."""
 
-from redfetch import config
-from redfetch import utils
+from redfetch import config, utils
 from redfetch.sync_discovery import (
     category_path,
     is_special_resource,
@@ -23,7 +22,6 @@ from redfetch.sync_types import (
     parse_target_key,
     target_depth,
 )
-
 
 BLOCKING_STATUSES = {
     "access_denied",

@@ -1,16 +1,10 @@
 """App-driven modal screens."""
 
-# standard
 import asyncio
 import os
 import time
 from pathlib import Path
 
-# third-party
-from textual_fspicker import SelectDirectory
-from textual_fspicker.parts import DirectoryNavigation
-
-# textual framework
 from textual import on
 from textual.app import ComposeResult
 from textual.await_complete import AwaitComplete
@@ -19,13 +13,10 @@ from textual.content import Content
 from textual.screen import ModalScreen, ScreenResultType
 from textual.widgets import Button, Input, Label, Link, OptionList
 from textual.widgets.option_list import Option
+from textual_fspicker import SelectDirectory
+from textual_fspicker.parts import DirectoryNavigation
 
-# local
-from redfetch import config
-from redfetch import detecteq
-from redfetch import post_update
-from redfetch import processes
-from redfetch import utils
+from redfetch import config, detecteq, post_update, processes, utils
 
 
 class _TuiPostUpdate:

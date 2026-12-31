@@ -7,7 +7,6 @@ import pytest
 
 from redfetch import push
 
-
 CHANGELOG = """\
 # Changelog
 

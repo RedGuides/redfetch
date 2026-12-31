@@ -1,4 +1,3 @@
-# standard
 import asyncio
 import os
 import sys
@@ -8,41 +7,39 @@ from collections.abc import Callable, Iterable
 from functools import partial
 from pathlib import Path
 
-# third-party
 import httpx
 from dynaconf import ValidationError
-
-# textual framework
 from textual import work
 from textual.app import App, ComposeResult, SystemCommand
 from textual.binding import Binding
 from textual.command import Hit, Hits, Provider
 from textual.content import Content
-from textual.widgets import Footer, Button, ContentSwitcher, Input, Label, Select, TabbedContent, TabPane
 from textual.reactive import reactive
-from textual.worker import WorkerState, WorkerFailed, get_current_worker
 from textual.screen import Screen
 from textual.signal import Signal
 from textual.widget import Widget
+from textual.widgets import Button, ContentSwitcher, Footer, Input, Label, Select, TabbedContent, TabPane
+from textual.worker import WorkerFailed, WorkerState, get_current_worker
 
-# local
-from redfetch import detecteq
-from redfetch import store
-from redfetch import api
-from redfetch import auth
-from redfetch import config
-from redfetch import net
-from redfetch import patcher
-from redfetch import post_update
-from redfetch import provision
-from redfetch import utils
-from redfetch import meta
-from redfetch import servers
-from redfetch import sync
-from redfetch import shortcuts
-from redfetch import laa
-from redfetch.sync_types import ExecutionPlan, SyncEvent, SyncOutcome
+from redfetch import (
+    api,
+    auth,
+    config,
+    detecteq,
+    laa,
+    meta,
+    net,
+    patcher,
+    post_update,
+    provision,
+    servers,
+    shortcuts,
+    store,
+    sync,
+    utils,
+)
 from redfetch.runtime_errors import display_fatal_error
+from redfetch.sync_types import ExecutionPlan, SyncEvent, SyncOutcome
 from redfetch.tui_fetch import TROUBLE, FetchTab, can_update, fetch_layout
 from redfetch.tui_log import LogPanel, PrintCapturingLog
 from redfetch.tui_modals import EQFolderScreen, MapsScreen, UninstallScreen, _TuiPostUpdate

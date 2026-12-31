@@ -2,27 +2,22 @@
 NavMesh sync module - downloads Nav mesh files listed in a manifest
 """
 
-# standard
-import os
-import hashlib
 import asyncio
+import hashlib
+import os
 from dataclasses import dataclass
 from typing import NamedTuple
 
-# third-party
-import httpx
 import aiosqlite
+import httpx
 from hishel import AsyncSqliteStorage
 from hishel.httpx import AsyncCacheClient
 from pathvalidate import is_valid_filename
 
-# local
-from redfetch import config
-from redfetch import net
-from redfetch import servers
+from redfetch import config, net, servers
+from redfetch.download import download_file_async
 from redfetch.sync_types import SyncEventCallback
 from redfetch.utils import get_vvmq_path, macroquest_installed
-from redfetch.download import download_file_async
 
 
 @dataclass

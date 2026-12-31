@@ -6,8 +6,8 @@ from types import SimpleNamespace
 import pytest
 import typer
 
-from redfetch.main import Env, _apply_client_override
 from redfetch import config, main, update_status
+from redfetch.main import Env, _apply_client_override
 
 
 @pytest.fixture

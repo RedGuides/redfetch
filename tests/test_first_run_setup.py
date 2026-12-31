@@ -1,12 +1,12 @@
 import os
 from pathlib import Path
+from unittest.mock import patch
 
 import pytest
 import tomlkit
-from unittest.mock import patch
 
-from redfetch import config_firstrun
-from redfetch import detecteq
+from conftest import EMU_HOST, LIVE_HOST, TEST_HOST, _client_folder
+from redfetch import config_firstrun, detecteq
 from redfetch.config_firstrun import (
     _find_eq_folders,
     _shape_problem,
@@ -16,8 +16,6 @@ from redfetch.config_firstrun import (
     is_configured,
     setup_directories,
 )
-
-from conftest import EMU_HOST, LIVE_HOST, TEST_HOST, _client_folder
 from test_autologin_eqpath import _make_login_db
 
 

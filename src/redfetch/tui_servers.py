@@ -1,10 +1,8 @@
 """The Servers tab and its rename and remove dialogs."""
 
-# standard
 from typing import NamedTuple
 from urllib.parse import urlsplit
 
-# textual framework
 from textual import events, on
 from textual.app import ComposeResult
 from textual.containers import HorizontalGroup, VerticalGroup, VerticalScroll
@@ -13,15 +11,7 @@ from textual.message import Message
 from textual.widgets import Button, Input, Label, OptionList, ProgressBar
 from textual.widgets.option_list import Option
 
-# local
-from redfetch import config
-from redfetch import detecteq
-from redfetch import laa
-from redfetch import patcher
-from redfetch import provision
-from redfetch import servers
-from redfetch import shortcuts
-from redfetch import utils
+from redfetch import config, detecteq, laa, patcher, provision, servers, shortcuts, utils
 from redfetch.tui_modals import Answers, FolderPicker, QuestionScreen
 from redfetch.tui_server_setup import CUSTOM_SERVER_ID, ServerSetup
 from redfetch.tui_widgets import (

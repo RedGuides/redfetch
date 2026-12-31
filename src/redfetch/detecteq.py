@@ -1,6 +1,5 @@
 """Finds EverQuest folders on this PC and tells which client each one is for."""
 
-# standard
 import configparser
 import os
 import re
@@ -11,13 +10,9 @@ from contextlib import closing
 from dataclasses import dataclass
 from pathlib import Path
 
-# third-party
 import pefile
 
-# local
-from redfetch import config
-from redfetch import processes
-from redfetch import utils
+from redfetch import config, processes, utils
 
 # Only import winreg on Windows
 if sys.platform == "win32":

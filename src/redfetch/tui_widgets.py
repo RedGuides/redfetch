@@ -1,15 +1,10 @@
 """Shared TUI widgets and helpers."""
 
-# standard
 from collections.abc import Callable
 from pathlib import Path
 
-# third-party
 from rich.cells import cell_len
 from rich.text import Text
-from textual_fspicker import FileOpen, Filters
-
-# textual framework
 from textual import on
 from textual.app import App, ComposeResult, RenderResult
 from textual.containers import HorizontalGroup, VerticalGroup
@@ -20,14 +15,10 @@ from textual.reactive import reactive
 from textual.visual import VisualType
 from textual.widget import Widget
 from textual.widgets import Button, Header, HelpPanel, Label, Link, Select, Static
+from textual_fspicker import FileOpen, Filters
 
-# local
-from redfetch import config
-from redfetch import provision
-from redfetch import servers
-from redfetch import utils
+from redfetch import config, provision, servers, utils
 from redfetch.tui_modals import FolderPicker, SourceTypeScreen
-
 
 BUSY_MESSAGE = "redfetch is busy; try again when it finishes."
 SNUG = 48  # Use short labels below this width.

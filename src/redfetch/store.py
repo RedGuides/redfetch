@@ -1,17 +1,13 @@
-# standard
-from collections.abc import Iterable, Iterator
-from contextlib import contextmanager, suppress
 import json
 import os
 import sqlite3
+from collections.abc import Iterable, Iterator
+from contextlib import contextmanager, suppress
 
-# third-party
 import aiosqlite
 from pydantic import TypeAdapter, ValidationError
 
-# local
-from redfetch import config
-from redfetch import meta
+from redfetch import config, meta
 from redfetch.sync_types import (
     DesiredInstallTarget,
     DesiredSet,
@@ -23,7 +19,6 @@ from redfetch.sync_types import (
     RemoteResourceState,
     RemoteSnapshot,
 )
-
 
 SCHEMA_VERSION = 3
 

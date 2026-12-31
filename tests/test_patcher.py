@@ -10,7 +10,6 @@ import pytest
 
 from redfetch import download, net, patcher, servers
 
-
 URL_ZIP = "https://laz.example.test/lazarus-patcher-windows.zip"
 URL_EXE = "https://laz.example.test/patcher.exe"
 EXE = "LazarusPatcherCLI.exe"

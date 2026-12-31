@@ -3,10 +3,10 @@
 from types import SimpleNamespace
 
 from aiohttp.test_utils import TestClient, TestServer
-from test_headless_update import _action, _outcome
 
 from redfetch import config, listener, sync
 from redfetch.sync_types import reason_message
+from test_headless_update import _action, _outcome
 
 
 class FakeSettings:

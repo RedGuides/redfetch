@@ -11,11 +11,8 @@ from types import SimpleNamespace
 
 import pytest
 
-from redfetch import tui
-from redfetch import tui_server_setup
-from redfetch import tui_servers
-
 from conftest import FakeInput
+from redfetch import tui, tui_server_setup, tui_servers
 from test_tui_routing import FakeApp
 
 ServerSetup = tui_server_setup.ServerSetup

@@ -6,11 +6,8 @@ from contextlib import closing
 
 import pytest
 
-from redfetch import config
-from redfetch import detecteq
-
 from conftest import EMU_HOST, LIVE_HOST, TEST_HOST, _client_folder, _install_settings
-
+from redfetch import config, detecteq
 
 # --- login.db / folder fixtures ---------------------------------------------
 
@@ -304,6 +301,7 @@ def test_a_client_picked_for_one_run_is_searched_for_too(tmp_path, registry, mon
 def test_maps_resolve_under_stored_eqpath(tmp_path, monkeypatch):
     """A stored EQPATH (where the heal writes it) makes maps resource 153 resolve to <eq>/maps."""
     from dynaconf import Dynaconf
+
     from redfetch import sync_discovery
 
     monkeypatch.setenv("REDFETCH_DATA_DIR", str(tmp_path))

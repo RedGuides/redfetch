@@ -11,7 +11,6 @@ from conftest import _install_macroquest, _install_settings
 from redfetch import navmesh, net, sync
 from redfetch.sync_types import SyncOutcome
 
-
 MQMESH_URL = "https://mqmesh.com/updater.json"
 
 

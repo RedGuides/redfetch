@@ -9,13 +9,12 @@ import httpx
 import pytest
 
 from conftest import _eq_folder, _install_macroquest, _install_settings
-from test_sync_pipeline_regressions import _run_sync_round
-
 from redfetch import download, store, sync, sync_executor
 from redfetch.sync_discovery import discover_desired_set
 from redfetch.sync_planner import build_execution_plan
 from redfetch.sync_remote import fetch_remote_snapshot
 from redfetch.sync_types import LocalSnapshot, SyncInfo
+from test_sync_pipeline_regressions import _run_sync_round
 
 UI = "3380"
 KEY = f"/{UI}/"

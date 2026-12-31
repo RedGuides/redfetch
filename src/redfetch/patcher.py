@@ -1,6 +1,5 @@
 """Download a server's own patcher program."""
 
-# standard
 import asyncio
 import glob
 import os
@@ -11,14 +10,10 @@ from pathlib import Path
 from urllib.parse import urlsplit
 from zipfile import BadZipFile, ZipFile
 
-# third-party
 import httpx
 
-# local
-from redfetch import download
-from redfetch import net
+from redfetch import download, net
 from redfetch.servers import ServerContext, is_bare_file_name
-
 
 # Work dirs live in the EQ folder, so they need a name we can recognize as ours.
 TEMP_PREFIX = ".redfetch-patcher-"

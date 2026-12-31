@@ -1,17 +1,12 @@
 """Multi-server (emu) domain: active-server state, switching, and slug registry."""
 
-# standard
 import os
 import re
 from dataclasses import dataclass
 
-# third-party
 from pathvalidate import is_valid_filename
 
-# local
-from redfetch import config
-from redfetch import store
-
+from redfetch import config, store
 
 # Slugs must work as bare TOML keys and CLI arguments.
 SERVER_SLUG_RE = re.compile(r"[a-z0-9_-]+")

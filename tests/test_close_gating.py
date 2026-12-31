@@ -1059,6 +1059,7 @@ def test_tui_post_update_notices_keep_brackets(capsys):
 
 def test_tui_run_target_dispatches_startup_and_gates_reentry():
     from textual.worker import WorkerState
+
     from redfetch.tui import Redfetch
 
     runnable = SimpleNamespace(startup=lambda: None, label="Very Vanilla MQ")

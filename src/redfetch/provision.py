@@ -1,6 +1,5 @@
 """Provision a server's EverQuest folder from a clean RoF2 copy (zip, iso or folder)."""
 
-# standard
 import asyncio
 import os
 import shutil
@@ -15,20 +14,11 @@ from enum import Enum, auto
 from pathlib import Path, PureWindowsPath
 from zipfile import BadZipFile, ZipFile
 
-# third-party
 import pycdlib
 from rich.filesize import decimal
 from tenacity import retry, retry_if_exception_type, stop_after_attempt, wait_fixed
 
-# local
-from redfetch import config
-from redfetch import detecteq
-from redfetch import download
-from redfetch import laa
-from redfetch import patcher
-from redfetch import servers
-from redfetch import utils
-
+from redfetch import config, detecteq, download, laa, patcher, servers, utils
 
 TEMP_PREFIX = ".redfetch-provision-"  # a later run sweeps up leftovers with this prefix
 

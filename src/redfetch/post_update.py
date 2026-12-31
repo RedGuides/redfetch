@@ -1,6 +1,5 @@
 """Post-update launch/restart policy for completed sync runs."""
 
-# standard
 import asyncio
 import os
 import sys
@@ -8,11 +7,7 @@ from dataclasses import dataclass
 from enum import Enum, auto
 from typing import Literal, Protocol
 
-# local
-from redfetch import config
-from redfetch import processes
-from redfetch import shortcuts
-from redfetch import utils
+from redfetch import config, processes, shortcuts, utils
 from redfetch.sync_types import SyncOutcome
 
 

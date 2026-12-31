@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-# standard
 import ntpath
 import os
 import re
@@ -12,12 +11,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import NamedTuple
 
-# local
-from redfetch import config
-from redfetch import processes
-from redfetch import servers
-from redfetch import utils
-
+from redfetch import config, processes, servers, utils
 
 # EverQuest's login-server file, named once so the shortcut and the reader can't drift.
 EQHOST_FILENAME = "eqhost.txt"

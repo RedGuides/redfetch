@@ -6,10 +6,6 @@ from pathlib import Path
 
 import pytest
 
-from redfetch import config
-from redfetch import detecteq
-from redfetch.detecteq import Candidate
-
 from conftest import (
     EMU_HOST,
     LIVE_HOST,
@@ -18,6 +14,8 @@ from conftest import (
     _eq_folder,
     _install_settings,
 )
+from redfetch import config, detecteq
+from redfetch.detecteq import Candidate
 from test_autologin_eqpath import _make_login_db
 
 # The real ones, which conftest hides from every test.

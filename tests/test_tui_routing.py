@@ -11,16 +11,8 @@ from rich.text import Text
 from textual.content import Content
 from textual.geometry import Size
 
-from redfetch import config
-from redfetch import tui
-from redfetch import tui_fetch
-from redfetch import tui_servers
-from redfetch import tui_settings
-from redfetch import tui_shortcuts
-from redfetch import tui_widgets
-
 from conftest import _eq, _eq_folder, _pe_bytes, _plan_with
-
+from redfetch import config, tui, tui_fetch, tui_servers, tui_settings, tui_shortcuts, tui_widgets
 
 # --- fixtures ----------------------------------------------------------------
 

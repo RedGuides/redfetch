@@ -1,6 +1,5 @@
 """Helpers for managing external processes."""
 
-# standard
 import configparser
 import os
 import subprocess
@@ -10,7 +9,6 @@ import webbrowser
 from collections.abc import Sequence
 from pathlib import Path
 
-# third-party
 import psutil
 
 IS_WINDOWS = sys.platform == "win32"

@@ -6,10 +6,8 @@ import struct
 import pefile
 import pytest
 
-from redfetch import laa
-
 from conftest import _eq, _pe_bytes
-
+from redfetch import laa
 
 # --- the reader ---
 

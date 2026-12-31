@@ -17,7 +17,6 @@ from rich.filesize import decimal
 from conftest import _install_settings
 from redfetch import config, laa, main, patcher, provision, servers, utils
 
-
 shutil_usage = namedtuple("usage", "total used free")
 
 EQGAME = b"MZ" + b"eqgame bytes " * 8

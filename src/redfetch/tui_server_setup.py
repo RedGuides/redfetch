@@ -1,9 +1,7 @@
 """Server setup form."""
 
-# standard
 from pathlib import Path
 
-# textual framework
 from textual import events, on, work
 from textual.app import ComposeResult
 from textual.containers import HorizontalGroup, VerticalGroup
@@ -11,14 +9,9 @@ from textual.message import Message
 from textual.reactive import reactive
 from textual.widgets import Button, Input, Label
 
-# local
-from redfetch import detecteq
-from redfetch import patcher
-from redfetch import provision
-from redfetch import servers
+from redfetch import detecteq, patcher, provision, servers
 from redfetch.tui_modals import FolderPicker
 from redfetch.tui_widgets import BUSY_MESSAGE, Check, FolderValue, StatusValue, pick_clean_source
-
 
 CUSTOM_SERVER_ID = "__custom__"
 

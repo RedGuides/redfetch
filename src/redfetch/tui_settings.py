@@ -1,28 +1,16 @@
 """The Settings tab."""
 
-# standard
 import sys
 from pathlib import Path
 
-# third-party
 from rich.cells import cell_len
-
-# textual framework
 from textual import events, on, work
 from textual.app import ComposeResult
 from textual.containers import HorizontalGroup, VerticalGroup, VerticalScroll
 from textual.content import Content
 from textual.widgets import Button, Checkbox, Label, Link, Select, Switch
 
-# local
-from redfetch import config
-from redfetch import desktop_shortcut
-from redfetch import navmesh
-from redfetch import net
-from redfetch import provision
-from redfetch import servers
-from redfetch import shortcuts
-from redfetch import utils
+from redfetch import config, desktop_shortcut, navmesh, net, provision, servers, shortcuts, utils
 from redfetch.tui_modals import FolderPicker
 from redfetch.tui_widgets import (
     CHECKBOX_CELLS,
@@ -34,7 +22,6 @@ from redfetch.tui_widgets import (
     level_words,
     pick_clean_source,
 )
-
 
 # Switch ID -> (config key, label)
 SWITCH_SETTINGS = {

@@ -1,6 +1,5 @@
 """The shortcut buttons on the Shortcuts and Fetch tabs."""
 
-# textual framework
 from textual import events, on
 from textual.app import ComposeResult
 from textual.containers import HorizontalGroup, ScrollableContainer, VerticalGroup
@@ -8,10 +7,8 @@ from textual.content import Content
 from textual.geometry import Size
 from textual.widgets import Button, Label
 
-# local
 from redfetch import shortcuts
 from redfetch.tui_widgets import HintLine
-
 
 HELP = """
 If a button is dimmed, redfetch can't find it yet.

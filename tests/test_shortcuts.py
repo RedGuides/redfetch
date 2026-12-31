@@ -6,7 +6,7 @@ from types import SimpleNamespace
 import pytest
 from typer.testing import CliRunner
 
-from redfetch import shortcuts, processes, config, main, servers
+from redfetch import config, main, processes, servers, shortcuts
 from redfetch.shortcuts import FilteredLaunch, LaunchCommand
 
 windows_only = pytest.mark.skipif(os.name != "nt", reason="uses the Win32 profile API")

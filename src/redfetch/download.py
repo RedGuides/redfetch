@@ -1,8 +1,8 @@
-# standard
+import asyncio
+import hashlib
 import os
 import posixpath
 import shutil
-import hashlib
 import stat
 import sys
 import time
@@ -11,22 +11,17 @@ from collections import Counter
 from contextlib import suppress
 from pathlib import Path
 from zipfile import BadZipFile, ZipFile, is_zipfile
-import asyncio
 
-# third-party
-import httpx
 import aiofiles
+import httpx
 from tenacity import (
     retry,
+    retry_if_exception,
     stop_after_attempt,
     wait_exponential_jitter,
-    retry_if_exception,
 )
 
-# local
-from redfetch import config
-from redfetch import net
-from redfetch import utils
+from redfetch import config, net, utils
 
 # ZIP safety constants
 MAX_UNCOMPRESSED_SIZE = 2 * 1024 * 1024 * 1024  # 2GB limit

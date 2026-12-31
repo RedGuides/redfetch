@@ -1,13 +1,10 @@
 """Concurrent download executor for the planned sync."""
 
-# standard
 import asyncio
 from collections.abc import Awaitable, Callable
 
-# third-party
 import httpx
 
-# local
 from redfetch import download, net
 from redfetch.sync_types import (
     DesiredInstallTarget,

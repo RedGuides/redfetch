@@ -1,15 +1,12 @@
 """Miscellaneous helpers, mostly path resolution and URL parsing."""
 
-# Standard
 import os
 import re
 import sys
 from pathlib import Path
 from urllib.parse import urlparse
 
-# Local
-from redfetch import config
-from redfetch import net
+from redfetch import config, net
 
 #
 # path functions

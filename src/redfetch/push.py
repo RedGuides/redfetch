@@ -1,19 +1,15 @@
 """Publish resource updates to RedGuides."""
 
-# standard
 import asyncio
 import os
 from pathlib import Path
 
-# third-party
 import httpx
 import keepachangelog
 import typer
 from md2bbcode.main import process_readme
 
-# local
-from redfetch import api
-from redfetch import auth
+from redfetch import api, auth
 from redfetch.net import BASE_URL
 
 XF_API_URL = f"{BASE_URL}/api"

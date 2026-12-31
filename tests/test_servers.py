@@ -10,7 +10,6 @@ from dynaconf import Dynaconf
 from conftest import _install_settings
 from redfetch import config, patcher, servers, store
 
-
 # --- fixtures ----------------------------------------------------------------
 
 # Stable bundled-server fixture for merge tests.

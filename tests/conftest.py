@@ -17,16 +17,7 @@ from textual import events
 from textual.widgets import Button, Digits, Tab
 
 import preview
-from redfetch import auth
-from redfetch import config
-from redfetch import detecteq
-from redfetch import download
-from redfetch import laa
-from redfetch import main
-from redfetch import net
-from redfetch import runtime_errors
-from redfetch import tui
-from redfetch import tui_modals
+from redfetch import auth, config, detecteq, download, laa, main, net, runtime_errors, tui, tui_modals
 from redfetch.sync_types import ExecutionPlan, PlannedAction, SyncOutcome
 
 

@@ -11,11 +11,8 @@ from rich.cells import cell_len
 from textual.color import Color
 from textual.widgets import Button, Checkbox, Footer, Input, Select, Switch, TabbedContent
 
-from redfetch import config
-from redfetch import tui
-from redfetch import tui_fetch
-
 from conftest import SIZE, UPDATED, _card, _settle, _sync_returns, _tabs, _text, _until
+from redfetch import config, tui, tui_fetch
 
 NAMES = ("Very Vanilla MQ Live", "rgmercs", "Brewall's EverQuest Maps")
 

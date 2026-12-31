@@ -3,18 +3,14 @@
 from pathlib import Path
 
 import pytest
-from textual_fspicker import FileOpen
-from textual_fspicker.parts import DirectoryNavigation
 from textual.screen import ModalScreen
 from textual.widgets import Button, Checkbox, Input, Switch, TabbedContent
-
-from redfetch import config
-from redfetch import tui
-from redfetch import tui_modals
-from redfetch import tui_widgets
-from redfetch.tui_widgets import FolderValue
+from textual_fspicker import FileOpen
+from textual_fspicker.parts import DirectoryNavigation
 
 from conftest import SIZE, TEST_HOST, _client_folder, _eq_folder, _hint, _press, _text, _until
+from redfetch import config, tui, tui_modals, tui_widgets
+from redfetch.tui_widgets import FolderValue
 
 
 async def test_a_change_mid_rebuild_waits_for_the_settings_tab(app, monkeypatch):

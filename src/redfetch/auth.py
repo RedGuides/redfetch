@@ -4,10 +4,9 @@
 - XenForo 2.3 native OAuth2
 """
 
-# standard
+import asyncio
 import base64
 import hashlib
-import asyncio
 import os
 import secrets
 import time
@@ -16,16 +15,11 @@ from contextlib import suppress
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from urllib.parse import parse_qsl, urlencode, urlparse
 
-# third-party
 import httpx
 import keyring
 from keyring.errors import NoKeyringError, PasswordDeleteError
 
-# Local
-from redfetch import cache
-from redfetch import config
-from redfetch import meta
-from redfetch import net
+from redfetch import cache, config, meta, net
 
 # Constants
 KEYRING_SERVICE_NAME = "redfetch"

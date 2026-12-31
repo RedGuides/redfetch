@@ -5,8 +5,8 @@ from types import SimpleNamespace
 import pytest
 import typer
 from typer.testing import CliRunner
-from conftest import TEST_HOST, _client_folder, _eq_folder, _install_settings, flat_output
 
+from conftest import TEST_HOST, _client_folder, _eq_folder, _install_settings, flat_output
 from redfetch import config, detecteq, main, servers, utils
 from redfetch.main import Env
 

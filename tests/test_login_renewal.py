@@ -6,9 +6,8 @@ import httpx
 import pytest
 from rich.text import Text
 
-from redfetch import auth, main, tui
-
 from conftest import _redfetch
+from redfetch import auth, main, tui
 
 
 @pytest.mark.parametrize(

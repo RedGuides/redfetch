@@ -1,47 +1,45 @@
-# standard imports
+import asyncio
 import json
-import sys
 import os
 import signal
+import sys
 import threading
 from contextlib import contextmanager, suppress
 from dataclasses import dataclass
 from enum import Enum
 from pathlib import Path
 from typing import Annotated, NoReturn
-import asyncio
 
-# third-party imports
 import httpx
+import typer
 from dynaconf import ValidationError
-from rich.prompt import Prompt
 from rich.console import Console
 from rich.markup import escape
-from rich.text import Text
 from rich.progress import BarColumn, Progress, TaskProgressColumn, TextColumn
-import typer
+from rich.prompt import Prompt
+from rich.text import Text
 
-# local imports
-from redfetch import api
-from redfetch import auth
-from redfetch import config
-from redfetch import detecteq
-from redfetch import meta
-from redfetch import net
-from redfetch import post_update
-from redfetch import processes
-from redfetch import provision
-from redfetch import servers
-from redfetch import utils
-from redfetch import push
-from redfetch import sync
-from redfetch import store
-from redfetch import shortcuts
-from redfetch import update_status
+from redfetch import (
+    api,
+    auth,
+    config,
+    detecteq,
+    meta,
+    net,
+    post_update,
+    processes,
+    provision,
+    push,
+    servers,
+    shortcuts,
+    store,
+    sync,
+    update_status,
+    utils,
+)
 from redfetch.download import sweep_stale_update_debris
 from redfetch.runtime_errors import exit_with_fatal_error
 from redfetch.sync_types import SyncOutcome
-
 
 app = typer.Typer(
     help="[bold red]redfetch[/bold red] - RedGuides resource management tool. Run without arguments to launch the [italic]Terminal User Interface[/italic].",

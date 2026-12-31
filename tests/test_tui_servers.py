@@ -8,13 +8,9 @@ from rich.cells import cell_len
 from textual.screen import ModalScreen
 from textual.widgets import Button, Input, Label, Link, OptionList, TabbedContent
 
-from redfetch import tui
-from redfetch import tui_modals
-from redfetch import tui_server_setup
-from redfetch import tui_widgets
-from redfetch.tui_widgets import FolderValue, StatusValue
-
 from conftest import SIZE, _hint, _press, _settle, _text, _until
+from redfetch import tui, tui_modals, tui_server_setup, tui_widgets
+from redfetch.tui_widgets import FolderValue, StatusValue
 
 
 async def test_the_panel_is_about_the_highlighted_server(app):

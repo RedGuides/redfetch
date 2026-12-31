@@ -1,6 +1,5 @@
 """Version checking, self-update, and uninstall."""
 
-# Standard
 import os
 import platform
 import shlex
@@ -12,21 +11,15 @@ import tomllib
 from pathlib import Path
 from typing import NoReturn
 
-# Third-party
 import httpx
 from packaging import version
-
-# Rich library
 from rich.console import Console
 from rich.panel import Panel
-from rich.text import Text
 from rich.prompt import Confirm
+from rich.text import Text
 
-# Local
+from redfetch import cache, config, download
 from redfetch.__about__ import __version__
-from redfetch import cache
-from redfetch import config
-from redfetch import download
 
 
 def _get_pypi_url() -> str:

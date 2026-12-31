@@ -1,27 +1,22 @@
 """Interactive first-run wizard(s)"""
 
-# Standard
+import json
 import os
 import platform
-import json
 import tempfile
 import time
 from pathlib import Path
 
-# Third-party
 from platformdirs import user_config_dir
+from rich.box import ASCII2
 from rich.console import Console
 from rich.markup import escape
 from rich.panel import Panel
-from rich.prompt import Prompt, Confirm, PromptBase
+from rich.prompt import Confirm, Prompt, PromptBase
 from rich.text import Text
-from rich.box import ASCII2
 from tomlkit import TOMLDocument
 
-# Custom
-from redfetch import detecteq
-from redfetch import servers
-from redfetch import utils
+from redfetch import detecteq, servers, utils
 from redfetch.config import ENVS, _descend_tables, load_config, own_pyapp_exe, save_config
 
 console = Console()

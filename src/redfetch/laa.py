@@ -1,6 +1,5 @@
 """Read and set an exe's Large Address Aware flag, the one that lifts its 2GB cap."""
 
-# standard
 import os
 import shutil
 from contextlib import suppress
@@ -8,13 +7,9 @@ from dataclasses import dataclass
 from enum import Enum, auto
 from pathlib import Path
 
-# third-party
 import pefile
 
-# local
-from redfetch import detecteq
-from redfetch import processes
-
+from redfetch import detecteq, processes
 
 EQGAME_EXE = "eqgame.exe"
 BACKUP_NAME = "eqgame.exe.bak"

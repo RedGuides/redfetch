@@ -19,15 +19,6 @@ import pytest
 from textual.widgets import Button, Input, OptionList, TabbedContent
 
 import preview
-from redfetch import config
-from redfetch import detecteq
-from redfetch import tui
-from redfetch import tui_fetch
-from redfetch import tui_modals
-from redfetch import tui_servers
-from redfetch import tui_settings
-from redfetch import tui_widgets
-
 from conftest import (
     EMU_HOST,
     _client_folder,
@@ -38,6 +29,7 @@ from conftest import (
     _settle,
     _until,
 )
+from redfetch import config, detecteq, tui, tui_fetch, tui_modals, tui_servers, tui_settings, tui_widgets
 
 HOME = "C:\\Users\\Redbot"  # what the shots call the test's temporary folder
 

@@ -4,10 +4,8 @@ import sys
 
 import pytest
 
-from redfetch import config
-from redfetch import utils
-
 from conftest import _install_settings
+from redfetch import config, utils
 
 
 def test_dx9_missing_when_the_dll_is_absent(tmp_path, monkeypatch):

@@ -1,16 +1,12 @@
 """The Fetch tab."""
 
-# standard
 import sys
 from math import cos, pi
 from typing import NamedTuple
 
-# third-party
 from rich.console import detect_legacy_windows
 from rich.segment import Segment
 from rich.style import Style
-
-# textual framework
 from textual import on
 from textual.app import ComposeResult
 from textual.containers import HorizontalGroup, ScrollableContainer, VerticalGroup
@@ -20,15 +16,10 @@ from textual.reactive import reactive
 from textual.strip import Strip
 from textual.widgets import Button, Checkbox, Digits, Input, Label
 
-# local
-from redfetch import config
-from redfetch import net
-from redfetch import shortcuts
-from redfetch import utils
+from redfetch import config, net, shortcuts, utils
 from redfetch.tui_log import LogPanel
 from redfetch.tui_shortcuts import SHORTCUT_MIN_SIZES, ShortcutRows
 from redfetch.tui_widgets import CHECKBOX_CELLS, first_fit, level_words
-
 
 EASY_UPDATE_HELP = f"""
 To add more MacroQuest scripts, "watch" them [on RedGuides]({net.BASE_URL}/resources).

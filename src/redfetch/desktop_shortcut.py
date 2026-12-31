@@ -1,12 +1,9 @@
-# standard
 import shutil
 import sys
 from pathlib import Path
 
-# third-party
 from platformdirs import user_desktop_path
 
-# local
 from redfetch import config
 
 SHORTCUT_FILENAME = "redfetch.lnk"
