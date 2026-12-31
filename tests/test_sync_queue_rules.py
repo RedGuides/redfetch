@@ -157,22 +157,16 @@ def test_plan_blocks_special_resource_when_user_lacks_access():
 
 async def test_sync_aborts_before_execution_when_discovery_fails(tmp_path):
     db_path = str(tmp_path / "queue_rules.db")
-    with patch(
-        "redfetch.sync.store.load_local_snapshot",
-        new=AsyncMock(return_value=LocalSnapshot()),
-    ), patch(
-        "redfetch.sync.net.fetch_manifest_cached",
-        new=AsyncMock(return_value=_EMPTY_MANIFEST),
-    ), patch(
-        "redfetch.sync.api.fetch_sync_info",
-        new=AsyncMock(return_value=SyncInfo()),
-    ), patch(
-        "redfetch.sync.sync_discovery.discover_desired_set",
-        new=MagicMock(side_effect=RuntimeError("metadata exploded")),
-    ), patch(
-        "redfetch.sync.sync_executor.execute_plan",
-        new=AsyncMock(),
-    ) as execute_mock:
+    with (
+        patch("redfetch.sync.store.load_local_snapshot", new=AsyncMock(return_value=LocalSnapshot())),
+        patch("redfetch.sync.net.fetch_manifest_cached", new=AsyncMock(return_value=_EMPTY_MANIFEST)),
+        patch("redfetch.sync.api.fetch_sync_info", new=AsyncMock(return_value=SyncInfo())),
+        patch(
+            "redfetch.sync.sync_discovery.discover_desired_set",
+            new=MagicMock(side_effect=RuntimeError("metadata exploded")),
+        ),
+        patch("redfetch.sync.sync_executor.execute_plan", new=AsyncMock()) as execute_mock,
+    ):
         with pytest.raises(RuntimeError, match="metadata exploded"):
             await sync.sync(db_path, headers={}, resource_ids=None)
 
@@ -263,27 +257,14 @@ async def test_targeted_sync_returns_false_when_dependency_in_requested_closure_
         }
     )
 
-    with patch(
-        "redfetch.sync.store.load_local_snapshot",
-        new=AsyncMock(return_value=LocalSnapshot()),
-    ), patch(
-        "redfetch.sync.net.fetch_manifest_cached",
-        new=AsyncMock(return_value=_EMPTY_MANIFEST),
-    ), patch(
-        "redfetch.sync.api.fetch_sync_info",
-        new=AsyncMock(return_value=SyncInfo()),
-    ), patch(
-        "redfetch.sync.sync_discovery.discover_desired_set",
-        new=MagicMock(return_value=desired_set),
-    ), patch(
-        "redfetch.sync.sync_remote.fetch_remote_snapshot",
-        new=MagicMock(return_value=remote_snapshot),
-    ), patch(
-        "redfetch.sync.sync_executor.execute_plan",
-        new=AsyncMock(return_value=execution_result),
-    ), patch(
-        "redfetch.sync.store.record_installed_state",
-        new=AsyncMock(),
+    with (
+        patch("redfetch.sync.store.load_local_snapshot", new=AsyncMock(return_value=LocalSnapshot())),
+        patch("redfetch.sync.net.fetch_manifest_cached", new=AsyncMock(return_value=_EMPTY_MANIFEST)),
+        patch("redfetch.sync.api.fetch_sync_info", new=AsyncMock(return_value=SyncInfo())),
+        patch("redfetch.sync.sync_discovery.discover_desired_set", new=MagicMock(return_value=desired_set)),
+        patch("redfetch.sync.sync_remote.fetch_remote_snapshot", new=MagicMock(return_value=remote_snapshot)),
+        patch("redfetch.sync.sync_executor.execute_plan", new=AsyncMock(return_value=execution_result)),
+        patch("redfetch.sync.store.record_installed_state", new=AsyncMock()),
     ):
         ok = await sync.sync(db_path, headers={}, resource_ids=["151"])
 
@@ -330,27 +311,14 @@ async def test_targeted_sync_returns_true_when_requested_closure_only_untracks_s
         }
     )
 
-    with patch(
-        "redfetch.sync.store.load_local_snapshot",
-        new=AsyncMock(return_value=local_snapshot),
-    ), patch(
-        "redfetch.sync.net.fetch_manifest_cached",
-        new=AsyncMock(return_value=_EMPTY_MANIFEST),
-    ), patch(
-        "redfetch.sync.api.fetch_sync_info",
-        new=AsyncMock(return_value=SyncInfo()),
-    ), patch(
-        "redfetch.sync.sync_discovery.discover_desired_set",
-        new=MagicMock(return_value=desired_set),
-    ), patch(
-        "redfetch.sync.sync_remote.fetch_remote_snapshot",
-        new=MagicMock(return_value=remote_snapshot),
-    ), patch(
-        "redfetch.sync.sync_executor.execute_plan",
-        new=AsyncMock(return_value=execution_result),
-    ), patch(
-        "redfetch.sync.store.record_installed_state",
-        new=AsyncMock(),
+    with (
+        patch("redfetch.sync.store.load_local_snapshot", new=AsyncMock(return_value=local_snapshot)),
+        patch("redfetch.sync.net.fetch_manifest_cached", new=AsyncMock(return_value=_EMPTY_MANIFEST)),
+        patch("redfetch.sync.api.fetch_sync_info", new=AsyncMock(return_value=SyncInfo())),
+        patch("redfetch.sync.sync_discovery.discover_desired_set", new=MagicMock(return_value=desired_set)),
+        patch("redfetch.sync.sync_remote.fetch_remote_snapshot", new=MagicMock(return_value=remote_snapshot)),
+        patch("redfetch.sync.sync_executor.execute_plan", new=AsyncMock(return_value=execution_result)),
+        patch("redfetch.sync.store.record_installed_state", new=AsyncMock()),
     ):
         ok = await sync.sync(db_path, headers={}, resource_ids=["151"])
 
@@ -431,14 +399,15 @@ def test_a_single_download_needs_macroquest_too(capsys):
 
 
 def test_only_the_mq_folder_waits_for_macroquest(tmp_path, monkeypatch):
-    _install_settings(tmp_path, monkeypatch, f"""
+    local_toml = f"""
 [LIVE]
 EQPATH = '{_eq_folder(tmp_path)}'
 [LIVE.CATEGORY_PATHS]
 lua = 'scripts'
 [LIVE.SPECIAL_RESOURCES.{MAPS}]
 opt_in = true
-""", env="LIVE")
+"""
+    _install_settings(tmp_path, monkeypatch, local_toml, env="LIVE")
 
     plan = _plan()
 
@@ -535,12 +504,10 @@ async def _sync(*decisions, executed=None, **kwargs):
     prepared = PreparedSync(
         DesiredSet(mode="full"), RemoteSnapshot(), LocalSnapshot(), _plan_with(*decisions), SyncInfo(),
     )
-    with patch(
-        "redfetch.sync.prepare_sync", new=AsyncMock(return_value=prepared),
-    ), patch(
-        "redfetch.sync.sync_executor.execute_plan", new=AsyncMock(return_value=executed or ExecutionResult()),
-    ), patch(
-        "redfetch.sync.store.record_installed_state", new=AsyncMock(),
+    with (
+        patch("redfetch.sync.prepare_sync", new=AsyncMock(return_value=prepared)),
+        patch("redfetch.sync.sync_executor.execute_plan", new=AsyncMock(return_value=executed or ExecutionResult())),
+        patch("redfetch.sync.store.record_installed_state", new=AsyncMock()),
     ):
         return await sync.sync("db", headers={}, **kwargs)
 

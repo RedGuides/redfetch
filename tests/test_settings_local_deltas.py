@@ -93,12 +93,13 @@ def test_novel_server_leaves_survive_prune(tmp_path, monkeypatch):
 def test_server_leaves_prune_against_known_bundle(tmp_path, monkeypatch):
     """Leaf-wise vs known defaults: equal leaves drop, deltas and overrides stay."""
     _fixture_base(tmp_path, monkeypatch, _KNOWN_BUNDLE)
-    data = {"EMU": {"ACTIVE_SERVER": "thegrind", "SERVERS": {"thegrind": {
-        "label": "The Grind",                                   # equals bundle -> pruned
-        "opt_in": True,                                         # differs from bundled false -> kept
-        "eqpath": "C:/Games/EQ-TheGrind",                       # novel local leaf -> kept
-        "patcher_url": "https://mymirror.example/p.zip",        # local override -> kept
-    }}}}
+    entry = {
+        "label": "The Grind",  # equals bundle -> pruned
+        "opt_in": True,  # differs from bundled false -> kept
+        "eqpath": "C:/Games/EQ-TheGrind",  # novel local leaf -> kept
+        "patcher_url": "https://mymirror.example/p.zip",  # local override -> kept
+    }
+    data = {"EMU": {"ACTIVE_SERVER": "thegrind", "SERVERS": {"thegrind": entry}}}
     parsed = tomllib.loads(_render(tmp_path, data, monkeypatch))
     server = parsed["EMU"]["SERVERS"]["thegrind"]
     assert "label" not in server

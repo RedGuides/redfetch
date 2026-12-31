@@ -130,6 +130,8 @@ def set_eq_maps(choice: str | None) -> None:
 
 WATCHED_URL = f"{net.BASE_URL}/watched/resources"
 SIGNUP_URL = f"{net.BASE_URL}/amember-sso/?to=signup"
+LICENSES_URL = f"{net.BASE_URL}/resources/market-place-user/licenses"
+MEMBER_URL = f"{net.BASE_URL}/amember-sso/?to=member"
 UI_CATEGORY_URL = f"{net.BASE_URL}/resources/categories/user-interfaces.29/"
 
 

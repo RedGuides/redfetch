@@ -60,7 +60,7 @@ MYSEQ_MAP = {
 
 MAPS_MAP = {
     "brewall": "153",
-    "good": "303",
+    "good": "303"
 }
 
 # (label, value) of the Maps setting

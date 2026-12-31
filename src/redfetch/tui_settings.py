@@ -74,12 +74,9 @@ LOCKED = (
 )
 # id, link text, name in the command palette, URL, tooltip
 ACCOUNT_LINKS = (
-    ("btn_watched", "Watched 👀", "Watched resources", utils.WATCHED_URL,
-     "Manage the resources you're watching."),
-    ("btn_licensed", "Licenses 🎫", "Licensed resources",
-     f"{net.BASE_URL}/resources/market-place-user/licenses", "Manage your purchased resources."),
-    ("btn_account", "Membership 🧾", "Membership", f"{net.BASE_URL}/amember-sso/?to=member",
-     "Manage your RedGuides level 2 subscription."),
+    ("btn_watched", "Watched 👀", "Watched resources", utils.WATCHED_URL, "Manage the resources you're watching."),
+    ("btn_licensed", "Licenses 🎫", "Licensed resources", utils.LICENSES_URL, "Manage your purchased resources."),
+    ("btn_account", "Membership 🧾", "Membership", utils.MEMBER_URL, "Manage your RedGuides level 2 subscription."),
 )
 
 
@@ -178,10 +175,7 @@ class SettingsTab(VerticalScroll):
                 ),
                 short="VV MQ",
                 about="Your MacroQuest folder",
-                tooltip=(
-                    "The default should be fine, but if you already have a MQ "
-                    "install you can select that here."
-                ),
+                tooltip="The default should be fine, but if you already have a MQ install you can select that here.",
                 help=VVMQ_HELP,
             )
             yield folder_setting(
@@ -222,10 +216,7 @@ class SettingsTab(VerticalScroll):
                 Switch(id="myseq", value=myseq_enabled(env)),
                 id="myseq_row",
                 about="A real-time map viewer",
-                tooltip=(
-                    "Adds MySEQ to your 'special resources', with maps and offsets "
-                    "for your selected client."
-                ),
+                tooltip="Adds MySEQ to your 'special resources', with maps and offsets for your selected client.",
             )
             yield Setting(
                 "Staff picks",
@@ -261,10 +252,7 @@ class SettingsTab(VerticalScroll):
                 "Download cache",
                 Button("Clear", id="reset_downloads", compact=True, action="app.reset_downloads"),
                 about="Clearing it re-downloads everything next update",
-                tooltip=(
-                    "This clears a record of what has been downloaded. "
-                    "(it doesn't delete any actual downloads.)"
-                ),
+                tooltip="This clears a record of what has been downloaded. (it doesn't delete any actual downloads.)",
                 help=RESET_HELP,
             )
             yield Setting(

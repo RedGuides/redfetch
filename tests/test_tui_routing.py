@@ -634,15 +634,17 @@ def test_fetch_grows_at_the_sizes_it_was_drawn_for():
     def layout(width, height):
         return tui_fetch.fetch_layout(Size(width - 8, height - 4))
 
-    sizes = [(40, 10), (64, 18), (64, 39), (64, 40), (93, 40), (93, 25), (94, 24), (94, 25),
-             (120, 30), (157, 45), (158, 39), (158, 40), (160, 45), (99, 58), (100, 57), (100, 58)]
-    assert [layout(*size) for size in sizes] == [
-        "card", "card", "card", "stack", "stack", "card", "card", "columns",
-        "columns", "columns", "columns", "full", "full", "columns", "columns", "full"]
-    low = [(117, 17), (118, 16), (118, 17), (200, 24), (200, 25), (141, 16), (142, 12), (142, 13),
-           (200, 16), (200, 17)]
-    assert [layout(*size) for size in low] == [
-        "card", "card", "low", "low", "columns", "card", "card", "flat", "flat", "low"]
+    drawn = {
+        "card": [(40, 10), (64, 18), (64, 39), (93, 25), (94, 24), (117, 17), (118, 16), (141, 16), (142, 12)],
+        "stack": [(64, 40), (93, 40)],
+        "columns": [(94, 25), (120, 30), (157, 45), (158, 39), (99, 58), (100, 57), (200, 25)],
+        "full": [(158, 40), (160, 45), (100, 58)],
+        "low": [(118, 17), (200, 17), (200, 24)],
+        "flat": [(142, 13), (200, 16)],
+    }
+    for name, sizes in drawn.items():
+        for size in sizes:
+            assert layout(*size) == name, size
 
 
 def test_a_long_path_shows_its_end():

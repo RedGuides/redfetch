@@ -220,10 +220,8 @@ def terminate_folder_processes(folder_path: str) -> None:
 def _restart_leftovers(mq_folder: str) -> list[tuple[int, str]]:
     """Processes that would block a clean relaunch: an in-folder loader copy or the
     RunFromTemp copy still alive."""
-    return (
-        _excluding(are_executables_running_in_folder(mq_folder), _LEFTOVER_IGNORE)
-        + _spawned_loader_processes(mq_folder)
-    )
+    in_folder = _excluding(are_executables_running_in_folder(mq_folder), _LEFTOVER_IGNORE)
+    return in_folder + _spawned_loader_processes(mq_folder)
 
 
 def restart_macroquest(mq_folder: str) -> None:

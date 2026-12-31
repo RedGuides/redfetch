@@ -458,9 +458,9 @@ def test_every_launch_choice_but_custom_is_a_shortcut():
 
 def test_a_shortcut_without_a_toggle_is_not_a_launch_target(tmp_path, monkeypatch, capsys):
     """Both tables share a lookup, so "vvmq" or an alias like "bcs" would start too if not refused."""
-    _install_settings(tmp_path, monkeypatch, env="LIVE", local_toml=(
-        f'[DEFAULT]\nDOWNLOAD_FOLDER = "{tmp_path.as_posix()}"\n'
-    ))
+    _install_settings(
+        tmp_path, monkeypatch, env="LIVE", local_toml=f'[DEFAULT]\nDOWNLOAD_FOLDER = "{tmp_path.as_posix()}"\n'
+    )
     mq = tmp_path / "VanillaMQ_LIVE"
     mq.mkdir()
     for exe in ("MacroQuest.exe", "EQBCS.exe"):
@@ -502,18 +502,18 @@ def test_readme_loadout_resolves_every_target_in_order(tmp_path, monkeypatch):
 ])
 def test_custom_command_runs_as_typed_except_ps1(tmp_path, monkeypatch, command_toml, expected):
     """Windows won't start a .ps1 by itself, so a custom script goes to PowerShell, quoted path and all."""
-    _install_settings(tmp_path, monkeypatch, env="LIVE", local_toml=(
-        f"[LIVE.POST_UPDATE_LAUNCH]\ncommand = {command_toml}\n"
-    ))
+    _install_settings(
+        tmp_path, monkeypatch, env="LIVE", local_toml=f"[LIVE.POST_UPDATE_LAUNCH]\ncommand = {command_toml}\n"
+    )
     assert shortcuts._resolve_launch_target("custom") == LaunchCommand(expected)
 
 
 @pytest.mark.parametrize("command_toml", ["''", "'  '", "[]"])
 def test_custom_without_a_command_is_skipped(tmp_path, monkeypatch, capsys, command_toml):
     """Ticking Custom in Settings doesn't ask for a command, so this is easy to reach."""
-    _install_settings(tmp_path, monkeypatch, env="LIVE", local_toml=(
-        f"[LIVE.POST_UPDATE_LAUNCH]\ncommand = {command_toml}\n"
-    ))
+    _install_settings(
+        tmp_path, monkeypatch, env="LIVE", local_toml=f"[LIVE.POST_UPDATE_LAUNCH]\ncommand = {command_toml}\n"
+    )
     assert shortcuts._resolve_launch_target("custom") is None
     assert "no command is configured" in capsys.readouterr().out
 
@@ -524,9 +524,7 @@ def _install_emu_with_eq_folder(tmp_path, monkeypatch, active_server='ACTIVE_SER
     """Real settings on the EMU client, with an EQ folder on disk."""
     eq = tmp_path / "EQ"
     eq.mkdir()
-    _install_settings(tmp_path, monkeypatch, local_toml=(
-        f'[EMU]\n{active_server}\nEQPATH = "{eq.as_posix()}"\n'
-    ))
+    _install_settings(tmp_path, monkeypatch, local_toml=f'[EMU]\n{active_server}\nEQPATH = "{eq.as_posix()}"\n')
     return eq
 
 

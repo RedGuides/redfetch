@@ -278,7 +278,7 @@ async def download_command_async(db_name: str, db_path: str, rid: str, force: bo
 @app.command(
     "update",
     help="Update all [italic]watched[/italic] and special resources.",
-    rich_help_panel="📦 Resource Management"
+    rich_help_panel="📦 Resource Management",
 )
 def update_command(
     force: Annotated[bool, typer.Option("--force", "-f", help="Force re-download of all watched resources.")] = False,
@@ -410,7 +410,7 @@ def parse_resource_id_or_fail(value: str) -> str:
 @app.command(
     "download",
     help="Download a specific resource by ID or URL.",
-    rich_help_panel="📦 Resource Management"
+    rich_help_panel="📦 Resource Management",
 )
 def download(
     id_or_url: Annotated[str, typer.Argument(metavar="ID_OR_URL", parser=parse_resource_id_or_fail, help="RedGuides resource ID or URL")],
@@ -425,9 +425,7 @@ def download(
 
 @app.command(
     "check",
-    help=(
-        "Non-interactive update check (for automation.)"
-    ),
+    help="Non-interactive update check (for automation.)",
     rich_help_panel="📦 Resource Management",
 )
 def check_command(client: _Client = None, old_client_flag: _OldClientFlag = None):
@@ -453,7 +451,7 @@ async def _check_command_async(db_path: str) -> tuple[str, list[dict] | None]:
 @app.command(
     "ui",
     help="Launch the [italic]Terminal User Interface[/italic].",
-    rich_help_panel="🔧 System & Utilities"
+    rich_help_panel="🔧 System & Utilities",
 )
 def run_tui():
     """Initialize configuration and launch the Terminal User Interface."""
@@ -551,7 +549,7 @@ def open_shortcut_command(
 @app.command(
     "web",
     help="Launch the [bold]RedGuides.com[/bold] web interface.",
-    rich_help_panel="🔧 System & Utilities"
+    rich_help_panel="🔧 System & Utilities",
 )
 def web_command():
     db_name, _db_path = initialize_db_only()
@@ -570,7 +568,7 @@ async def web_command_async(db_name: str) -> None:
 @app.command(
     "list",
     help="List resources and dependencies in your local cache.",
-    rich_help_panel="📦 Resource Management"
+    rich_help_panel="📦 Resource Management",
 )
 def resources_list_command():
     db_name, _db_path = initialize_db_only()
@@ -589,7 +587,7 @@ def resources_list_command():
 @app.command(
     "reset",
     help="Reset download dates for [italic]watched resources[/italic] in the database.",
-    rich_help_panel="📦 Resource Management"
+    rich_help_panel="📦 Resource Management",
 )
 def resources_reset_command():
     db_name, _db_path = initialize_db_only()
@@ -602,7 +600,7 @@ def resources_reset_command():
 @app.command(
     "config",
     help="Read or update a setting by path. Give no value to print the current one.",
-    rich_help_panel="🍔 Configuration"
+    rich_help_panel="🍔 Configuration",
 )
 def config_command(
     path: Annotated[str, typer.Argument(metavar="SETTING_PATH", help="Dot-separated setting path (e.g., SPECIAL_RESOURCES.1974.opt_in)")],
@@ -659,7 +657,7 @@ def _switch_client(token: str) -> None:
 @app.command(
     "client",
     help=f"Switch the game client: {_client_choices()}.",
-    rich_help_panel="🍔 Configuration"
+    rich_help_panel="🍔 Configuration",
 )
 def client_command(
     env: Annotated[Env, typer.Argument(metavar="CLIENT", parser=_parse_client, help=_client_choices())],
@@ -671,7 +669,7 @@ def client_command(
 @app.command(
     "server",
     help="Switch the active RoF2 server. Use [cyan]none[/cyan] to play on any RoF2 server or [cyan]add[/cyan] to set up a new one.",
-    rich_help_panel="🍔 Configuration"
+    rich_help_panel="🍔 Configuration",
 )
 def server_command(
     server: Annotated[str, typer.Argument(metavar="SERVER", help="A RoF2 server name (e.g. [cyan]lazarus[/cyan]), [cyan]none[/cyan], or [cyan]add[/cyan]")],
@@ -921,7 +919,7 @@ def _resolve_known_emu_server(server: str) -> tuple[str, str]:
 @app.command(
     "status",
     help="Show the configuration for the current or specified client.",
-    rich_help_panel="🍔 Configuration"
+    rich_help_panel="🍔 Configuration",
 )
 def config_show_command(
     client: Annotated[Env | None, _client_option("Client to show (defaults to current)")] = None,
@@ -998,7 +996,7 @@ def config_show_command(
 @app.command(
     "publish",
     help="Publish updates to a [bold]RedGuides[/bold] resource.",
-    rich_help_panel="📤 Publishing"
+    rich_help_panel="📤 Publishing",
 )
 def publish_command(
     ctx: typer.Context,
@@ -1030,7 +1028,7 @@ def load_agent_docs() -> str:
 @app.command(
     "agent",
     help="Print setup and configuration slop for llm agents.",
-    rich_help_panel="🔧 System & Utilities"
+    rich_help_panel="🔧 System & Utilities",
 )
 def agent_command():
     typer.echo(load_agent_docs())
@@ -1039,7 +1037,7 @@ def agent_command():
 @app.command(
     "version",
     help="Show version and exit.",
-    rich_help_panel="🔧 System & Utilities"
+    rich_help_panel="🔧 System & Utilities",
 )
 def version_command():
     console.print(f"redfetch {meta.get_current_version()}")
@@ -1048,7 +1046,7 @@ def version_command():
 @app.command(
     "uninstall",
     help="Uninstall [bold]redfetch[/bold] and clean up data.",
-    rich_help_panel="🔧 System & Utilities"
+    rich_help_panel="🔧 System & Utilities",
 )
 def uninstall_command():
     meta.uninstall()
@@ -1057,7 +1055,7 @@ def uninstall_command():
 @app.command(
     "logout",
     help="Log out and clear cached token and API cache.",
-    rich_help_panel="🔧 System & Utilities"
+    rich_help_panel="🔧 System & Utilities",
 )
 def auth_logout():
     config.initialize_config()

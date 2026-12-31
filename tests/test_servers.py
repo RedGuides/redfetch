@@ -22,7 +22,7 @@ patcher_exe = "patcher.exe"
 """
 
 # A second multi-server client (paired with monkeypatched MULTI_SERVER_ENVS).
-BUNDLE_TWO_CLIENTS = BUNDLE_WITH_KNOWN + """
+BUNDLE_TWO_CLIENTS = f"""{BUNDLE_WITH_KNOWN}
 [TOB.SERVERS.veeshan]
 label = "Veeshan"
 opt_in = false
@@ -496,7 +496,7 @@ def test_switch_unknown_slug_rejected(tmp_path, monkeypatch):
 
 def test_switch_opted_out_rejected(tmp_path, monkeypatch):
     """A folder alone isn't enough: opt_in = false still blocks the switch."""
-    local = SWITCH_LOCAL + """
+    local = f"""{SWITCH_LOCAL}
 [EMU.SERVERS.lazarus]
 eqpath = "D:/EQ-Laz"
 """
@@ -506,7 +506,7 @@ eqpath = "D:/EQ-Laz"
 
 
 def test_switch_blank_eqpath_rejected(tmp_path, monkeypatch):
-    local = SWITCH_LOCAL + """
+    local = f"""{SWITCH_LOCAL}
 [EMU.SERVERS.pathless]
 label = "Pathless"
 opt_in = true
@@ -866,7 +866,7 @@ def test_delete_active_clears_active_server(tmp_path, monkeypatch):
 
 
 def test_delete_known_reverts_to_available(tmp_path, monkeypatch):
-    local = SWITCH_LOCAL + """
+    local = f"""{SWITCH_LOCAL}
 [EMU.SERVERS.lazarus]
 opt_in = true
 eqpath = "D:/EQ-Laz"
@@ -884,7 +884,7 @@ eqpath = "D:/EQ-Laz"
 
 def test_delete_active_returns_to_bare(tmp_path, monkeypatch):
     """Deleting the active server always lands on the bare setup, never in limbo."""
-    local = SWITCH_LOCAL + """
+    local = f"""{SWITCH_LOCAL}
 [EMU.GENERIC]
 eqpath = "D:/EQ-Bare"
 """
@@ -981,7 +981,7 @@ def test_delete_purges_db_rows(tmp_path, monkeypatch):
 
 
 def test_rename_rejects_known_and_collisions(tmp_path, monkeypatch):
-    local = SWITCH_LOCAL + """
+    local = f"""{SWITCH_LOCAL}
 [LIVE.SERVERS.claimed]
 label = "Claimed"
 """

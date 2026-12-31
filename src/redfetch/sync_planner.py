@@ -127,12 +127,11 @@ def _decide_action(
     if remote_state.status in BLOCKING_STATUSES:
         return "block", remote_state.status  # type: ignore[return-value]
     if resolved_path is None and target.target_kind == "root":
-        return "block", "no_eq_folder" if config.CATEGORY_MAP.get(remote_state.category_id) == "uifiles" else "unknown_category"
+        is_ui = config.CATEGORY_MAP.get(remote_state.category_id) == "uifiles"
+        return "block", "no_eq_folder" if is_ui else "unknown_category"
     if missing_mq_folder and target.target_kind == "root" and utils.is_safe_path(missing_mq_folder, resolved_path):
         return "block", "no_macroquest"
-    if _install_context_changed(
-        local_state, resolved_path=resolved_path, subfolder=subfolder, target=target,
-    ):
+    if _install_context_changed(local_state, resolved_path=resolved_path, subfolder=subfolder, target=target):
         return "download", "install_context_changed"
     if (
         local_state is not None

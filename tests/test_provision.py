@@ -130,11 +130,12 @@ def served_lazarus(tmp_path, monkeypatch):
     """A configured lazarus whose EverQuest folder is on disk."""
     served = tmp_path / "eq_lazarus"
     served.mkdir()
-    _install_settings(tmp_path, monkeypatch, local_toml=f"""
+    local = f"""
 [EMU.SERVERS.lazarus]
 opt_in = true
 eqpath = "{served.as_posix()}"
-""")
+"""
+    _install_settings(tmp_path, monkeypatch, local_toml=local)
     return served
 
 

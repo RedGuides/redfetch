@@ -116,7 +116,7 @@ async def test_use_existing_folder_opens_the_folder_picker(app, tmp_path):
 
 
 async def test_a_folder_is_made_from_rows_in_the_panel(app, tmp_path, monkeypatch, archive):
-    """"Create from RoF2 copy" swaps the two buttons for the copy and the new folder, a
+    """Pressing "Create from RoF2 copy" swaps the two buttons for the copy and the new folder, a
     sentence about what follows, then Create the folder and Back. Until there's a copy its row
     has the ! and the filled Choose, and Create waits."""
     monkeypatch.setattr(tui_server_setup, "pick_clean_source", AsyncMock(return_value=str(archive)))

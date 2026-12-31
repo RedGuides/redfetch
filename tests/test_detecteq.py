@@ -351,8 +351,6 @@ def test_detect_lists_every_source_with_the_running_game_first(tmp_path, registr
 def test_detect_can_replace_a_named_servers_folder(tmp_path, registry, monkeypatch):
     wrong, right = (_client_folder(tmp_path, name, EMU_HOST) for name in ("wrong", "right"))
     registry.ran(wrong, right)
-    _settings(tmp_path, monkeypatch, (
-        f"[EMU]\nACTIVE_SERVER = 'takp'\nEQPATH = '{wrong}'\n"
-        f"[EMU.SERVERS.takp]\nopt_in = true\neqpath = '{wrong}'\n"
-    ))
+    toml = f"[EMU]\nACTIVE_SERVER = 'takp'\nEQPATH = '{wrong}'\n[EMU.SERVERS.takp]\nopt_in = true\neqpath = '{wrong}'\n"
+    _settings(tmp_path, monkeypatch, toml)
     assert _paths(detecteq.detect("EMU")) == [str(right)]

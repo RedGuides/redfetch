@@ -133,9 +133,7 @@ async def execute_plan(
                 return
 
             if action.artifact is None or action.resolved_path is None:
-                result.items[key] = _make_item(
-                    action, "error", error="missing artifact or resolved path",
-                )
+                result.items[key] = _make_item(action, "error", error="missing artifact or resolved path")
                 emit(("done", action.resource_id, "error"))
                 return
 
@@ -153,9 +151,7 @@ async def execute_plan(
                             result.lost_connection = True
 
             if ok:
-                result.items[key] = _make_item(
-                    action, "downloaded", version=action.remote_version,
-                )
+                result.items[key] = _make_item(action, "downloaded", version=action.remote_version)
                 satisfied.add(key)
                 if on_download_success:
                     await on_download_success(
