@@ -1,7 +1,5 @@
 """Post-update launch/restart policy for completed sync runs."""
 
-from __future__ import annotations
-
 # standard
 import asyncio
 import os

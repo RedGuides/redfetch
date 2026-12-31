@@ -1,7 +1,5 @@
 """Shared fatal error helpers for startup/CLI boundaries."""
 
-from __future__ import annotations
-
 import os
 import sys
 import traceback

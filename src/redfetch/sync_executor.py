@@ -1,7 +1,5 @@
 """Concurrent download executor for the planned sync."""
 
-from __future__ import annotations
-
 # standard
 import asyncio
 from collections.abc import Awaitable, Callable

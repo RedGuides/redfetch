@@ -1,5 +1,4 @@
 """Helpers for managing external processes."""
-from __future__ import annotations
 
 # standard
 import configparser

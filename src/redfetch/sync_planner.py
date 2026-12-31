@@ -1,7 +1,5 @@
 """Decides download/skip/block actions for the planned sync."""
 
-from __future__ import annotations
-
 from redfetch import config
 from redfetch import utils
 from redfetch.sync_discovery import (

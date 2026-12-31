@@ -1,5 +1,3 @@
-from __future__ import annotations
-
 # standard
 from collections.abc import Iterable, Iterator
 from contextlib import contextmanager, suppress

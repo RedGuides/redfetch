@@ -366,7 +366,7 @@ def _uninstall_batch_script(executable_path: str, parent_pid: int) -> str:
 
 def uninstall() -> NoReturn:
     """Guide the user through the uninstallation process."""
-    from .auth import logout
+    from redfetch.auth import logout
 
     config.initialize_config()
 
@@ -410,7 +410,7 @@ def uninstall() -> NoReturn:
 def _remove_desktop_shortcut() -> None:
     if sys.platform != "win32":
         return
-    from . import desktop_shortcut
+    from redfetch import desktop_shortcut
 
     try:
         if desktop_shortcut.get_shortcut_path().exists():

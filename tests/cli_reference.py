@@ -7,7 +7,6 @@ changing a command or option, refresh the docs:
 
 Run ``hatch run dev:check-docs`` in CI or before release to catch drift.
 """
-from __future__ import annotations
 
 import re
 import sys

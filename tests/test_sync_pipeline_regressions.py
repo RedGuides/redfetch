@@ -1,7 +1,5 @@
 """Regression tests for plan mismatches in the staged sync pipeline."""
 
-from __future__ import annotations
-
 import os
 import sqlite3
 from pathlib import Path
